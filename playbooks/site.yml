@@ -1,4 +1,7 @@
 ---
-# Phase 3 appends node.yml
+# The Panel must be up before the nodes: the node role registers itself through the Panel API (Phase 2 D-18).
 - name: Panel host
   ansible.builtin.import_playbook: panel.yml
+
+- name: Node hosts
+  ansible.builtin.import_playbook: node.yml
