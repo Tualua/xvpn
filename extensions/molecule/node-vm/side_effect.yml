@@ -1040,8 +1040,14 @@
         database: passwd
         key: rw-node
 
-    - name: Decommission | read the state after the decommission
-      ansible.builtin.include_tasks: ../shared/node_state.yml
+    # The cleanup of the unit also ends the lingering user manager of rw-node, so `systemctl --user` has no bus here:
+    # a stopped remnanode is proven by the absence of its processes instead.
+    - name: Decommission | look for remnanode processes
+      ansible.builtin.command:
+        argv: [pgrep, -u, rw-node, -f, remnanode]
+      register: xvpn_se_dec_procs
+      changed_when: false
+      failed_when: xvpn_se_dec_procs.rc not in [0, 1]
 
     - name: Decommission | find the firewalld zone
       ansible.builtin.include_tasks: ../shared/node_fw_zone.yml
@@ -1080,8 +1086,6 @@
       become: true
       become_user: rw-node
       become_method: ansible.builtin.sudo
-      environment:
-        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['rw-node'][1] }}"
       register: xvpn_se_dec_image
       changed_when: false
       failed_when: false
@@ -1089,7 +1093,7 @@
     - name: Decommission | assert the host is torn down and the rest is kept
       ansible.builtin.assert:
         that:
-          - xvpn_node_state_active == 'inactive'
+          - xvpn_se_dec_procs.rc == 1
           - xvpn_se_dec_stats.results | map(attribute='stat.exists') | select | list | length == 0
           - xvpn_se_dec_acme.matched | int >= 1
           - xvpn_se_dec_fw.results[0].stdout.split() == ['80/tcp']
@@ -1099,7 +1103,8 @@
           - xvpn_se_dec_image.rc == 0
           - ansible_facts['getent_passwd']['rw-node'] is not none
         fail_msg: >-
-          decommission result on the host: state {{ xvpn_node_state_active }}, files {{ xvpn_se_dec_stats.results | map(attribute='stat.exists') | list }},
+          decommission result on the host: remnanode processes rc {{ xvpn_se_dec_procs.rc }},
+          files {{ xvpn_se_dec_stats.results | map(attribute='stat.exists') | list }},
           acme {{ xvpn_se_dec_acme.matched }}, ports {{ xvpn_se_dec_fw.results[0].stdout }}, rich rules {{ xvpn_se_dec_fw.results[1].stdout_lines }},
           image rc {{ xvpn_se_dec_image.rc }}
         quiet: true
