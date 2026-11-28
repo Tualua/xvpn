@@ -1080,12 +1080,14 @@
       register: xvpn_se_dec_fw
       changed_when: false
 
-    - name: Decommission | check that the node image is still there
+    # The user manager is gone, so podman is not asked: the image store of rw-node must still list the pinned image.
+    - name: Decommission | check that the node image is still in the store of rw-node
       ansible.builtin.command:
-        argv: [podman, image, exists, "docker.io/remnawave/node:3.4.6"]
-      become: true
-      become_user: rw-node
-      become_method: ansible.builtin.sudo
+        argv:
+          - grep
+          - -Fq
+          - docker.io/remnawave/node:3.4.6
+          - /var/lib/xvpn/rw-node/.local/share/containers/storage/overlay-images/images.json
       register: xvpn_se_dec_image
       changed_when: false
       failed_when: false
