@@ -79,9 +79,11 @@
   become: true
   gather_facts: false
   tasks:
-    - name: Install unzip
+    - name: Install unzip and the openssl client
       ansible.builtin.dnf:
-        name: unzip
+        name:
+          - unzip
+          - openssl
         state: present
 
     - name: Create the Xray directory
