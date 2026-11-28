@@ -59,7 +59,7 @@
       - "'TLSv1.3' in xvpn_vs_valid.stdout"
       - "'ALPN protocol: h2' in xvpn_vs_valid.stdout"
       - "'Verify return code: 0 (ok)' in xvpn_vs_valid.stdout"
-    fail_msg: "sni-valid: {{ (xvpn_vs_valid.stdout ~ xvpn_vs_valid.stderr).splitlines() | last(20) | join(' | ') }}"
+    fail_msg: "sni-valid: {{ (xvpn_vs_valid.stdout ~ xvpn_vs_valid.stderr).splitlines()[-20:] | join(' | ') }}"
     quiet: true
 
 # decoy-200 and decoy-404
@@ -125,7 +125,7 @@
       - "'alert number 112' in out or 'no peer certificate available' in out"
       - "'TRAEFIK DEFAULT CERT' not in out"
       - "'404 page not found' not in out"
-    fail_msg: "{{ item.item.case }}: {{ out.splitlines() | last(20) | join(' | ') }}"
+    fail_msg: "{{ item.item.case }}: {{ out.splitlines()[-20:] | join(' | ') }}"
     quiet: true
   vars:
     out: "{{ item.stdout ~ item.stderr }}"
