@@ -1032,7 +1032,7 @@
       ansible.builtin.assert:
         that:
           - xvpn_nested.rc == 0
-        fail_msg: "the decommission run failed, rc {{ xvpn_nested.rc }}: {{ xvpn_nested.stdout_lines[-30:] | default([]) }}"
+        fail_msg: "the decommission run failed, rc {{ xvpn_nested.rc }}: {{ xvpn_nested.stderr_lines[-20:] | default([]) }}"
         quiet: true
 
     - name: Decommission | read the uid of the node service user

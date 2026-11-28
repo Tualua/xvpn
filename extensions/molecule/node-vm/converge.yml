@@ -23,6 +23,11 @@
   become: true
   gather_facts: true
   tasks:
+    # A decommission run (side_effect.yml) leaves no node.env and no running remnanode to record.
+    - name: Skip the recording when the node is decommissioned
+      ansible.builtin.meta: end_host
+      when: xvpn_node_state | default('present') == 'absent'
+
     - name: Stat node.env
       ansible.builtin.stat:
         path: /var/lib/xvpn/rw-node/env/node.env
