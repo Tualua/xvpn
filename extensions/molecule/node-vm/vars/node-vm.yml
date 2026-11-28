@@ -17,5 +17,9 @@ xvpn_edge_acme_trusted_ca_file: /etc/pebble/certs/pebble.minica.pem
 xvpn_node_cert_gate_ca_file: /var/lib/xvpn-molecule/pebble-issuer-root.pem
 # TEST SINK ONLY, the same file the selfsteal gate merges (scripts/selfsteal/render.yml), so the gate and the VM inject
 # the test sink in one shape. It keeps the private-destination BLOCK rule over xvpn_node_blocked_cidrs. Resolved lazily,
-# only inside the node role where xvpn_node_blocked_cidrs is defined. Resolved form of RESEARCH Open Question 3.
-xvpn_node_profile_override: "{{ lookup('ansible.builtin.template', playbook_dir ~ '/../shared/templates/test-sink-override.json.j2') | from_json }}"
+# only inside the node role where xvpn_node_blocked_cidrs is defined. The path comes from MOLECULE_SCENARIO_DIRECTORY
+# because playbook_dir points to playbooks/ while converge imports playbooks/node.yml. Resolved form of RESEARCH Open Question 3.
+xvpn_node_profile_override: >-
+  {{ lookup('ansible.builtin.template',
+                 lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') ~ '/../shared/templates/test-sink-override.json.j2')
+     | from_json }}
