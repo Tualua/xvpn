@@ -55,3 +55,13 @@
   when:
     - xvpn_nested_parse | default(false) | bool
     - xvpn_nested_json is defined
+
+# The block template above returns a JSON text; make it a real list.
+- name: Nested run | turn the changed task list into a list
+  ansible.builtin.set_fact:
+    xvpn_nested_changed_tasks: >-
+      {{ xvpn_nested_changed_tasks | from_json if xvpn_nested_changed_tasks is string else xvpn_nested_changed_tasks }}
+  no_log: true
+  when:
+    - xvpn_nested_parse | default(false) | bool
+    - xvpn_nested_json is defined
