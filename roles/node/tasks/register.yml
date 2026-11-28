@@ -47,3 +47,15 @@
         wait_retries: "{{ xvpn_node_connect_retries }}"
         wait_delay: "{{ xvpn_node_connect_delay }}"
       register: xvpn_node_registration
+
+    # One host per node, keyed by the node profile: a changed remark updates it, a re-run writes nothing (API-03, D-07).
+    - name: Node register | issue the client entry (host) of the node
+      xvpn.remnawave.remnawave_host:
+        remark: "{{ xvpn_node_host_remark }}"
+        address: "{{ xvpn_node_domain }}"
+        port: 443
+        sni: "{{ xvpn_node_domain }}"
+        fingerprint: "{{ xvpn_node_host_fingerprint }}"
+        config_profile: "{{ xvpn_node_profile_name }}"
+        inbound_tag: "{{ xvpn_node_inbound_tag }}"
+      register: xvpn_node_host

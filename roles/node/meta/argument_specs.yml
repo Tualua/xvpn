@@ -11,6 +11,12 @@ argument_specs:
         description: Name of the node in the Panel, 3..30 characters. Defaults to inventory_hostname.
         type: str
         default: "{{ inventory_hostname }}"
+      xvpn_node_host_remark:
+        description: >-
+          Remark of the node host (client entry) in the Panel, 1..100 characters. Renaming it updates the same host,
+          never creates a second one.
+        type: str
+        default: "{{ xvpn_node_name }}"
       xvpn_node_address:
         description: Address the Panel uses to reach the node API. Defaults to xvpn_node_domain.
         type: str

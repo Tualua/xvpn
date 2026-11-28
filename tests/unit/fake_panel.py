@@ -23,7 +23,7 @@ def _reorder(obj):
 
 class FakePanel(object):
     def __init__(self):
-        self.resources = {"nodes": [], "config_profiles": [], "internal_squads": []}
+        self.resources = {"nodes": [], "config_profiles": [], "internal_squads": [], "hosts": []}
         # node status: isConnected turns true on the Nth GET /api/nodes/{uuid} (None: never)
         self.connect_after = 1
         self.node_status_message = "connection refused"
@@ -120,6 +120,44 @@ class FakePanel(object):
         }
         self.resources["nodes"].append(node)
         return node
+
+    def seed_host(self, remark, address, profile_uuid, inbound_uuid, port=443, sni=None, fingerprint="chrome"):
+        host = {
+            "uuid": str(uuid.uuid4()), "remark": remark, "address": address, "port": port,
+            "sni": sni or address, "fingerprint": fingerprint, "securityLayer": "DEFAULT",
+            "inbound": {"configProfileUuid": profile_uuid, "configProfileInboundUuid": inbound_uuid},
+        }
+        self.resources["hosts"].append(host)
+        return host
+
+    def _hosts_request(self, command, path, body):
+        hosts = self.resources["hosts"]
+        if path == "/api/hosts" and command == "GET":
+            return 200, {"response": copy.deepcopy(hosts)}
+        if path == "/api/hosts" and command == "POST":
+            if "inbound" not in (body or {}):
+                return 200, {"response": {}}
+            ib = body["inbound"]
+            host = self.seed_host(
+                body["remark"], body["address"], ib["configProfileUuid"], ib["configProfileInboundUuid"],
+                body.get("port"), body.get("sni"), body.get("fingerprint"),
+            )
+            return 200, {"response": copy.deepcopy(host)}
+        if path == "/api/hosts" and command == "PATCH":
+            host = next((h for h in hosts if h["uuid"] == body["uuid"]), None)
+            if host is None:
+                return 404, {"errorCode": "A029", "message": "Host not found"}
+            for key, value in body.items():
+                if key != "uuid":
+                    host[key] = value
+            return 200, {"response": copy.deepcopy(host)}
+        if path.startswith("/api/hosts/") and command == "DELETE":
+            key = path.rsplit("/", 1)[1]
+            if not any(h["uuid"] == key for h in hosts):
+                return 404, {"errorCode": "A029", "message": "Host not found"}
+            self.resources["hosts"] = [h for h in hosts if h["uuid"] != key]
+            return 200, {"response": {"isDeleted": True}}
+        return None
 
     def inbound_uuid(self, profile_name, tag):
         profile = next(p for p in self.resources["config_profiles"] if p["name"] == profile_name)
@@ -245,7 +283,7 @@ class FakePanel(object):
                 handled = panel._profiles_request(self.command, self.path, body)
                 if handled:
                     return self._send(*handled)
-                for extra in (panel._squads_request, panel._nodes_request):
+                for extra in (panel._squads_request, panel._nodes_request, panel._hosts_request):
                     handled = extra(self.command, self.path, body)
                     if handled:
                         return self._send(*handled)

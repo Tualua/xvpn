@@ -8,6 +8,9 @@ xvpn_node_domain: ""
 # Name of the node in the Panel (3..30 characters, Panel rule).
 xvpn_node_name: "{{ inventory_hostname }}"
 
+# Remark of the node host (the client entry) in the Panel, 1..100 characters; renaming it updates the same host.
+xvpn_node_host_remark: "{{ xvpn_node_name }}"
+
 # Address the Panel connects to for the node API; defaults to the node domain.
 xvpn_node_address: "{{ xvpn_node_domain }}"
 

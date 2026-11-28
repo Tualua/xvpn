@@ -28,3 +28,6 @@ xvpn_node_blocked_cidrs:
   - "::/128"
   - "fc00::/7"
   - "fe80::/10"
+
+# TLS client fingerprint written into the node host (D-07).
+xvpn_node_host_fingerprint: chrome
