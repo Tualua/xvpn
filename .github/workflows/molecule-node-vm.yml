@@ -108,6 +108,12 @@ jobs:
           vagrant plugin list
           sudo systemctl start libvirtd
           sudo setfacl -m user:$USER:rw /var/run/libvirt/libvirt-sock
+      - name: Cache test binaries
+        # The pinned Xray client zip; get_url re-verifies its sha256 on every run (T-03-27, T-03-41).
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/xvpn-molecule
+          key: xvpn-molecule-xray-v26.11.9-b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
       - name: Install tooling
         run: python -m pip install -r requirements-dev.txt
       - name: Link collection and install deps

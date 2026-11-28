@@ -215,7 +215,7 @@
     - name: Load vars/node-vm.yml
       ansible.builtin.include_vars: vars/node-vm.yml
 
-    # No override in the task vars: the value is the scenario one (vars/node-vm.yml, empty here) or the role default.
+    # No override in the task vars: the value is the scenario one (vars/node-vm.yml, the shared test sink override).
     - name: Restore | run the registration with the scenario override
       ansible.builtin.include_role:
         name: xvpn.remnawave.node

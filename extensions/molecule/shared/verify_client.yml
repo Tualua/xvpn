@@ -1,0 +1,267 @@
+---
+# Real VLESS Reality Vision client end to end (NODE-03, API-02 host link), run on the Panel host.
+# TEST FIXTURE ONLY: the user xvpn-molecule-client is created here to obtain a real subscription link; it is never
+# deleted because the Molecule VMs are thrown away after each run. The roles never create users.
+# Inputs: xvpn_verify_client_user (default xvpn-molecule-client), xvpn_verify_node_host (default node.xvpn.test).
+# Needs the Xray client under /opt/xray (node-vm/prepare.yml) and the loopback sink on the node VM (port 18090).
+# Cases: client-public, client-sink, client-private-node, client-private-lan, client-private-mapped.
+# Every task that touches the token, the user uuid or the link has no_log.
+- name: Verify client | resolve the inputs
+  ansible.builtin.set_fact:
+    xvpn_vc_user: "{{ xvpn_verify_client_user | default('xvpn-molecule-client') }}"
+    xvpn_vc_host: "{{ xvpn_verify_node_host | default('node.xvpn.test') }}"
+    xvpn_vc_unit: xvpn-molecule-xray-client
+    xvpn_vc_headers_base:
+      X-Forwarded-For: 127.0.0.1
+      X-Forwarded-Proto: https
+
+- name: Verify client | read the API token
+  ansible.builtin.slurp:
+    src: /var/lib/xvpn/rw-panel/secrets/api-token
+  register: xvpn_vc_token
+  no_log: true
+
+- name: Verify client | look up the test user and the squads
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:3000{{ item }}"
+    headers: "{{ xvpn_vc_headers_base | combine({'Authorization': 'Bearer ' ~ (xvpn_vc_token.content | b64decode | trim)}) }}"
+    return_content: true
+    status_code: [200, 400, 404]
+  loop:
+    - "/api/users/by-username/{{ xvpn_vc_user }}"
+    - /api/internal-squads
+  register: xvpn_vc_lookup
+  changed_when: false
+  no_log: true
+
+- name: Verify client | read the expiry time for a new user
+  ansible.builtin.command:
+    argv: [date, -u, -d, "+1 day", "+%Y-%m-%dT%H:%M:%S.000Z"]
+  register: xvpn_vc_expiry
+  changed_when: false
+
+- name: Verify client | create the test user in Default-Squad when it is missing
+  ansible.builtin.uri:
+    url: http://127.0.0.1:3000/api/users
+    method: POST
+    headers: "{{ xvpn_vc_headers_base | combine({'Authorization': 'Bearer ' ~ (xvpn_vc_token.content | b64decode | trim)}) }}"
+    body_format: json
+    body:
+      username: "{{ xvpn_vc_user }}"
+      expireAt: "{{ xvpn_vc_expiry.stdout | trim }}"
+      activeInternalSquads: "{{ xvpn_vc_squads | selectattr('name', 'equalto', 'Default-Squad') | map(attribute='uuid') | list }}"
+    return_content: true
+    status_code: [200, 201]
+  vars:
+    xvpn_vc_squads: "{{ xvpn_vc_lookup.results[1].json.response.internalSquads }}"
+  register: xvpn_vc_create
+  changed_when: true
+  no_log: true
+  when: xvpn_vc_lookup.results[0].status != 200
+
+- name: Verify client | keep the short uuid of the test user
+  ansible.builtin.set_fact:
+    xvpn_vc_short: "{{ (xvpn_vc_lookup.results[0] if xvpn_vc_create is skipped else xvpn_vc_create).json.response.shortUuid }}"
+  no_log: true
+
+# 3.4.11: GET /api/sub/{shortUuid}; a non-browser User-Agent gets the plain list of links (base64) of the user.
+- name: Verify client | read the subscription of the test user
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:3000/api/sub/{{ xvpn_vc_short }}"
+    headers: "{{ xvpn_vc_headers_base | combine({'User-Agent': 'v2rayN/7.0'}) }}"
+    return_content: true
+  register: xvpn_vc_sub
+  until: xvpn_vc_sub.status == 200 and (xvpn_vc_sub.content | default('') | length) > 0
+  retries: 12
+  delay: 5
+  changed_when: false
+  no_log: true
+
+- name: Verify client | pick the vless link of the node
+  ansible.builtin.set_fact:
+    xvpn_vc_body: "{{ xvpn_vc_sub.content if xvpn_vc_sub.content is search('vless://') else (xvpn_vc_sub.content | b64decode) }}"
+  no_log: true
+
+- name: Verify client | parse the link
+  ansible.builtin.set_fact:
+    xvpn_vc_link: "{{ xvpn_vc_links | first }}"
+    xvpn_vc_uuid: "{{ (xvpn_vc_links | first | urlsplit('username')) }}"
+    xvpn_vc_params:
+      security: "{{ xvpn_vc_links | first | regex_search('[?&]security=([^&#]*)', '\\1') | default([''], true) | first }}"
+      flow: "{{ xvpn_vc_links | first | regex_search('[?&]flow=([^&#]*)', '\\1') | default([''], true) | first }}"
+      sni: "{{ xvpn_vc_links | first | regex_search('[?&]sni=([^&#]*)', '\\1') | default([''], true) | first }}"
+      fp: "{{ xvpn_vc_links | first | regex_search('[?&]fp=([^&#]*)', '\\1') | default([''], true) | first }}"
+      pbk: "{{ xvpn_vc_links | first | regex_search('[?&]pbk=([^&#]*)', '\\1') | default([''], true) | first }}"
+      sid: "{{ xvpn_vc_links | first | regex_search('[?&]sid=([^&#]*)', '\\1') | default([''], true) | first }}"
+    xvpn_vc_fragment: "{{ xvpn_vc_links | first | urlsplit('fragment') }}"
+  vars:
+    xvpn_vc_links: "{{ xvpn_vc_body.splitlines() | map('trim') | select('match', '^vless://[^@]+@' ~ (xvpn_vc_host | regex_escape) ~ ':443[?]') | list }}"
+  no_log: true
+
+- name: Verify client | read the host remark of the node
+  ansible.builtin.include_tasks: node_host_read.yml
+
+- name: Verify client | assert the link carries the Reality Vision parameters of the host
+  ansible.builtin.assert:
+    that:
+      - xvpn_vc_params.security == 'reality'
+      - xvpn_vc_params.flow == 'xtls-rprx-vision'
+      - xvpn_vc_params.sni == xvpn_vc_host
+      - xvpn_vc_params.fp == 'chrome'
+      - xvpn_vc_params.pbk | default('') | length > 0
+      - xvpn_vc_params.sid | default('') | length > 0
+      - xvpn_vc_fragment in [xvpn_nh_hosts[0].remark, xvpn_nh_hosts[0].remark | urlencode]
+    fail_msg: >-
+      the subscription link of the test user is not the Reality/Vision link of the node host (security, flow, sni,
+      fp, public key, short id or remark differ; the link itself is not printed)
+    quiet: true
+  no_log: true
+
+- name: Verify client | write the client config
+  ansible.builtin.copy:
+    content: "{{ xvpn_vc_config | to_nice_json }}"
+    dest: /opt/xray/client.json
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    xvpn_vc_config:
+      log: {loglevel: warning}
+      inbounds:
+        - {listen: 127.0.0.1, port: 10808, protocol: socks, settings: {udp: false}}
+      outbounds:
+        - protocol: vless
+          settings:
+            vnext:
+              - address: "{{ xvpn_vc_host }}"
+                port: 443
+                users:
+                  - {id: "{{ xvpn_vc_uuid }}", encryption: none, flow: xtls-rprx-vision}
+          streamSettings:
+            network: tcp
+            security: reality
+            realitySettings:
+              serverName: "{{ xvpn_vc_params.sni }}"
+              fingerprint: "{{ xvpn_vc_params.fp }}"
+              publicKey: "{{ xvpn_vc_params.pbk }}"
+              shortId: "{{ xvpn_vc_params.sid }}"
+              spiderX: /
+  no_log: true
+
+- name: Verify client | run the cases
+  block:
+    - name: Verify client | stop an earlier client unit
+      ansible.builtin.command:
+        argv: [systemctl, stop, "{{ xvpn_vc_unit }}"]
+      changed_when: false
+      failed_when: false
+
+    - name: Verify client | reset an earlier failed client unit
+      ansible.builtin.command:
+        argv: [systemctl, reset-failed, "{{ xvpn_vc_unit }}"]
+      changed_when: false
+      failed_when: false
+
+    - name: Verify client | start the client as a transient unit
+      ansible.builtin.command:
+        argv: [systemd-run, --unit, "{{ xvpn_vc_unit }}", /opt/xray/xray, run, -c, /opt/xray/client.json]
+      changed_when: true
+
+    - name: Verify client | wait for the socks port
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 10808
+        timeout: 30
+
+    - name: Verify client | client-public, first target
+      ansible.builtin.command:
+        argv: [curl, -sS, -o, /dev/null, -w, "%{http_code}", --max-time, "20", --socks5-hostname, "127.0.0.1:10808", "https://github.com"]
+      register: xvpn_vc_pub1
+      until: xvpn_vc_pub1.rc == 0 and xvpn_vc_pub1.stdout in ['200', '301']
+      retries: 3
+      delay: 5
+      changed_when: false
+      failed_when: false
+
+    - name: Verify client | client-public, second target
+      ansible.builtin.command:
+        argv: [curl, -sS, -o, /dev/null, -w, "%{http_code}", --max-time, "20", --socks5-hostname, "127.0.0.1:10808", "https://www.kernel.org"]
+      register: xvpn_vc_pub2
+      until: xvpn_vc_pub2.rc == 0 and xvpn_vc_pub2.stdout in ['200', '301']
+      retries: 3
+      delay: 5
+      changed_when: false
+      failed_when: false
+      when: not (xvpn_vc_pub1.rc == 0 and xvpn_vc_pub1.stdout in ['200', '301'])
+
+    - name: Verify client | assert client-public
+      ansible.builtin.assert:
+        that:
+          - (xvpn_vc_pub1.rc == 0 and xvpn_vc_pub1.stdout in ['200', '301']) or
+            (xvpn_vc_pub2 is not skipped and xvpn_vc_pub2.rc == 0 and xvpn_vc_pub2.stdout in ['200', '301'])
+        fail_msg: >-
+          client-public: neither https://github.com (code '{{ xvpn_vc_pub1.stdout }}', {{ xvpn_vc_pub1.stderr }}) nor
+          https://www.kernel.org (code '{{ xvpn_vc_pub2.stdout | default('') }}', {{ xvpn_vc_pub2.stderr | default('') }})
+          answered 200/301 through the client
+        quiet: true
+
+    - name: Verify client | client-sink, the loopback sink of the node answers through the client
+      ansible.builtin.command:
+        argv: [curl, -sS, --max-time, "20", --socks5-hostname, "127.0.0.1:10808", "http://127.0.0.1:18090/marker"]
+      register: xvpn_vc_sink
+      until: xvpn_vc_sink.rc == 0 and xvpn_vc_sink.stdout | trim == 'xvpn-node-sink-ok'
+      retries: 3
+      delay: 5
+      changed_when: false
+      failed_when: false
+
+    - name: Verify client | assert client-sink
+      ansible.builtin.assert:
+        that:
+          - xvpn_vc_sink.rc == 0
+          - xvpn_vc_sink.stdout | trim == 'xvpn-node-sink-ok'
+        fail_msg: "client-sink: rc {{ xvpn_vc_sink.rc }}, body '{{ xvpn_vc_sink.stdout }}', {{ xvpn_vc_sink.stderr }}"
+        quiet: true
+
+    # Private destinations: the profile BLOCK rule plus the freedom finalRules. --http0.9 prints an SSH banner as a body,
+    # so a reachable sshd would show "SSH-".
+    # xvpn_negative_case: client-private-node
+    # xvpn_negative_case: client-private-lan
+    # xvpn_negative_case: client-private-mapped
+    - name: Verify client | private destinations through the client
+      ansible.builtin.command:
+        argv:
+          - curl
+          - -sS
+          - --http0.9
+          - --max-time
+          - "10"
+          - --socks5-hostname
+          - "127.0.0.1:10808"
+          - "{{ item.url }}"
+      register: xvpn_vc_private
+      changed_when: false
+      failed_when: false
+      loop:
+        - {case: client-private-node, url: "http://127.0.0.1:22/"}
+        - {case: client-private-lan, url: "http://{{ ansible_facts['default_ipv4']['address'] }}:22/"}
+        - {case: client-private-mapped, url: "http://[::ffff:127.0.0.1]:22/"}
+      loop_control:
+        label: "{{ item.case }}"
+
+    - name: Verify client | assert the private destinations are blocked
+      ansible.builtin.assert:
+        that:
+          - "'SSH-' not in item.stdout"
+          - item.rc != 0
+        fail_msg: "{{ item.item.case }}: a private destination answered through the public inbound (rc {{ item.rc }}, body '{{ item.stdout }}')"
+        quiet: true
+      loop: "{{ xvpn_vc_private.results }}"
+      loop_control:
+        label: "{{ item.item.case }}"
+  always:
+    - name: Verify client | stop the client unit
+      ansible.builtin.command:
+        argv: [systemctl, stop, "{{ xvpn_vc_unit }}"]
+      changed_when: false
+      failed_when: false

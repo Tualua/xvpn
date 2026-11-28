@@ -43,3 +43,122 @@
         path: /etc/hosts
         regexp: "\\s{{ xvpn_prepare_other_names.split() | first | regex_escape }}(\\s|$)"
         line: "{{ hostvars[xvpn_prepare_other_host]['ansible_facts']['default_ipv4']['address'] }} {{ xvpn_prepare_other_names }}"
+
+# Test client and sink (Plan 03-15). The Xray client zip is downloaded once per cache key on the controller (the CI
+# runner restores ~/.cache/xvpn-molecule with actions/cache); get_url verifies the pinned sha256 on every run, so a
+# cache hit skips the network and a corrupted cache file is downloaded again.
+- name: Cache the pinned Xray client zip on the controller
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Create the controller cache directory
+      ansible.builtin.file:
+        path: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/xvpn-molecule"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+      run_once: true
+      become: false
+
+    - name: Download the pinned Xray client zip (sha256 verified)
+      ansible.builtin.get_url:
+        url: https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip
+        dest: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/xvpn-molecule/Xray-linux-64-v26.11.9.zip"
+        checksum: sha256:b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
+        mode: "0644"
+      delegate_to: localhost
+      run_once: true
+      become: false
+      register: xvpn_prepare_xray_zip
+      retries: 3
+      delay: 5
+      until: xvpn_prepare_xray_zip is succeeded
+
+- name: Install the Xray client on the Panel VM
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install unzip
+      ansible.builtin.dnf:
+        name: unzip
+        state: present
+
+    - name: Create the Xray directory
+      ansible.builtin.file:
+        path: /opt/xray
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Copy the cached zip into the VM
+      ansible.builtin.copy:
+        src: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/xvpn-molecule/Xray-linux-64-v26.11.9.zip"
+        dest: /opt/xray/Xray-linux-64.zip
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Unpack the client
+      ansible.builtin.unarchive:
+        src: /opt/xray/Xray-linux-64.zip
+        dest: /opt/xray
+        remote_src: true
+        creates: /opt/xray/xray
+
+    # A transient systemd unit (init_t) may only execute bin_t files; no policy is changed, only the label of a test path.
+    - name: Label the client directory as executable files
+      community.general.sefcontext:
+        target: "/opt/xray(/.*)?"
+        setype: bin_t
+        state: present
+
+    - name: Apply the label
+      ansible.builtin.command:
+        argv: [restorecon, -R, /opt/xray]
+      changed_when: false
+
+- name: Loopback sink on the node VM
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Create the sink directory
+      ansible.builtin.file:
+        path: /var/lib/xvpn-molecule/sink
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the sink marker
+      ansible.builtin.copy:
+        content: xvpn-node-sink-ok
+        dest: /var/lib/xvpn-molecule/sink/marker
+        owner: root
+        group: root
+        mode: "0644"
+
+    # Bound to loopback only: reachable for a client of the node solely through the scenario override (test-sink-override.json.j2).
+    - name: Install the sink unit
+      ansible.builtin.copy:
+        content: |
+          [Unit]
+          Description=xvpn molecule loopback sink
+          [Service]
+          ExecStart=/usr/bin/python3 -m http.server 18090 --bind 127.0.0.1 --directory /var/lib/xvpn-molecule/sink
+          Restart=on-failure
+          [Install]
+          WantedBy=multi-user.target
+        dest: /etc/systemd/system/xvpn-molecule-sink.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Enable and start the sink
+      ansible.builtin.systemd_service:
+        name: xvpn-molecule-sink.service
+        enabled: true
+        state: started
+        daemon_reload: true
