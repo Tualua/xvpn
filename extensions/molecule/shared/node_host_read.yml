@@ -1,0 +1,32 @@
+---
+# Reads the hosts bound to the node profile through the Panel API on loopback (run on the Panel host).
+# Input: xvpn_verify_node_profile_name (default node). Output fact: xvpn_nh_hosts (list). No secrets are printed.
+- name: Node host read | read the API token
+  ansible.builtin.slurp:
+    src: /var/lib/xvpn/rw-panel/secrets/api-token
+  register: xvpn_nh_token
+  no_log: true
+
+- name: Node host read | list profiles and hosts
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:3000{{ item }}"
+    headers:
+      X-Forwarded-For: 127.0.0.1
+      X-Forwarded-Proto: https
+      Authorization: "Bearer {{ xvpn_nh_token.content | b64decode | trim }}"
+    return_content: true
+  loop:
+    - /api/config-profiles
+    - /api/hosts
+  register: xvpn_nh_lists
+  changed_when: false
+  no_log: true
+
+- name: Node host read | compute the hosts of the node profile
+  ansible.builtin.set_fact:
+    xvpn_nh_hosts: "{{ xvpn_nh_lists.results[1].json.response | selectattr('inbound.configProfileUuid', 'equalto', xvpn_nh_profile_uuid) | list }}"
+  vars:
+    xvpn_nh_profile_uuid: >-
+      {{ (xvpn_nh_lists.results[0].json.response.configProfiles
+          | selectattr('name', 'equalto', xvpn_verify_node_profile_name | default('node')) | first | default({}))['uuid'] | default('') }}
+  no_log: true

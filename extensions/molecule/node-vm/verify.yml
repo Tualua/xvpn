@@ -219,3 +219,89 @@
   tasks:
     - name: Verify the node profile, its keys and the recorded checksum
       ansible.builtin.include_tasks: ../shared/verify_node_panel.yml
+
+# Host remark rename (API-03, D-07): a new remark updates the same host, never adds a second one.
+- name: Host remark rename, read the host on the Panel host
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Host remark rename | read the host before the rename
+      ansible.builtin.include_tasks: ../shared/node_host_read.yml
+
+    - name: Host remark rename | keep the uuid
+      ansible.builtin.set_fact:
+        xvpn_hr_uuid: "{{ xvpn_nh_hosts[0].uuid }}"
+        xvpn_hr_default_remark: "{{ xvpn_nh_hosts[0].remark }}"
+      no_log: true
+
+- name: Host remark rename, run the node role with a new remark
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: Host remark rename | run the registration with another remark
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.node
+        tasks_from: register
+      vars:
+        xvpn_edge_https_address: "127.0.0.1:8443"
+        xvpn_node_host_remark: Renamed node
+
+- name: Host remark rename, assert and restore on the Panel host
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Host remark rename | read the host after the rename
+      ansible.builtin.include_tasks: ../shared/node_host_read.yml
+
+    - name: Host remark rename | assert one host, same uuid, new remark
+      ansible.builtin.assert:
+        that:
+          - xvpn_nh_hosts | length == 1
+          - xvpn_nh_hosts[0].uuid == xvpn_hr_uuid
+          - xvpn_nh_hosts[0].remark == 'Renamed node'
+        fail_msg: "the rename did not keep exactly one host with the same uuid and the new remark"
+        quiet: true
+      no_log: true
+
+- name: Host remark rename, run the node role with the default remark
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: Host remark rename | run the registration with the default remark
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.node
+        tasks_from: register
+      vars:
+        xvpn_edge_https_address: "127.0.0.1:8443"
+
+- name: Host remark rename, assert the default remark is back
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Host remark rename | read the host after the restore
+      ansible.builtin.include_tasks: ../shared/node_host_read.yml
+
+    - name: Host remark rename | assert the default remark and the same uuid
+      ansible.builtin.assert:
+        that:
+          - xvpn_nh_hosts | length == 1
+          - xvpn_nh_hosts[0].uuid == xvpn_hr_uuid
+          - xvpn_nh_hosts[0].remark == xvpn_hr_default_remark
+        fail_msg: "restoring the default remark did not keep exactly one host with the same uuid"
+        quiet: true
+      no_log: true

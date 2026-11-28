@@ -99,15 +99,15 @@
   ansible.builtin.assert:
     that:
       - xvpn_vnh_hosts | length == 1
-      - xvpn_vnh_hosts[0].remark == xvpn_nr_name
+      - xvpn_vnh_hosts[0].remark == (xvpn_verify_node_name | default(groups['remnawave_nodes'][0]))
       - xvpn_vnh_hosts[0].address == xvpn_vnp_domain
       - xvpn_vnh_hosts[0].sni == xvpn_vnp_domain
       - xvpn_vnh_hosts[0].port == 443
       - xvpn_vnh_hosts[0].fingerprint == 'chrome'
       - xvpn_vnh_hosts[0].inbound.configProfileInboundUuid == xvpn_nr_inbound_uuid
     fail_msg: >-
-      the node host in the Panel is not as declared: exactly one host bound to profile {{ xvpn_np_name }} with remark
-      {{ xvpn_nr_name }}, address and sni {{ xvpn_vnp_domain }}, port 443, fingerprint chrome and the node inbound
+      the node host in the Panel is not as declared: exactly one host bound to profile {{ xvpn_np_name }} with the node
+      name as remark, address and sni {{ xvpn_vnp_domain }}, port 443, fingerprint chrome and the node inbound
     quiet: true
   vars:
     xvpn_vnh_hosts: "{{ xvpn_vnh_list.json.response | selectattr('inbound.configProfileUuid', 'equalto', xvpn_np_uuid) | list }}"
