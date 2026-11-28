@@ -762,7 +762,7 @@
           {%- set out = [] -%}
           {%- for p in xvpn_nested_json.plays -%}
           {%- for t in p.tasks -%}
-          {%- if t.task.name == 'Node register | reconcile the config profile' -%}
+          {%- if t.task.name.endswith('Node register | reconcile the config profile') -%}
           {%- set h = t.hosts.get(inventory_hostname) -%}
           {%- if h -%}{%- set _ = out.append(h.get('diff', '') | string) -%}{%- endif -%}
           {%- endif -%}
