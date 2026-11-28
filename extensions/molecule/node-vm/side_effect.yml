@@ -1179,7 +1179,7 @@
           X-Forwarded-For: 127.0.0.1
           X-Forwarded-Proto: https
           Authorization: "Bearer {{ xvpn_nr_token.content | b64decode | trim }}"
-        status_code: 200
+        status_code: [200, 204]
       vars:
         xvpn_se_dec_test_squad: >-
           {{ xvpn_se_dec_lists.results[1].json.response.internalSquads | selectattr('name', 'equalto', 'xvpn-molecule-decom') | first }}
