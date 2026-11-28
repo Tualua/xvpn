@@ -4,16 +4,16 @@ milestone: v3.7.20
 current_phase: 03
 current_phase_name: Нода с Reality self-steal и авто-регистрацией
 status: executing
-stopped_at: Completed 03-13-PLAN.md
-last_updated: "2026-11-28T18:34:51.396Z"
+stopped_at: Completed 03-14-PLAN.md
+last_updated: "2026-11-28T19:18:43.550Z"
 last_activity: 2026-11-28
 last_activity_desc: Phase 03 execution started
-state_head: a2365dc62f7fef24344bb0a52ace9aa65c5de5a9
+state_head: 51b48875c5276bf31417761cc0b285d875010e01
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 40
-  completed_plans: 37
+  completed_plans: 38
 ---
 
 # Project State
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-28)
 ## Current Position
 
 Phase: 03 (Нода с Reality self-steal и авто-регистрацией) — EXECUTING
-Plan: 14 of 16
+Plan: 15 of 16
 Status: Ready to execute
 Last activity: 2026-11-28 — Phase 03 execution started
 
@@ -94,6 +94,7 @@ Progress: [████░░░░░░] 40%
 | Phase 03 P11 | 60min | 2 tasks | 11 files |
 | Phase 03 P12 | 25min | 2 tasks | 6 files |
 | Phase 03 P13 | 90min | 2 tasks | 8 files |
+| Phase 03 P14 | 70min | 2 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -141,6 +142,7 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-10: config profile keys never from declaration; module.params config redacted so invocation carries no key
 - [Phase 03]: Panel 3.4.11 seeds the reserved squad Default-Squad; node address guard compares the Panel address string, no DNS
 - [Phase 03]: 03-13: node and squads registered in the role; connected wait 30x5s fails with diagnostics
+- [Phase 03]: 03-14: host key is the node config profile; several candidates need a remark match, else the module fails without a write
 
 ### Pending Todos
 
@@ -183,6 +185,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-28T18:34:50.679Z
-Stopped at: Completed 03-13-PLAN.md
+Last session: 2026-11-28T19:18:43.102Z
+Stopped at: Completed 03-14-PLAN.md
 Resume file: None
