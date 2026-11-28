@@ -1,0 +1,25 @@
+---
+# Finds the firewalld zone of the public interface of the node VM (the zone the roles use). Output fact: xvpn_se_zone.
+- name: Node zone | find the zone of the public interface
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - "--get-zone-of-interface={{ ansible_facts['default_ipv4']['interface'] }}"
+  register: xvpn_se_zone_of_iface
+  changed_when: false
+  failed_when: false
+
+- name: Node zone | find the default zone
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - --get-default-zone
+  register: xvpn_se_zone_default
+  changed_when: false
+
+- name: Node zone | select the zone
+  ansible.builtin.set_fact:
+    xvpn_se_zone: >-
+      {{ (xvpn_se_zone_of_iface.stdout | trim)
+         if (xvpn_se_zone_of_iface.rc == 0 and (xvpn_se_zone_of_iface.stdout | trim) | length > 0)
+         else (xvpn_se_zone_default.stdout | trim) }}

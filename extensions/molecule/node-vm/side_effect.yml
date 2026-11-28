@@ -649,3 +649,648 @@
       ansible.builtin.file:
         path: /var/lib/xvpn-molecule/node.env.backup
         state: absent
+
+# Check and diff honesty on the real Panel (API-01, T-03-31, T-03-43). The nested runs use the real converge.yml limited
+# to the node hosts; the delegated Panel API calls of the node role still run and count on the node host. The Panel plays
+# of panel.yml are out of scope (Phase 2 never promised check mode for them).
+- name: Check and diff, the converged node
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    # A non-zero count here means the stand is not converged, not that check mode is impure.
+    - name: Check and diff | normal run on the converged stand
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+      vars:
+        xvpn_nested_parse: true
+
+    - name: Check and diff | assert the normal run changed nothing
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_json.stats[inventory_hostname].changed == 0
+        fail_msg: "the normal run on the converged stand rc {{ xvpn_nested.rc }}, changed tasks {{ xvpn_nested_changed_tasks | default([]) }}"
+        quiet: true
+
+    - name: Check and diff | check run with diff on the converged stand
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+      vars:
+        xvpn_nested_parse: true
+        xvpn_nested_flags: [--check, --diff]
+
+    - name: Check and diff | assert the check run changed nothing
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_json.stats[inventory_hostname].changed == 0
+          - xvpn_nested_changed_tasks | length == 0
+        fail_msg: "the check run rc {{ xvpn_nested.rc }}, tasks that reported changed: {{ xvpn_nested_changed_tasks | default([]) }}"
+        quiet: true
+
+    - name: Check and diff | keep the output for the key and token scan on the Panel host
+      ansible.builtin.set_fact:
+        xvpn_se_cd_haystack: "{{ xvpn_nested.stdout ~ xvpn_nested.stderr }}"
+      no_log: true
+
+- name: Check and diff, the output holds no key and no token
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check and diff | read the stored profile
+      ansible.builtin.include_tasks: ../shared/node_panel_read.yml
+      vars:
+        xvpn_np_name: node
+
+    - name: Check and diff | read the API token
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn/rw-panel/secrets/api-token
+      register: xvpn_se_cd_token
+      no_log: true
+
+    - name: Check and diff | assert neither the private key nor the token is in the output
+      ansible.builtin.assert:
+        that:
+          - xvpn_se_cd_private_key | length > 0
+          - xvpn_se_cd_private_key not in hostvars[groups['remnawave_nodes'][0]].xvpn_se_cd_haystack
+          - (xvpn_se_cd_token.content | b64decode | trim) not in hostvars[groups['remnawave_nodes'][0]].xvpn_se_cd_haystack
+        fail_msg: "the check run output holds the Reality private key or the Panel API token"
+        quiet: true
+      vars:
+        xvpn_se_cd_private_key: "{{ xvpn_np_config.inbounds[0].streamSettings.realitySettings.privateKey }}"
+      no_log: true
+
+    - name: Check and diff | drift, only log.loglevel changes through the API
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/config-profiles
+        method: PATCH
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_se_cd_token.content | b64decode | trim }}"
+        body_format: json
+        body:
+          uuid: "{{ xvpn_np_uuid }}"
+          config: "{{ xvpn_np_config | combine({'log': {'loglevel': 'debug'}}, recursive=True) }}"
+      changed_when: true
+      no_log: true
+
+- name: Check and diff, the drift is previewed
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: Check and diff | check run with diff after the drift
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+      vars:
+        xvpn_nested_parse: true
+        xvpn_nested_flags: [--check, --diff]
+
+    - name: Check and diff | pick the diff of the profile task
+      ansible.builtin.set_fact:
+        xvpn_se_cd_profile_diff: |-
+          {%- set out = [] -%}
+          {%- for p in xvpn_nested_json.plays -%}
+          {%- for t in p.tasks -%}
+          {%- if t.task.name == 'Node register | reconcile the config profile' -%}
+          {%- set h = t.hosts.get(inventory_hostname) -%}
+          {%- if h -%}{%- set _ = out.append(h.get('diff', '') | string) -%}{%- endif -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- endfor -%}
+          {{ out | join(' ') }}
+      no_log: true
+
+    - name: Check and diff | assert the drift is previewed without keys
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_json.stats[inventory_hostname].changed >= 1
+          - "'loglevel' in xvpn_se_cd_profile_diff"
+          - "'<redacted>' in xvpn_se_cd_profile_diff"
+        fail_msg: >-
+          the check run after the drift: rc {{ xvpn_nested.rc }},
+          changed {{ xvpn_nested_json.stats[inventory_hostname].changed | default('n/a') }},
+          tasks {{ xvpn_nested_changed_tasks | default([]) }}
+        quiet: true
+
+- name: Check and diff, the Panel was not written
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check and diff | read the profile after the check run
+      ansible.builtin.include_tasks: ../shared/node_panel_read.yml
+      vars:
+        xvpn_np_name: node
+
+    - name: Check and diff | assert the drifted value is still stored
+      ansible.builtin.assert:
+        that:
+          - xvpn_np_config.log.loglevel == 'debug'
+        fail_msg: "the check run wrote to the Panel"
+        quiet: true
+      no_log: true
+
+- name: Check and diff, restore the declared profile
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: Check and diff | normal run after the drift
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+      vars:
+        xvpn_nested_parse: true
+
+    - name: Check and diff | assert the run restored the profile
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_json.stats[inventory_hostname].changed >= 1
+        fail_msg: "the normal run after the drift rc {{ xvpn_nested.rc }}"
+        quiet: true
+
+- name: Check and diff, the restored profile
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check and diff | read the profile
+      ansible.builtin.include_tasks: ../shared/node_panel_read.yml
+      vars:
+        xvpn_np_name: node
+
+    - name: Check and diff | read the recorded key checksum
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn-molecule/reality_checksum_after_first_converge
+      register: xvpn_se_recorded
+      no_log: true
+
+    - name: Check and diff | assert loglevel and keys
+      ansible.builtin.assert:
+        that:
+          - xvpn_np_config.log.loglevel == 'warning'
+          - xvpn_np_checksum == (xvpn_se_recorded.content | b64decode | trim)
+        fail_msg: "the run after the drift did not restore the loglevel or changed the Reality keys"
+        quiet: true
+      no_log: true
+
+# Decommission (API-05, D-08) and re-registration, through the real playbooks/node.yml with extra variables.
+- name: Decommission, join a non-default squad
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    # The squad module creates the missing non-default squad (Plans 03-12, 03-13).
+    - name: Decommission | run the role with a second squad
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+      vars:
+        xvpn_nested_flags:
+          - -e
+          - '{"xvpn_node_squads": ["Default-Squad", "xvpn-molecule-decom"]}'
+
+    - name: Decommission | assert the run passed
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+        fail_msg: "the run with the second squad failed, rc {{ xvpn_nested.rc }}"
+        quiet: true
+
+- name: Decommission, both squads hold the node inbound
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Decommission | read the node, the profile and the squads
+      ansible.builtin.include_tasks: ../shared/node_registration_read.yml
+      vars:
+        xvpn_nr_name: "{{ groups['remnawave_nodes'][0] }}"
+        xvpn_nr_profile: node
+        xvpn_nr_tag: vless-reality-node
+
+    - name: Decommission | assert the inbound is in Default-Squad and xvpn-molecule-decom
+      ansible.builtin.assert:
+        that:
+          - xvpn_nr_count | int == 1
+          - xvpn_nr_inbound_uuid | length > 0
+          - xvpn_nr_inbound_uuid in xvpn_nr_squads['Default-Squad']
+          - xvpn_nr_inbound_uuid in xvpn_nr_squads['xvpn-molecule-decom']
+        fail_msg: "the node inbound is not in both squads before the decommission"
+        quiet: true
+      no_log: true
+
+    - name: Decommission | remember the old inbound uuid and the node uuid
+      ansible.builtin.set_fact:
+        xvpn_decom_inbound_uuid: "{{ xvpn_nr_inbound_uuid }}"
+        xvpn_decom_old_node_uuid: "{{ xvpn_nr_node.uuid }}"
+      no_log: true
+
+    - name: Decommission | read the key checksum of the old registration
+      ansible.builtin.include_tasks: ../shared/node_panel_read.yml
+      vars:
+        xvpn_np_name: node
+
+    - name: Decommission | remember the old key checksum
+      ansible.builtin.set_fact:
+        xvpn_decom_old_checksum: "{{ xvpn_np_checksum }}"
+      no_log: true
+
+- name: Decommission, refusals change nothing
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: Decommission | read the uid of the node service user
+      ansible.builtin.getent:
+        database: passwd
+        key: rw-node
+
+    - name: Decommission | find the firewalld zone
+      ansible.builtin.include_tasks: ../shared/node_fw_zone.yml
+
+    # A rule of the operator in a different shape (another port): decommission must leave it alone (T-03-44).
+    - name: Decommission | add a foreign rich rule
+      ansible.posix.firewalld:
+        zone: "{{ xvpn_se_zone }}"
+        rich_rule: rule family="ipv4" source address="198.51.100.7" port port="2223" protocol="tcp" accept
+        permanent: true
+        immediate: true
+        state: enabled
+
+    - name: Decommission | read the state before the refusals
+      ansible.builtin.include_tasks: ../shared/node_state.yml
+
+    - name: Decommission | keep the state before the refusals
+      ansible.builtin.set_fact:
+        xvpn_se_dec_sha_before: "{{ xvpn_node_state_sha }}"
+        xvpn_se_dec_invocation_before: "{{ xvpn_node_state_invocation }}"
+
+    # xvpn_negative_case: decommission-unconfirmed
+    - name: Decommission | run with state absent and without the flag
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+      vars:
+        xvpn_nested_flags: [-e, xvpn_node_state=absent]
+
+    - name: Decommission | assert the unconfirmed run refused
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc != 0
+          - "'xvpn_node_decommission_confirm' in (xvpn_nested.stdout ~ xvpn_nested.stderr)"
+        fail_msg: "decommission-unconfirmed: rc {{ xvpn_nested.rc }}, the message does not name xvpn_node_decommission_confirm"
+        quiet: true
+
+    # xvpn_negative_case: decommission-register-false
+    - name: Decommission | run with the flag and without registration
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+      vars:
+        xvpn_nested_flags: [-e, xvpn_node_state=absent, -e, xvpn_node_decommission_confirm=true, -e, xvpn_node_register=false]
+
+    - name: Decommission | assert the register-false run refused
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc != 0
+          - "'xvpn_node_register' in (xvpn_nested.stdout ~ xvpn_nested.stderr)"
+        fail_msg: "decommission-register-false: rc {{ xvpn_nested.rc }}, the message does not name xvpn_node_register"
+        quiet: true
+
+    - name: Decommission | read the state after the refusals
+      ansible.builtin.include_tasks: ../shared/node_state.yml
+
+    - name: Decommission | assert remnanode and its files are untouched
+      ansible.builtin.assert:
+        that:
+          - xvpn_node_state_exists
+          - xvpn_node_state_sha == xvpn_se_dec_sha_before
+          - xvpn_node_state_invocation == xvpn_se_dec_invocation_before
+          - xvpn_node_state_active == 'active'
+        fail_msg: "a refused decommission changed node.env or stopped remnanode"
+        quiet: true
+
+- name: Decommission, the Panel still holds the node after the refusals
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Decommission | read the node
+      ansible.builtin.include_tasks: ../shared/node_registration_read.yml
+      vars:
+        xvpn_nr_name: "{{ groups['remnawave_nodes'][0] }}"
+        xvpn_nr_profile: node
+        xvpn_nr_tag: vless-reality-node
+
+    - name: Decommission | assert the node and the profile exist
+      ansible.builtin.assert:
+        that:
+          - xvpn_nr_count | int == 1
+          - xvpn_nr_node.uuid == xvpn_decom_old_node_uuid
+        fail_msg: "a refused decommission changed the Panel node"
+        quiet: true
+      no_log: true
+
+# The scenario passes no xvpn_node_panel_sources, so the firewall cleanup is proven without source resolution.
+- name: Decommission, the confirmed run
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: Decommission | run with state absent and the flag
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+      vars:
+        xvpn_nested_flags: [-e, xvpn_node_state=absent, -e, xvpn_node_decommission_confirm=true]
+
+    - name: Decommission | assert the run passed
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+        fail_msg: "the decommission run failed, rc {{ xvpn_nested.rc }}: {{ xvpn_nested.stdout_lines[-30:] | default([]) }}"
+        quiet: true
+
+    - name: Decommission | read the uid of the node service user
+      ansible.builtin.getent:
+        database: passwd
+        key: rw-node
+
+    - name: Decommission | read the state after the decommission
+      ansible.builtin.include_tasks: ../shared/node_state.yml
+
+    - name: Decommission | find the firewalld zone
+      ansible.builtin.include_tasks: ../shared/node_fw_zone.yml
+
+    - name: Decommission | stat the unit, the env files and the route
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /var/lib/xvpn/rw-node/.config/containers/systemd/remnanode.container
+        - /var/lib/xvpn/rw-node/env/node.env
+        - /var/lib/xvpn/rw-node/env/runtime.env
+        - /var/lib/xvpn/rw-edge/traefik/dynamic/node-selfsteal.yml
+      register: xvpn_se_dec_stats
+
+    - name: Decommission | find the ACME store
+      ansible.builtin.find:
+        paths: /var/lib/xvpn/rw-edge/traefik/acme
+        patterns: "acme-*.json"
+      register: xvpn_se_dec_acme
+
+    - name: Decommission | list the ports and the rich rules of the zone
+      ansible.builtin.command:
+        argv:
+          - firewall-cmd
+          - "--zone={{ xvpn_se_zone }}"
+          - "{{ item }}"
+      loop:
+        - --list-ports
+        - --list-rich-rules
+      register: xvpn_se_dec_fw
+      changed_when: false
+
+    - name: Decommission | check that the node image is still there
+      ansible.builtin.command:
+        argv: [podman, image, exists, "docker.io/remnawave/node:3.4.6"]
+      become: true
+      become_user: rw-node
+      become_method: ansible.builtin.sudo
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['rw-node'][1] }}"
+      register: xvpn_se_dec_image
+      changed_when: false
+      failed_when: false
+
+    - name: Decommission | assert the host is torn down and the rest is kept
+      ansible.builtin.assert:
+        that:
+          - xvpn_node_state_active == 'inactive'
+          - xvpn_se_dec_stats.results | map(attribute='stat.exists') | select | list | length == 0
+          - xvpn_se_dec_acme.matched | int >= 1
+          - xvpn_se_dec_fw.results[0].stdout.split() == ['80/tcp']
+          - >-
+            xvpn_se_dec_fw.results[1].stdout_lines | map('trim') | reject('equalto', '') | list
+            == ['rule family="ipv4" source address="198.51.100.7" port port="2223" protocol="tcp" accept']
+          - xvpn_se_dec_image.rc == 0
+          - ansible_facts['getent_passwd']['rw-node'] is not none
+        fail_msg: >-
+          decommission result on the host: state {{ xvpn_node_state_active }}, files {{ xvpn_se_dec_stats.results | map(attribute='stat.exists') | list }},
+          acme {{ xvpn_se_dec_acme.matched }}, ports {{ xvpn_se_dec_fw.results[0].stdout }}, rich rules {{ xvpn_se_dec_fw.results[1].stdout_lines }},
+          image rc {{ xvpn_se_dec_image.rc }}
+        quiet: true
+
+    - name: Decommission | remove the foreign test rule
+      ansible.posix.firewalld:
+        zone: "{{ xvpn_se_zone }}"
+        rich_rule: rule family="ipv4" source address="198.51.100.7" port port="2223" protocol="tcp" accept
+        permanent: true
+        immediate: true
+        state: disabled
+
+- name: Decommission, the Panel is clean
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Decommission | read the node, the profile and the squads
+      ansible.builtin.include_tasks: ../shared/node_registration_read.yml
+      vars:
+        xvpn_nr_name: "{{ groups['remnawave_nodes'][0] }}"
+        xvpn_nr_profile: node
+        xvpn_nr_tag: vless-reality-node
+
+    - name: Decommission | read the profile
+      ansible.builtin.include_tasks: ../shared/node_panel_read.yml
+      vars:
+        xvpn_np_name: node
+
+    - name: Decommission | read the hosts and the squads with their uuids
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:3000{{ item }}"
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_nr_token.content | b64decode | trim }}"
+        return_content: true
+      loop:
+        - /api/hosts
+        - /api/internal-squads
+      register: xvpn_se_dec_lists
+      changed_when: false
+      no_log: true
+
+    # The inbound uuid is gone from every squad of the full list (RESEARCH Pitfall 5 cascade); the squad itself survives
+    # because the role never deletes squads (D-06).
+    - name: Decommission | assert node, host and profile are gone and the old inbound is in no squad
+      ansible.builtin.assert:
+        that:
+          - xvpn_nr_count | int == 0
+          - xvpn_np_count | int == 0
+          - xvpn_se_dec_lists.results[0].json.response | selectattr('remark', 'equalto', 'node') | list | length == 0
+          - xvpn_se_dec_squad_inbounds | select('equalto', xvpn_decom_inbound_uuid) | list | length == 0
+          - "'xvpn-molecule-decom' in xvpn_se_dec_squad_names"
+        fail_msg: "after the decommission the Panel still holds the node, the host or the profile, or the old inbound is still in a squad"
+        quiet: true
+      vars:
+        xvpn_se_dec_squads: "{{ xvpn_se_dec_lists.results[1].json.response.internalSquads }}"
+        xvpn_se_dec_squad_names: "{{ xvpn_se_dec_squads | map(attribute='name') | list }}"
+        xvpn_se_dec_squad_inbounds: "{{ xvpn_se_dec_squads | map(attribute='inbounds') | flatten | map(attribute='uuid') | list }}"
+      no_log: true
+
+    # Test-harness cleanup, not a role feature: D-06 binds the role and the squad module. Route verified at
+    # remnawave/backend 3.4.11: DELETE /api/internal-squads/<uuid> (INTERNAL_SQUADS_ROUTES.DELETE, command method delete).
+    - name: Decommission | delete the test squad
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:3000/api/internal-squads/{{ xvpn_se_dec_test_squad.uuid }}"
+        method: DELETE
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_nr_token.content | b64decode | trim }}"
+        status_code: 200
+      vars:
+        xvpn_se_dec_test_squad: >-
+          {{ xvpn_se_dec_lists.results[1].json.response.internalSquads | selectattr('name', 'equalto', 'xvpn-molecule-decom') | first }}
+      changed_when: true
+      no_log: true
+
+    - name: Decommission | list the squads again
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/internal-squads
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_nr_token.content | b64decode | trim }}"
+        return_content: true
+      register: xvpn_se_dec_squads_after
+      changed_when: false
+      no_log: true
+
+    - name: Decommission | assert the test squad is gone
+      ansible.builtin.assert:
+        that:
+          - xvpn_se_dec_squads_after.json.response.internalSquads | selectattr('name', 'equalto', 'xvpn-molecule-decom') | list | length == 0
+        fail_msg: "the test squad xvpn-molecule-decom was not deleted"
+        quiet: true
+      no_log: true
+
+- name: Re-register after the decommission
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: Re-register | run the role normally
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+
+    - name: Re-register | assert the run passed (it waits until the node is connected)
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+        fail_msg: "the re-registration failed, rc {{ xvpn_nested.rc }}"
+        quiet: true
+
+    - name: Re-register | read the uid of the node service user
+      ansible.builtin.getent:
+        database: passwd
+        key: rw-node
+
+    - name: Re-register | read the new state
+      ansible.builtin.include_tasks: ../shared/node_state.yml
+
+    - name: Re-register | assert remnanode runs with a new node.env
+      ansible.builtin.assert:
+        that:
+          - xvpn_node_state_exists
+          - xvpn_node_state_active == 'active'
+        fail_msg: "remnanode is not running after the re-registration"
+        quiet: true
+
+    - name: Re-register | record the new node.env checksum and InvocationID
+      ansible.builtin.copy:
+        content: "{{ item.value }}\n"
+        dest: "{{ item.key }}"
+        owner: root
+        group: root
+        mode: "0600"
+        force: true
+      loop:
+        - { key: /var/lib/xvpn-molecule/node_env_sha256, value: "{{ xvpn_node_state_sha }}" }
+        - { key: /var/lib/xvpn-molecule/remnanode_invocation, value: "{{ xvpn_node_state_invocation }}" }
+      loop_control:
+        label: "{{ item.key }}"
+
+- name: Re-register, the Panel holds a new connected node
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Re-register | read the node and the profile
+      ansible.builtin.include_tasks: ../shared/node_registration_read.yml
+      vars:
+        xvpn_nr_name: "{{ groups['remnawave_nodes'][0] }}"
+        xvpn_nr_profile: node
+        xvpn_nr_tag: vless-reality-node
+
+    - name: Re-register | read the key checksum
+      ansible.builtin.include_tasks: ../shared/node_panel_read.yml
+      vars:
+        xvpn_np_name: node
+
+    - name: Re-register | assert one connected node with new Reality keys
+      ansible.builtin.assert:
+        that:
+          - xvpn_nr_count | int == 1
+          - xvpn_nr_node.isConnected | bool
+          - xvpn_np_count | int == 1
+          - xvpn_np_checksum != xvpn_decom_old_checksum
+          - xvpn_nr_node.uuid != xvpn_decom_old_node_uuid
+          - xvpn_nr_inbound_uuid in xvpn_nr_squads['Default-Squad']
+        fail_msg: "the re-registration did not create a connected node with new Reality keys in Default-Squad"
+        quiet: true
+      no_log: true
+
+    # Verify compares against the values recorded after the first converge, so they move to the new registration.
+    - name: Re-register | overwrite the recorded profile checksum and node uuid
+      ansible.builtin.copy:
+        content: "{{ item.value }}\n"
+        dest: "{{ item.key }}"
+        owner: root
+        group: root
+        mode: "0600"
+        force: true
+      loop:
+        - { key: /var/lib/xvpn-molecule/reality_checksum_after_first_converge, value: "{{ xvpn_np_checksum }}" }
+        - { key: /var/lib/xvpn-molecule/node_uuid_after_first_converge, value: "{{ xvpn_nr_node.uuid }}" }
+      loop_control:
+        label: "{{ item.key }}"
+      no_log: true

@@ -347,7 +347,7 @@
             xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-state-absent'] }}"
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
-            - "'xvpn_node_state' in (ansible_failed_result.msg | string)"
+            - "'xvpn_node_decommission_confirm' in (ansible_failed_result.msg | string)"
 
     # xvpn_negative_case: node-activate-register-mismatch
     - name: Negative case node-activate-register-mismatch

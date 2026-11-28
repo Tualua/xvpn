@@ -1,0 +1,128 @@
+---
+# Decommission of a node (API-05, D-08). Reached only after main.yml asserted xvpn_node_decommission_confirm and
+# xvpn_node_register. Removed: the host, the node and the config profile in the Panel, remnanode with its unit and env
+# files, the self-steal route, 443/tcp and the node API rich rule(s) the role added. Kept (operator's call): service
+# users and homes, the ACME store, images, the edge (Traefik and decoy), squads (D-06).
+
+# Order host -> node (polled until gone) -> profile; squad membership of the inbound goes by cascade when the profile
+# is deleted (RESEARCH Pitfall 5), so no squad is patched. delegate_to works with --limit <node>.
+- name: Node decommission | remove the Panel objects of the node
+  delegate_to: "{{ xvpn_node_panel_host }}"
+  module_defaults:
+    group/xvpn.remnawave.remnawave:
+      api_url: "{{ xvpn_node_panel_api_url }}"
+      api_token_file: "{{ xvpn_node_panel_api_token_file }}"
+  block:
+    - name: Node decommission | delete the host (client entry)
+      xvpn.remnawave.remnawave_host:
+        remark: "{{ xvpn_node_host_remark }}"
+        config_profile: "{{ xvpn_node_profile_name }}"
+        state: absent
+
+    - name: Node decommission | delete the node and wait until it is gone
+      xvpn.remnawave.remnawave_node:
+        name: "{{ xvpn_node_name }}"
+        state: absent
+
+    - name: Node decommission | delete the config profile
+      xvpn.remnawave.remnawave_config_profile:
+        name: "{{ xvpn_node_profile_name }}"
+        state: absent
+
+- name: Node decommission | stat the remnanode unit file
+  ansible.builtin.stat:
+    path: "{{ xvpn_node_home }}/.config/containers/systemd/remnanode.container"
+  register: xvpn_node_decom_unit_stat
+
+# Removing only the unit file would leave the running container serving until the next reboot.
+- name: Node decommission | stop remnanode
+  ansible.builtin.systemd_service:
+    name: remnanode.service
+    scope: user
+    state: stopped
+  become: true
+  become_user: "{{ xvpn_node_user }}"
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][xvpn_node_user][1] }}"
+  when:
+    - xvpn_node_activate | bool
+    - xvpn_node_decom_unit_stat.stat.exists
+
+- name: Node decommission | build the Quadlet specs to remove
+  ansible.builtin.set_fact:
+    xvpn_node_decom_quadlet_specs:
+      - template_src: "{{ role_path }}/templates/remnanode.container.j2"
+        state: absent
+
+# The LSR cleanup always talks to the user manager, which does not exist where nothing was ever started
+# (xvpn_node_activate false): there only the unit file needs to go.
+- name: Node decommission | remove the remnanode unit
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.podman_rootless
+    tasks_from: quadlet
+  vars:
+    xvpn_podman_rootless_quadlet_user: "{{ xvpn_node_user }}"
+    xvpn_podman_rootless_quadlet_specs: "{{ xvpn_node_decom_quadlet_specs }}"
+    xvpn_podman_rootless_quadlet_activate: "{{ xvpn_node_activate }}"
+  when: xvpn_node_activate | bool
+
+- name: Node decommission | remove the remnanode unit file (nothing was started)
+  ansible.builtin.file:
+    path: "{{ xvpn_node_home }}/.config/containers/systemd/remnanode.container"
+    state: absent
+  when: not (xvpn_node_activate | bool)
+
+# SECRET_KEY is useless once the node is deleted from the Panel.
+- name: Node decommission | remove the env files
+  ansible.builtin.file:
+    path: "{{ xvpn_node_env_dir }}/{{ item }}"
+    state: absent
+  loop:
+    - node.env
+    - runtime.env
+
+- name: Node decommission | remove the self-steal route of the node domain
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.edge
+    tasks_from: route
+  vars:
+    xvpn_edge_route_name: node-selfsteal
+    xvpn_edge_route_state: absent
+
+- name: Node decommission | close 443/tcp
+  ansible.posix.firewalld:
+    zone: "{{ xvpn_common_fw_zone }}"
+    port: 443/tcp
+    permanent: true
+    immediate: "{{ not xvpn_common_firewalld_offline }}"
+    offline: "{{ xvpn_common_firewalld_offline }}"
+    state: disabled
+
+# The rules are read from firewalld, not recomputed from the Panel sources: decommission needs neither
+# xvpn_node_panel_sources nor Panel facts and works with --limit <node>. Only the role's exact shape is removed (D-13).
+- name: Node decommission | list the permanent rich rules
+  ansible.builtin.command:
+    argv: >-
+      {{ ['firewall-offline-cmd', '--zone', xvpn_common_fw_zone, '--list-rich-rules'] if xvpn_common_firewalld_offline | bool
+         else ['firewall-cmd', '--permanent', '--zone', xvpn_common_fw_zone, '--list-rich-rules'] }}
+  register: xvpn_node_decom_rules
+  changed_when: false
+  check_mode: false
+
+- name: Node decommission | pick the rules in the role's node API shape
+  ansible.builtin.set_fact:
+    xvpn_node_decom_rich_rules: >-
+      {{ xvpn_node_decom_rules.stdout_lines | map('trim')
+         | select('match', '^rule family="ipv4" source address="[0-9./]+" port port="' ~ xvpn_node_api_port ~ '" protocol="tcp" accept$')
+         | list }}
+
+- name: Node decommission | close the node API port for the Panel
+  ansible.posix.firewalld:
+    zone: "{{ xvpn_common_fw_zone }}"
+    rich_rule: "{{ item }}"
+    permanent: true
+    immediate: "{{ not xvpn_common_firewalld_offline }}"
+    offline: "{{ xvpn_common_firewalld_offline }}"
+    state: disabled
+  loop: "{{ xvpn_node_decom_rich_rules }}"

@@ -1,0 +1,57 @@
+---
+# Runs the real converge.yml of the scenario limited to the node hosts as a nested ansible-playbook on the controller.
+# The inventory comes from the magic variable ansible_inventory_sources of the running side_effect play (one -i per
+# entry); the ANSIBLE_* environment that Molecule set for the side_effect process is inherited.
+# Inputs: xvpn_nested_flags (list of extra arguments, default []), xvpn_nested_parse (bool, parse the JSON callback
+#         output, default false; only for runs expected to succeed).
+# Output facts (never echoed by this file): xvpn_nested (command result), xvpn_nested_json (dict or {}),
+#         xvpn_nested_changed_tasks (names of the tasks that reported changed for the host, only when parsed).
+- name: Nested run | require an inventory source
+  ansible.builtin.assert:
+    that:
+      - ansible_inventory_sources | default([]) | length > 0
+    fail_msg: no inventory source visible to side_effect
+    quiet: true
+
+- name: Nested run | run ansible-playbook
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ansible-playbook']
+         + (ansible_inventory_sources | product(['-i']) | map('reverse') | map('list') | flatten)
+         + [playbook_dir ~ '/converge.yml', '--limit', 'remnawave_nodes']
+         + (xvpn_nested_flags | default([])) }}
+  environment:
+    ANSIBLE_STDOUT_CALLBACK: ansible.posix.json
+    ANSIBLE_FORCE_COLOR: "0"
+  delegate_to: localhost
+  become: false
+  register: xvpn_nested
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Nested run | parse the JSON callback output
+  ansible.builtin.set_fact:
+    xvpn_nested_json: "{{ xvpn_nested.stdout[xvpn_nested.stdout.index('{') :] | from_json }}"
+  no_log: true
+  when:
+    - xvpn_nested_parse | default(false) | bool
+    - "'{' in xvpn_nested.stdout"
+
+- name: Nested run | list the tasks that reported changed for the host
+  ansible.builtin.set_fact:
+    xvpn_nested_changed_tasks: |-
+      {%- set out = [] -%}
+      {%- for p in xvpn_nested_json.plays -%}
+      {%- for t in p.tasks -%}
+      {%- set h = t.hosts.get(inventory_hostname) -%}
+      {%- if h and h.changed -%}
+      {%- set _ = out.append(p.play.name ~ ' / ' ~ t.task.name) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out | to_json }}
+  no_log: true
+  when:
+    - xvpn_nested_parse | default(false) | bool
+    - xvpn_nested_json is defined

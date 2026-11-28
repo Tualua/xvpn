@@ -73,12 +73,25 @@
           set xvpn_node_panel_host or put exactly one host into group remnawave_panel
         quiet: true
 
-    - name: Node | refuse the decommission until it is implemented
+    - name: Node | require the decommission confirmation
       ansible.builtin.assert:
         that:
-          - xvpn_node_state != 'absent'
-        fail_msg: "xvpn_node_state is absent: decommission is not implemented yet"
+          - xvpn_node_decommission_confirm | bool
+        fail_msg: >-
+          xvpn_node_state is absent: set xvpn_node_decommission_confirm: true to remove node {{ xvpn_node_name }} from the Panel;
+          its clients lose access and a later registration creates new Reality keys (D-08)
         quiet: true
+      when: xvpn_node_state == 'absent'
+
+    - name: Node | refuse a decommission that skips the Panel
+      ansible.builtin.assert:
+        that:
+          - xvpn_node_register | bool
+        fail_msg: >-
+          xvpn_node_state is absent with xvpn_node_register false: decommission removes node {{ xvpn_node_name }} from the Panel
+          first and never tears down the host alone; set xvpn_node_register: true (and xvpn_node_panel_host) for the decommission run
+        quiet: true
+      when: xvpn_node_state == 'absent'
 
 - name: Node | look up the service user
   ansible.builtin.getent:
@@ -148,3 +161,7 @@
 - name: Node | deploy the node
   ansible.builtin.include_tasks: present.yml
   when: xvpn_node_state == 'present'
+
+- name: Node | decommission the node
+  ansible.builtin.include_tasks: decommission.yml
+  when: xvpn_node_state == 'absent'

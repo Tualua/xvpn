@@ -117,10 +117,19 @@ argument_specs:
         type: int
         default: 5
       xvpn_node_state:
-        description: present, or absent (decommission, not implemented yet).
+        description: >-
+          present, or absent (decommission: host, node and config profile are removed from the Panel, remnanode is stopped
+          and its unit, env files, route file and firewall rules removed; needs xvpn_node_decommission_confirm and
+          xvpn_node_register).
         type: str
         default: present
         choices: [present, absent]
+      xvpn_node_decommission_confirm:
+        description: >-
+          Explicit confirmation required for xvpn_node_state absent. The clients of the node lose access and a later
+          registration creates new Reality keys, so every client config must be re-issued.
+        type: bool
+        default: false
   gate:
     short_description: Certificate gate of the node domain on the loopback entrypoint (STEAL-05)
     options:
