@@ -1,0 +1,134 @@
+---
+# Scanner and SNI matrix against the real node, run on the Panel host (STEAL-01, STEAL-02, STEAL-03).
+# Inputs: xvpn_verify_node_ip, xvpn_verify_node_domain (default node.xvpn.test), xvpn_verify_node_root_ca (path of the
+# node issuer root on the Panel VM; this file copies it there). node.xvpn.test resolves to the node IP through /etc/hosts.
+# Each VM runs its own Pebble, so the issuer root of the node certificate is copied from the node VM to the Panel VM
+# for the chain check (the VMs share no filesystem: slurp plus copy is the minimal transfer).
+# Cases: sni-valid, decoy-200, decoy-404, sni-foreign, sni-none.
+- name: Verify selfsteal | resolve the inputs
+  ansible.builtin.set_fact:
+    xvpn_vs_domain: "{{ xvpn_verify_node_domain | default('node.xvpn.test') }}"
+    xvpn_vs_ip: "{{ xvpn_verify_node_ip }}"
+    xvpn_vs_root: "{{ xvpn_verify_node_root_ca | default('/var/lib/xvpn-molecule/node-pebble-issuer-root.pem') }}"
+    xvpn_vs_node: "{{ groups['remnawave_nodes'][0] }}"
+
+- name: Verify selfsteal | read the node files
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  delegate_to: "{{ xvpn_vs_node }}"
+  loop:
+    - /var/lib/xvpn-molecule/pebble-issuer-root.pem
+    - /var/lib/xvpn/rw-edge/decoy/site/index.html
+    - /var/lib/xvpn/rw-edge/decoy/site/404.html
+  register: xvpn_vs_files
+
+- name: Verify selfsteal | store the node issuer root on the Panel VM
+  ansible.builtin.copy:
+    content: "{{ xvpn_vs_files.results[0].content | b64decode }}"
+    dest: "{{ xvpn_vs_root }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+# sni-valid
+- name: Verify selfsteal | sni-valid handshake
+  ansible.builtin.command:
+    argv:
+      - timeout
+      - "20"
+      - openssl
+      - s_client
+      - -connect
+      - "{{ xvpn_vs_ip }}:443"
+      - -servername
+      - "{{ xvpn_vs_domain }}"
+      - -alpn
+      - h2
+      - -CAfile
+      - "{{ xvpn_vs_root }}"
+      - -verify_hostname
+      - "{{ xvpn_vs_domain }}"
+    stdin: ""
+  register: xvpn_vs_valid
+  changed_when: false
+  failed_when: false
+
+- name: Verify selfsteal | assert sni-valid
+  ansible.builtin.assert:
+    that:
+      - "'TLSv1.3' in xvpn_vs_valid.stdout"
+      - "'ALPN protocol: h2' in xvpn_vs_valid.stdout"
+      - "'Verify return code: 0 (ok)' in xvpn_vs_valid.stdout"
+    fail_msg: "sni-valid: {{ (xvpn_vs_valid.stdout ~ xvpn_vs_valid.stderr).splitlines() | last(20) | join(' | ') }}"
+    quiet: true
+
+# decoy-200 and decoy-404
+- name: Verify selfsteal | request the decoy pages
+  ansible.builtin.command:
+    argv:
+      - curl
+      - -sS
+      - --max-time
+      - "20"
+      - --cacert
+      - "{{ xvpn_vs_root }}"
+      - -w
+      - "__CODE__%{http_code}"
+      - "https://{{ xvpn_vs_domain }}{{ item }}"
+  register: xvpn_vs_pages
+  changed_when: false
+  failed_when: false
+  loop:
+    - /
+    - /no-such-page
+
+- name: Verify selfsteal | assert decoy-200
+  ansible.builtin.assert:
+    that:
+      - xvpn_vs_pages.results[0].rc == 0
+      - xvpn_vs_pages.results[0].stdout.split('__CODE__')[1] | trim == '200'
+      - xvpn_vs_pages.results[0].stdout.split('__CODE__')[0] | trim == (xvpn_vs_files.results[1].content | b64decode | trim)
+    fail_msg: >-
+      decoy-200: rc {{ xvpn_vs_pages.results[0].rc }}, {{ xvpn_vs_pages.results[0].stderr }},
+      code {{ xvpn_vs_pages.results[0].stdout.split('__CODE__')[-1] }}
+    quiet: true
+
+- name: Verify selfsteal | assert decoy-404
+  ansible.builtin.assert:
+    that:
+      - xvpn_vs_pages.results[1].rc == 0
+      - xvpn_vs_pages.results[1].stdout.split('__CODE__')[1] | trim == '404'
+      - xvpn_vs_pages.results[1].stdout.split('__CODE__')[0] | trim == (xvpn_vs_files.results[2].content | b64decode | trim)
+      - "'404 page not found' not in xvpn_vs_pages.results[1].stdout"
+    fail_msg: >-
+      decoy-404: rc {{ xvpn_vs_pages.results[1].rc }}, {{ xvpn_vs_pages.results[1].stderr }},
+      code {{ xvpn_vs_pages.results[1].stdout.split('__CODE__')[-1] }}
+    quiet: true
+
+# sni-foreign and sni-none: an alert or no certificate, never the Traefik default certificate or its 404 text.
+- name: Verify selfsteal | handshakes with a foreign and without an SNI
+  ansible.builtin.command:
+    argv: "{{ ['timeout', '20', 'openssl', 's_client', '-connect', xvpn_vs_ip ~ ':443'] + item.args }}"
+    stdin: ""
+  register: xvpn_vs_scans
+  changed_when: false
+  failed_when: false
+  loop:
+    - {case: sni-foreign, args: [-servername, evil.invalid]}
+    - {case: sni-none, args: [-noservername]}
+  loop_control:
+    label: "{{ item.case }}"
+
+- name: Verify selfsteal | assert sni-foreign and sni-none leak nothing
+  ansible.builtin.assert:
+    that:
+      - "'alert number 112' in out or 'no peer certificate available' in out"
+      - "'TRAEFIK DEFAULT CERT' not in out"
+      - "'404 page not found' not in out"
+    fail_msg: "{{ item.item.case }}: {{ out.splitlines() | last(20) | join(' | ') }}"
+    quiet: true
+  vars:
+    out: "{{ item.stdout ~ item.stderr }}"
+  loop: "{{ xvpn_vs_scans.results }}"
+  loop_control:
+    label: "{{ item.item.case }}"

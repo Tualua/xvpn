@@ -305,3 +305,35 @@
         fail_msg: "restoring the default remark did not keep exactly one host with the same uuid"
         quiet: true
       no_log: true
+
+# Real client and scanner cases against the node (Plan 03-15), after the registration and the remark round trip.
+- name: Verify the client from the subscription link and the scanner matrix
+  hosts: remnawave_panel
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Verify the Reality Vision client end to end
+      ansible.builtin.include_tasks: ../shared/verify_client.yml
+
+    - name: Verify the scanner and SNI matrix against the node
+      ansible.builtin.include_tasks: ../shared/verify_selfsteal.yml
+      vars:
+        xvpn_verify_node_ip: "{{ hostvars[groups['remnawave_nodes'][0]]['ansible_facts']['default_ipv4']['address'] }}"
+        xvpn_verify_node_domain: node.xvpn.test
+
+# Zero AVC after the client and scanner traffic.
+- name: Verify zero AVC on the node VM after the client traffic
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Verify the edge runtime and the audit log since the marker
+      ansible.builtin.include_tasks: ../shared/verify_runtime.yml
+      vars:
+        xvpn_verify_unit: traefik.service
+        xvpn_verify_port: 80
+        xvpn_verify_http_status: 404
