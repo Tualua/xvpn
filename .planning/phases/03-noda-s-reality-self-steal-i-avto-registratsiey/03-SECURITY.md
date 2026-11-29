@@ -86,12 +86,13 @@ Evidence (file:line) for every row is in the 2026-11-29 audit (gsd-security-audi
 
 *Status: open · closed · open — below high threshold (non-blocking)*
 
-**Note 1 (T-03-25, IPv4-mapped IPv6):** `::ffff:0:0/96` is not in `xvpn_node_blocked_cidrs` because Xray 26.11.9 rejects it in routing ip (Plan 03-10). The VM case `client-private-mapped` passes, but the test sink override restricts freedom `finalRules`, so it does not prove that the profile's routing BLOCK rule stops a mapped destination. Production relies on Xray folding mapped addresses to IPv4. Follow-up: a selfsteal gate case asserting `-> BLOCK` for `[::ffff:127.0.0.1]`.
+**Note 1 (T-03-25, IPv4-mapped IPv6 and domain destinations):** `::ffff:0:0/96` is not in `xvpn_node_blocked_cidrs` because Xray 26.11.9 rejects it in routing ip (Plan 03-10). Code review CR-01 found the BLOCK rule was bypassable through domain destinations (routing `domainStrategy` AsIs). Fixed in bd7994a: `routing.domainStrategy: IPIfNonMatch` plus `sniffing.routeOnly: true`, enforced by `enforce_declared`. The selfsteal gate now asserts `-> BLOCK` in the Xray log for `localhost` and `[::ffff:127.0.0.1]` (not relying on the test sink `finalRules`); node-vm adds `client-private-domain`. Residual: DNS rebinding between the routing lookup and the freedom dial (IN-01, open, non-blocking).
 
 ### Unregistered observations (non-blocking)
 
-- shortIds are not redacted in the `remnawave_config_profile` diff (`_SENSITIVE_KEY` in plugins/module_utils/remnawave.py does not match `shortIds`). Low sensitivity: shortIds are distributed to every client in subscription links.
-- The address-collision refusal (T-03-24) runs only on create; an update of `address` to another node's address is not refused.
+- ~~shortIds not redacted in diff~~ — fixed in ef7a916 (WR-03).
+- ~~Address-collision refusal only on create~~ — fixed in e253a42 (WR-02).
+- Stale node API 2222 rich rules of former Panel sources are now removed (WR-04, 23e71c4), strengthening T-03-15.
 - The Panel VM has a zero-AVC check before client traffic but not after it (test stand only).
 
 ---
@@ -110,6 +111,7 @@ Evidence (file:line) for every row is in the 2026-11-29 audit (gsd-security-audi
 | Audit Date | Threats Total | Closed | Open | Run By |
 |------------|---------------|--------|------|--------|
 | 2026-11-29 | 47 | 47 | 0 | gsd-security-auditor (opus) |
+| 2026-11-29 | 47 | 47 | 0 | orchestrator, after code-review fixes CR-01/WR-01..04 (CI green at 23e71c4) |
 
 ---
 
