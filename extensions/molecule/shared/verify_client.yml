@@ -5,14 +5,24 @@
 # Inputs: xvpn_verify_client_user (default xvpn-molecule-client), xvpn_verify_node_host (default node.xvpn.test).
 # Needs the Xray client under /opt/xray (node-vm/prepare.yml). No loopback sink positive: the role-rendered profile blocks
 # every own address of the node, the loopback included (LAN-03), and the stand keeps no test override.
+# Input xvpn_verify_lan (default false): needs the LAN host of node-vm/prepare.yml (namespace xvpn-lan, HTTP :18090).
 # Cases: client-public, client-private-node, client-private-node-default, client-private-node-public, client-private-lan,
-# client-private-mapped, client-private-domain (198.51.100.20 is a dummy-interface address of the node VM, prepare.yml).
+# client-private-mapped, client-private-domain, client-private-node-ula-own (198.51.100.20 is a dummy-interface address
+# of the node VM, fd00:77::1 the node's own global IPv6 on xvlan0, prepare.yml); with xvpn_verify_lan true also
+# client-lan-ip, client-lan-name and the LAN negatives (client-private-node-lan-ip, -loopback-sink, -undeclared,
+# -linklocal, -ula, -domain-own, -domain-undeclared); with it false client-private-lan-off and -lan-name-off.
+# Proxy mode: every case runs curl --socks5-hostname 127.0.0.1:10808, so curl hands a destination (an IPv6 literal such
+# as [fd00:77::1] included) to the local Xray SOCKS inbound as an address and the client Xray carries it over VLESS to the
+# node; curl never resolves or connects to it itself. Every negative asserts rc not in [7, 97]: 7 = CURLE_COULDNT_CONNECT
+# (could not connect to the local proxy), 97 = CURLE_PROXY (SOCKS handshake failure); both mean the request never entered
+# the tunnel. Any other non-zero rc means it was issued into the tunnel and failed downstream.
 # Every task that touches the token, the user uuid or the link has no_log.
 - name: Verify client | resolve the inputs
   ansible.builtin.set_fact:
     xvpn_vc_user: "{{ xvpn_verify_client_user | default('xvpn-molecule-client') }}"
     xvpn_vc_host: "{{ xvpn_verify_node_host | default('node.xvpn.test') }}"
     xvpn_vc_unit: xvpn-molecule-xray-client
+    xvpn_vc_lan: "{{ xvpn_verify_lan | default(false) | bool }}"
     xvpn_vc_headers_base:
       X-Forwarded-For: 127.0.0.1
       X-Forwarded-Proto: https
@@ -207,17 +217,64 @@
           answered 200/301 through the client
         quiet: true
 
-    # Private destinations: the profile BLOCK rule plus the freedom finalRules. --http0.9 prints an SSH banner as a body,
-    # so a reachable sshd would show "SSH-".
+    # LAN positives (xvpn_verify_lan): the LAN host marker through the node by IP and by a name of the LAN DNS.
+    - name: Verify client | client-lan-ip
+      ansible.builtin.command:
+        argv: [curl, -sS, --max-time, "20", --socks5-hostname, "127.0.0.1:10808", "http://10.77.0.2:18090/marker"]
+      register: xvpn_vc_lan_ip
+      until: xvpn_vc_lan_ip.rc == 0 and (xvpn_vc_lan_ip.stdout | trim) == 'xvpn-lan-host-ok'
+      retries: 3
+      delay: 5
+      changed_when: false
+      failed_when: false
+      when: xvpn_vc_lan
+
+    - name: Verify client | client-lan-name
+      ansible.builtin.command:
+        argv: [curl, -sS, --max-time, "20", --socks5-hostname, "127.0.0.1:10808", "http://fileserver.corp.test:18090/marker"]
+      register: xvpn_vc_lan_name
+      until: xvpn_vc_lan_name.rc == 0 and (xvpn_vc_lan_name.stdout | trim) == 'xvpn-lan-host-ok'
+      retries: 3
+      delay: 5
+      changed_when: false
+      failed_when: false
+      when: xvpn_vc_lan
+
+    - name: Verify client | assert the LAN positives
+      ansible.builtin.assert:
+        that:
+          - xvpn_vc_lan_ip.rc == 0
+          - (xvpn_vc_lan_ip.stdout | trim) == 'xvpn-lan-host-ok'
+          - xvpn_vc_lan_name.rc == 0
+          - (xvpn_vc_lan_name.stdout | trim) == 'xvpn-lan-host-ok'
+        fail_msg: >-
+          client-lan-ip: rc {{ xvpn_vc_lan_ip.rc }} body '{{ xvpn_vc_lan_ip.stdout }}' {{ xvpn_vc_lan_ip.stderr }};
+          client-lan-name: rc {{ xvpn_vc_lan_name.rc }} body '{{ xvpn_vc_lan_name.stdout }}' {{ xvpn_vc_lan_name.stderr }}
+          (the client did not get the LAN host marker through the node)
+        quiet: true
+      when: xvpn_vc_lan
+
+    # Private destinations: the profile own BLOCK, the blocked CIDR BLOCK and the freedom finalRules. --http0.9 prints an
+    # SSH banner as a body, so a reachable sshd would show "SSH-".
     # This file runs on the Panel host: client-private-lan targets the Panel's own IP, while client-private-node-default
     # targets the primary IPv4 of the node VM (hostvars of the node) and client-private-node-public the dummy-interface
     # address 198.51.100.20 of the node. The ids are not duplicates, do not merge or rename them.
     # xvpn_negative_case: client-private-node
     # xvpn_negative_case: client-private-node-default
     # xvpn_negative_case: client-private-node-public
+    # xvpn_negative_case: client-private-node-ula-own
     # xvpn_negative_case: client-private-lan
     # xvpn_negative_case: client-private-mapped
     # xvpn_negative_case: client-private-domain
+    # xvpn_negative_case: client-private-node-lan-ip
+    # xvpn_negative_case: client-private-loopback-sink
+    # xvpn_negative_case: client-private-undeclared
+    # xvpn_negative_case: client-private-linklocal
+    # xvpn_negative_case: client-private-ula
+    # xvpn_negative_case: client-private-domain-own
+    # xvpn_negative_case: client-private-domain-undeclared
+    # xvpn_negative_case: client-private-lan-off
+    # xvpn_negative_case: client-private-lan-name-off
     - name: Verify client | private destinations through the client
       ansible.builtin.command:
         argv:
@@ -232,25 +289,50 @@
       register: xvpn_vc_private
       changed_when: false
       failed_when: false
-      loop:
-        - {case: client-private-node, url: "http://127.0.0.1:22/"}
-        - {case: client-private-node-default, url: "http://{{ hostvars[groups['remnawave_nodes'][0]]['ansible_facts']['default_ipv4']['address'] }}:22/"}
-        - {case: client-private-node-public, url: "http://198.51.100.20:22/"}
-        - {case: client-private-lan, url: "http://{{ ansible_facts['default_ipv4']['address'] }}:22/"}
-        - {case: client-private-mapped, url: "http://[::ffff:127.0.0.1]:22/"}
-        # a DOMAIN that resolves to loopback: only routing domainStrategy IPIfNonMatch makes the BLOCK rule see it
-        - {case: client-private-domain, url: "http://localhost:22/"}
+      loop: "{{ xvpn_vc_private_every + (xvpn_vc_private_on if xvpn_vc_lan else xvpn_vc_private_off) }}"
       loop_control:
         label: "{{ item.case }}"
+      vars:
+        xvpn_vc_private_every:
+          - {case: client-private-node, url: "http://127.0.0.1:22/"}
+          - {case: client-private-node-default, url: "http://{{ hostvars[groups['remnawave_nodes'][0]]['ansible_facts']['default_ipv4']['address'] }}:22/"}
+          - {case: client-private-node-public, url: "http://198.51.100.20:22/"}
+          - {case: client-private-node-ula-own, url: "http://[fd00:77::1]:22/"}
+          - {case: client-private-lan, url: "http://{{ ansible_facts['default_ipv4']['address'] }}:22/"}
+          - {case: client-private-mapped, url: "http://[::ffff:127.0.0.1]:22/"}
+          # a DOMAIN that resolves to loopback: only routing domainStrategy IPIfNonMatch makes the BLOCK rule see it
+          - {case: client-private-domain, url: "http://localhost:22/"}
+        xvpn_vc_private_on:
+          - {case: client-private-node-lan-ip, url: "http://10.77.0.1:22/"}
+          - {case: client-private-loopback-sink, url: "http://127.0.0.1:18090/marker"}
+          - {case: client-private-undeclared, url: "http://10.78.0.2:18090/marker"}
+          - {case: client-private-linklocal, url: "http://169.254.77.2:18090/marker"}
+          - {case: client-private-ula, url: "http://[fd00:77::2]:18090/marker"}
+          - {case: client-private-domain-own, url: "http://own.corp.test:22/"}
+          - {case: client-private-domain-undeclared, url: "http://priv.corp.test:18090/marker"}
+        xvpn_vc_private_off:
+          - {case: client-private-lan-off, url: "http://10.77.0.2:18090/marker"}
+          - {case: client-private-lan-name-off, url: "http://fileserver.corp.test:18090/marker"}
 
     - name: Verify client | assert the private destinations are blocked
       ansible.builtin.assert:
         that:
           - "'SSH-' not in item.stdout"
           - "'xvpn-node-sink-ok' not in item.stdout"
+          - "'xvpn-lan-host-ok' not in item.stdout"
           - item.rc != 0
-        fail_msg: "{{ item.item.case }}: a private destination answered through the public inbound (rc {{ item.rc }}, body '{{ item.stdout }}')"
+          - item.rc not in [7, 97]
+        fail_msg: >-
+          {{ item.item.case }}: a private destination answered through the public inbound or the request never entered
+          the tunnel (rc {{ item.rc }}, body '{{ item.stdout }}')
         quiet: true
+      loop: "{{ xvpn_vc_private.results }}"
+      loop_control:
+        label: "{{ item.item.case }}"
+
+    - name: Verify client | report the curl exit code of every negative
+      ansible.builtin.debug:
+        msg: "{{ item.item.case }}: rc {{ item.rc }}"
       loop: "{{ xvpn_vc_private.results }}"
       loop_control:
         label: "{{ item.item.case }}"

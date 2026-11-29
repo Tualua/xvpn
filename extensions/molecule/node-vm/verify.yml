@@ -316,6 +316,8 @@
   tasks:
     - name: Verify the Reality Vision client end to end
       ansible.builtin.include_tasks: ../shared/verify_client.yml
+      vars:
+        xvpn_verify_lan: true
 
     - name: Verify the scanner and SNI matrix against the node
       ansible.builtin.include_tasks: ../shared/verify_selfsteal.yml

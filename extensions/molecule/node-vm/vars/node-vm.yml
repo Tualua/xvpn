@@ -15,5 +15,12 @@ xvpn_edge_acme_ca_server: https://127.0.0.1:14000/dir
 xvpn_edge_acme_trusted_ca_file: /etc/pebble/certs/pebble.minica.pem
 # The Pebble issuer root verifies the certificate in the gate (stored by prepare.yml).
 xvpn_node_cert_gate_ca_file: /var/lib/xvpn-molecule/pebble-issuer-root.pem
+# LAN behind the node: the namespace stand of node-vm/prepare.yml (LAN host 10.77.0.2 with an HTTP listener and a DNS stub;
+# the node's own 10.77.0.1 lies inside the declared subnet on purpose, the own BLOCK must still stop it).
+xvpn_node_lan_cidrs:
+  - 10.77.0.0/24
+xvpn_node_lan_dns:
+  - domains: [corp.test]
+    servers: [10.77.0.2]
 # No profile override: the scenario uses the profile the role renders (own BLOCK first, LAN-03), enforced by the
 # module on the real Panel. The loopback sink and the public-looking address 198.51.100.20 (prepare.yml) are negatives.

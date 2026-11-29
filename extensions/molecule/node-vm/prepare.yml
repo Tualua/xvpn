@@ -174,11 +174,11 @@
   become: true
   gather_facts: false
   tasks:
-    - name: Keep NetworkManager away from the dummy interface
+    - name: Keep NetworkManager away from the dummy interface and the LAN veth pair
       ansible.builtin.copy:
         content: |
           [keyfile]
-          unmanaged-devices=interface-name:xvpnpub0
+          unmanaged-devices=interface-name:xvpnpub0;interface-name:xvlan0;interface-name:xvlan1
         dest: /etc/NetworkManager/conf.d/90-xvpn-molecule.conf
         owner: root
         group: root
@@ -219,3 +219,209 @@
         enabled: true
         state: started
         daemon_reload: true
+
+# TEST STAND ONLY: the LAN host behind the node (Plan 04-04). The LAN is a network namespace xvpn-lan on the node VM,
+# joined to the node by the veth pair xvlan0 (node side) / xvlan1 (namespace side). The node side holds a declared
+# subnet (10.77.0.0/24, the node's own 10.77.0.1 lies inside it on purpose), an undeclared private subnet
+# (10.78.0.0/24), link-local (169.254.77.0/16) and a ULA (fd00:77::/64, negative-only, IPv6 LAN is not supported in v1).
+# The namespace answers HTTP on :18090 and DNS on 10.77.0.2:53. No third VM and no forwarding sysctl: Xray egresses from
+# the host network namespace and reaches the namespace over the veth link.
+- name: LAN host on the node VM
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: false
+  tasks:
+    - name: LAN stand | create the helper directory
+      ansible.builtin.file:
+        path: /usr/local/libexec/xvpn-molecule
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: LAN stand | create the LAN host content directory
+      ansible.builtin.file:
+        path: /var/lib/xvpn-molecule/lan
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: LAN stand | install the DNS stub
+      ansible.builtin.copy:
+        src: ../shared/files/xvpn_lan_dns.py
+        dest: /usr/local/libexec/xvpn-molecule/xvpn_lan_dns.py
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: LAN stand | label the stub directory
+      ansible.builtin.command:
+        argv: [restorecon, -R, /usr/local/libexec/xvpn-molecule]
+      changed_when: false
+
+    - name: LAN stand | write the LAN host marker
+      ansible.builtin.copy:
+        content: xvpn-lan-host-ok
+        dest: /var/lib/xvpn-molecule/lan/marker
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: LAN stand | install the namespace and veth unit
+      ansible.builtin.copy:
+        content: |
+          # TEST STAND ONLY
+          [Unit]
+          Description=xvpn molecule LAN host namespace and veth pair
+          After=network.target
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStartPre=-/usr/sbin/ip netns del xvpn-lan
+          ExecStartPre=-/usr/sbin/ip link del xvlan0
+          ExecStart=/usr/sbin/ip netns add xvpn-lan
+          ExecStart=/usr/sbin/ip link add xvlan0 type veth peer name xvlan1
+          ExecStart=/usr/sbin/ip link set xvlan1 netns xvpn-lan
+          ExecStart=/usr/sbin/ip addr add 10.77.0.1/24 dev xvlan0
+          ExecStart=/usr/sbin/ip addr add 10.78.0.1/24 dev xvlan0
+          ExecStart=/usr/sbin/ip addr add 169.254.77.1/16 dev xvlan0
+          ExecStart=/usr/sbin/ip addr add fd00:77::1/64 dev xvlan0 nodad
+          ExecStart=/usr/sbin/ip link set xvlan0 up
+          ExecStart=/usr/sbin/ip -n xvpn-lan addr add 10.77.0.2/24 dev xvlan1
+          ExecStart=/usr/sbin/ip -n xvpn-lan addr add 10.78.0.2/24 dev xvlan1
+          ExecStart=/usr/sbin/ip -n xvpn-lan addr add 169.254.77.2/16 dev xvlan1
+          ExecStart=/usr/sbin/ip -n xvpn-lan addr add fd00:77::2/64 dev xvlan1 nodad
+          ExecStart=/usr/sbin/ip -n xvpn-lan link set xvlan1 up
+          ExecStart=/usr/sbin/ip -n xvpn-lan link set lo up
+          ExecStop=/usr/sbin/ip netns del xvpn-lan
+          ExecStop=-/usr/sbin/ip link del xvlan0
+          [Install]
+          WantedBy=multi-user.target
+        dest: /etc/systemd/system/xvpn-molecule-lan-netns.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: LAN stand | install the HTTP listener unit
+      ansible.builtin.copy:
+        content: |
+          # TEST STAND ONLY
+          [Unit]
+          Description=xvpn molecule LAN host HTTP listener
+          Requires=xvpn-molecule-lan-netns.service
+          After=xvpn-molecule-lan-netns.service
+          [Service]
+          ExecStart=/usr/sbin/ip netns exec xvpn-lan /usr/bin/python3 -m http.server 18090 --bind :: --directory /var/lib/xvpn-molecule/lan
+          Restart=on-failure
+          [Install]
+          WantedBy=multi-user.target
+        dest: /etc/systemd/system/xvpn-molecule-lan-http.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: LAN stand | install the DNS stub unit
+      ansible.builtin.copy:
+        content: |
+          # TEST STAND ONLY
+          [Unit]
+          Description=xvpn molecule LAN host DNS stub
+          Requires=xvpn-molecule-lan-netns.service
+          After=xvpn-molecule-lan-netns.service
+          [Service]
+          ExecStart=/usr/sbin/ip netns exec xvpn-lan /usr/bin/python3 -I \
+            /usr/local/libexec/xvpn-molecule/xvpn_lan_dns.py --listen 10.77.0.2 --port 53 \
+            --log /var/lib/xvpn-molecule/lan-dns.log --record fileserver.corp.test=10.77.0.2 \
+            --record own.corp.test=10.77.0.1 --record priv.corp.test=10.78.0.2
+          Restart=on-failure
+          [Install]
+          WantedBy=multi-user.target
+        dest: /etc/systemd/system/xvpn-molecule-lan-dns.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    # Step A: only the namespace, then the preflight, so a failing ExecStart line or a NetworkManager takeover is named
+    # before any listener fails with a less direct error.
+    - name: LAN stand | enable and start the namespace and veth unit
+      ansible.builtin.systemd_service:
+        name: xvpn-molecule-lan-netns.service
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: LAN stand | read the node side addresses
+      ansible.builtin.command:
+        argv: [ip, -o, addr, show, dev, xvlan0]
+      register: xvpn_prepare_lan_node_addr
+      changed_when: false
+
+    - name: LAN stand | read the namespace side addresses
+      ansible.builtin.command:
+        argv: [ip, netns, exec, xvpn-lan, ip, -o, addr, show, dev, xvlan1]
+      register: xvpn_prepare_lan_ns_addr
+      changed_when: false
+
+    - name: LAN stand | read the link state of the node side
+      ansible.builtin.command:
+        argv: [ip, -o, link, show, dev, xvlan0]
+      register: xvpn_prepare_lan_link
+      changed_when: false
+
+    - name: LAN stand | netns and veth addresses are up
+      ansible.builtin.assert:
+        that:
+          - xvpn_prepare_lan_node_addr.stdout is search('10\\.77\\.0\\.1/24')
+          - xvpn_prepare_lan_node_addr.stdout is search('10\\.78\\.0\\.1/24')
+          - xvpn_prepare_lan_node_addr.stdout is search('169\\.254\\.77\\.1/16')
+          - xvpn_prepare_lan_node_addr.stdout is search('fd00:77::1/64')
+          - xvpn_prepare_lan_ns_addr.stdout is search('10\\.77\\.0\\.2/24')
+          - xvpn_prepare_lan_ns_addr.stdout is search('10\\.78\\.0\\.2/24')
+          - xvpn_prepare_lan_ns_addr.stdout is search('169\\.254\\.77\\.2/16')
+          - xvpn_prepare_lan_ns_addr.stdout is search('fd00:77::2/64')
+          - xvpn_prepare_lan_link.stdout is search('state UP')
+        fail_msg: >-
+          LAN stand: netns/veth addresses missing - NetworkManager took the veth or an ExecStart line failed
+          (node side: {{ xvpn_prepare_lan_node_addr.stdout }}; namespace side: {{ xvpn_prepare_lan_ns_addr.stdout }};
+          link: {{ xvpn_prepare_lan_link.stdout }})
+        quiet: true
+
+    # Step B: the listeners, then a liveness check on every address the client matrix targets.
+    - name: LAN stand | enable and start the listeners
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+      loop:
+        - xvpn-molecule-lan-http.service
+        - xvpn-molecule-lan-dns.service
+
+    # The dual-stack listener (--bind ::) must answer on IPv4 as well; if 10.77.0.2 fails while the IPv6 address answers,
+    # switch the unit to two listeners (--bind 0.0.0.0 and --bind ::).
+    - name: LAN stand | the LAN host answers on every listener address
+      ansible.builtin.command:
+        argv: [curl, -sS, --max-time, "5", "{{ item }}"]
+      loop:
+        - http://10.77.0.2:18090/marker
+        - http://10.78.0.2:18090/marker
+        - http://169.254.77.2:18090/marker
+        - http://[fd00:77::2]:18090/marker
+      register: xvpn_prepare_lan_live
+      until: xvpn_prepare_lan_live.rc == 0 and (xvpn_prepare_lan_live.stdout | trim) == 'xvpn-lan-host-ok'
+      retries: 10
+      delay: 2
+      changed_when: false
+
+    - name: LAN stand | list the UDP sockets of the namespace
+      ansible.builtin.command:
+        argv: [ip, netns, exec, xvpn-lan, ss, -Hulnp]
+      register: xvpn_prepare_lan_udp
+      changed_when: false
+
+    - name: LAN stand | the DNS stub is listening
+      ansible.builtin.assert:
+        that: xvpn_prepare_lan_udp.stdout is search('10\\.77\\.0\\.2:53')
+        fail_msg: "LAN stand: the DNS stub is not listening ({{ xvpn_prepare_lan_udp.stdout }})"
+        quiet: true
