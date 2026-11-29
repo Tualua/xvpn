@@ -1,43 +1,44 @@
 ---
 gsd_state_version: "1.0"
-milestone: v3.7.20
-current_phase: 03
-current_phase_name: Нода с Reality self-steal и авто-регистрацией
-status: verifying
-stopped_at: Completed 03-16-PLAN.md
-last_updated: "2026-11-29T00:25:47.666Z"
-last_activity: 2026-11-28
-last_activity_desc: Phase 03 execution started
-state_head: 11937ab92fd3a00137b349cbbc64a40cc2923fb0
+milestone: v1.0
+current_phase: 4
+current_phase_name: Доступ в LAN для доверенного squad'а
+status: planning
+stopped_at: Phase 03 complete, ready to plan Phase 4
+last_updated: "2026-11-29T04:44:08.254Z"
+last_activity: 2026-11-29
+last_activity_desc: Phase 03 complete, transitioned to Phase 4
+state_head: 3df60f4988a4bd3394323882dd8c5f2225b8bc7a
 progress:
   total_phases: 5
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 40
   completed_plans: 40
+  percent: 60
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-28)
+See: .planning/PROJECT.md (updated 2026-11-29)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** Phase 03 — Нода с Reality self-steal и авто-регистрацией
+**Current focus:** Phase 4 — Доступ в LAN для доверенного squad'а
 
 ## Current Position
 
-Phase: 03 (Нода с Reality self-steal и авто-регистрацией) — EXECUTING
-Plan: 16 of 16
-Status: Phase complete — ready for verification
-Last activity: 2026-11-28 — Phase 03 execution started
+Phase: 4 — Доступ в LAN для доверенного squad'а
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-29 — Phase 03 complete, transitioned to Phase 4
 
-Progress: [████░░░░░░] 40%
+Progress: [██████░░░░] 60%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 24
+- Total plans completed: 40
 - Average duration: -
 - Total execution time: 0 hours
 
@@ -47,6 +48,7 @@ Progress: [████░░░░░░] 40%
 |-------|-------|-------|----------|
 | 01 | 12 | - | - |
 | 02 | 12 | - | - |
+| 03 | 16 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -146,6 +148,8 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-13: node and squads registered in the role; connected wait 30x5s fails with diagnostics
 - [Phase 03]: 03-14: host key is the node config profile; several candidates need a remark match, else the module fails without a write
 - [Phase 03]: 03-15: sink template path via MOLECULE_SCENARIO_DIRECTORY (playbook_dir is playbooks/ under converge)
+- [Phase 03]: Review fix CR-01: domainStrategy IPIfNonMatch + sniffing.routeOnly enforced by enforce_declared
+- [Phase 03]: UAT passed on a production node (prod LE cert, client connected) 2026-11-29
 - [Phase 03]: 03-16: decommission and check/diff proven through nested ansible-playbook runs of converge.yml; after decommission rw-node has no user bus (LSR ends linger)
 
 ### Pending Todos
@@ -155,11 +159,12 @@ None yet.
 ### Blockers/Concerns
 
 - [Phase 2 plan-phase] Plan-checker override accepted by user (2026-11-25): the gitleaks scan (02-08 Task 3 at the time; since review round 1 it is Plan 02-09, which already carries the fixes below in its tasks and wording) has known residual DOC-04 bypasses — (a) the `xvpn-secret-key-pathlike` FHS-path allowlist matches case-insensitively, so a value like `/var/<base64>` under a `*_file/_dir/_path` key is not flagged; (b) upstream global allowlist/stopwords pulled in by `useDefault = true` (e.g. substrings `false`, `null`, prefix `changeme`) can suppress `xvpn-secret-key` findings without the fixture marker, contrary to the plan's must_haves/T-02-35 wording; (c) secret-named keys with other suffixes (e.g. `_file_v2`) are not scanned. Executor of 02-09 should make the path exemption case-sensitive (or require a file-suffix discriminator), add a self-test case `/var/` + mixed-case base64 (expect exit 3), and correct the must_haves/T-02-35 wording — validating against the real gitleaks 8.30.1 binary. Checker evidence: plan-phase session scratchpad (not persisted).
-- Phase 3 (HIGH RISK): Reality -> Traefik loopback TLS self-steal has no verified precedent; spike with hand-written configs first; fallback is revisiting the Traefik decision.
-- Phase 3: Remnawave REST contract must be read from the pinned backend 3.4.11 OpenAPI before writing modules.
 - [Phase 1] Follow-up: make `molecule-vm` a required check on main (deferred policy item).
 - [Phase 2] Open info findings in 02-REVIEW-DISPOSITION.md: IN-01 (until/set_fact guard scans only roles/*/tasks), IN-02 (hard-coded store hashes in VM side_effect), IN-04 (xvpn_panel_failure_log_dir removed without deprecation note); IN-03 deferred (orphaned acme.json, documented).
 - [Phase 2] Deferred UAT follow-up: automated test for scripts/ci_watch.sh cancelled-run and dispatch branches (02-UAT.md, test 9).
+- [Phase 3] Open info findings in 03-REVIEW-DISPOSITION.md: IN-01 (DNS rebinding between routing lookup and freedom dial; optional freedom finalRules), IN-02 (`/api/keygen` skips the version guard), IN-03 (loose Panel source regex, strict mtime `>` in restart_stale.yml).
+- [Phase 3] `--check` on a never-deployed node cannot complete (no service users/dirs/cert yet); documented in examples/gitlab-deploy; only the home-root probe was fixed (d102b09).
+- [Phase 4] The client-egress BLOCK rule over private CIDRs (T-03-25, CR-01) is what the LAN squad must selectively bypass: keep the domainStrategy/routeOnly invariant and the negative cases for non-LAN users.
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
 
 ### Quick Tasks Completed
@@ -189,6 +194,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-29T00:25:47.202Z
-Stopped at: Completed 03-16-PLAN.md
+Last session: 2026-11-29
+Stopped at: Phase 03 complete, ready to plan Phase 4
 Resume file: None

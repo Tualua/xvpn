@@ -14,7 +14,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Rootless-фундамент и тестовый стенд** - Preflight, rootless-пользователи, Quadlet, firewalld/SELinux и Molecule (контейнер + VM) с проверкой перезагрузки и нуля AVC (completed 2026-11-25)
 - [x] **Phase 2: Panel за Traefik с защищённым входом** - Traefik + LE, Panel (backend/Postgres/Valkey), первый админ, API-токен, cookie/secret-path гейт, subscription page (completed 2026-11-28)
-- [ ] **Phase 3: Нода с Reality self-steal и авто-регистрацией** - remnanode + Traefik-заглушка на loopback, Ansible-модули Panel API, клиент подключается через зарегистрированную ноду
+- [x] **Phase 3: Нода с Reality self-steal и авто-регистрацией** - remnanode + Traefik-заглушка на loopback, Ansible-модули Panel API, клиент подключается через зарегистрированную ноду (completed 2026-11-29)
 - [ ] **Phase 4: Доступ в LAN для доверенного squad'а** - Отдельный LAN-инбаунд и internal squad, маршрутизация в объявленные подсети, негативные e2e-тесты на утечки
 - [ ] **Phase 5: Эксплуатация, hardening и готовность к публикации** - Бэкапы/restore, обновления с откатом, алерты по сертификатам, hardening хоста, CI-матрица, документация
 
@@ -125,7 +125,7 @@ Plans:
   3. После прогона в Panel существуют config profile, node и hosts для ноды из inventory, нода в состоянии connected; повторный прогон не создаёт дубликатов и не меняет Reality-ключи/shortIds (`changed=0`)
   4. Модули `remnawave_config_profile`, `remnawave_node`, `remnawave_host`, `remnawave_internal_squad` работают в `--check` и `--diff` и честно сообщают `changed`
   5. Порт 2222 ноды доступен только с IP Panel; нода с `state: absent` и явным флагом удаляется из Panel вместе с hosts, а её юниты останавливаются
-**Plans:** 16/16 plans executed
+**Plans:** 16/16 plans complete
 Plans:
 **Wave 1**
 - [x] 03-01-PLAN.md — Роль node (скелет, input-guards), self-steal маршрут на loopback-edge, playbooks/node.yml, контейнерный сценарий node, QA-05 для node.yml; D-14 по доказательствам исполненного спайка (wave 1)
@@ -211,6 +211,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 |-------|----------------|--------|-----------|
 | 1. Rootless-фундамент и тестовый стенд | 12/12 | Complete    | 2026-11-25 |
 | 2. Panel за Traefik с защищённым входом | 12/12 | Complete    | 2026-11-28 |
-| 3. Нода с Reality self-steal и авто-регистрацией | 16/16 | In Progress | - |
+| 3. Нода с Reality self-steal и авто-регистрацией | 16/16 | Complete    | 2026-11-29 |
 | 4. Доступ в LAN для доверенного squad'а | 0/2 | Not started | - |
 | 5. Эксплуатация, hardening и готовность к публикации | 0/3 | Not started | - |
