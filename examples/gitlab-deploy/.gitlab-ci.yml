@@ -1,5 +1,5 @@
 ---
-# Minimal GitLab pipeline that deploys the Remnawave Panel host with xvpn.remnawave.
+# Minimal GitLab pipeline that deploys the Remnawave Panel and node hosts with xvpn.remnawave.
 # Copy this directory into a PRIVATE GitLab project: the inventory names real hosts.
 #
 # One-time setup in that project:
@@ -8,9 +8,15 @@
 #   git commit -am "Pin xvpn.remnawave"
 #
 # CI/CD variables (Settings > CI/CD > Variables), all Protected:
-#   SSH_PRIVATE_KEY   type File   - key of the deploy user on the Panel host (sudo without password)
-#   SSH_KNOWN_HOSTS   type File   - output of `ssh-keyscan -t ed25519 <panel-host>`
+#   SSH_PRIVATE_KEY   type File   - key of the deploy user on every host (sudo without password)
+#   SSH_KNOWN_HOSTS   type File   - output of `ssh-keyscan -t ed25519 <panel-host> <node-host>...`
+#                                   (every host of the inventory: node jobs also connect to the Panel)
 #   ANSIBLE_VAULT_PASSWORD  type File, optional - only if group_vars hold ansible-vault values
+#
+# Order: deploy-panel first, then deploy-nodes. A node registers itself in the Panel through
+# its API, so the Panel must be up. Both deploy jobs are manual and run on the default branch.
+# Set NODE_LIMIT when starting deploy-nodes (or preview-nodes) to touch only some nodes,
+# for example `node1` or `node1,node2`. Empty means every host of remnawave_nodes.
 #
 # The image is the community execution environment with ansible-core only: it has ssh
 # but no git, so the collection comes from the submodule that the runner checks out.
@@ -25,6 +31,9 @@ variables:
   ANSIBLE_HOST_KEY_CHECKING: "true"
   ANSIBLE_INVENTORY: "inventory/hosts.yml"
   ANSIBLE_COLLECTIONS_PATH: "$CI_PROJECT_DIR/.collections"
+  NODE_LIMIT:
+    value: ""
+    description: "Optional --limit for the node jobs (e.g. node1). Empty: all nodes."
 
 default:
   image: ghcr.io/ansible-community/community-ee-minimal:2.21.6-1
@@ -42,12 +51,16 @@ default:
     - >-
       if [ -n "${ANSIBLE_VAULT_PASSWORD:-}" ]; then
       export ANSIBLE_VAULT_PASSWORD_FILE="$ANSIBLE_VAULT_PASSWORD"; fi
+    # The node playbook delegates the Panel API calls to the Panel host, so a limited node
+    # run keeps the Panel host in scope for delegation (it is not configured by that play).
+    - export NODE_LIMIT_ARGS="${NODE_LIMIT:+--limit $NODE_LIMIT}"
 
 check-connection:
   stage: check
   script:
     - ansible-playbook xvpn.remnawave.panel --syntax-check
-    - ansible -m ansible.builtin.ping remnawave_panel
+    - ansible-playbook xvpn.remnawave.node --syntax-check
+    - ansible -m ansible.builtin.ping all
 
 deploy-panel:
   stage: deploy
@@ -57,3 +70,27 @@ deploy-panel:
       when: manual
   script:
     - ansible-playbook xvpn.remnawave.panel
+
+# Dry run of the node hosts: shows every change, Panel objects included, without writing to
+# the Panel or the hosts. Reality private keys and the API token are redacted in the diff.
+# On a node that was never deployed the run stops at the certificate gate (no certificate yet);
+# use it on deployed nodes before a change.
+preview-nodes:
+  stage: deploy
+  resource_group: remnawave-panel
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+  allow_failure: true
+  script:
+    - ansible-playbook xvpn.remnawave.node --check --diff $NODE_LIMIT_ARGS
+
+deploy-nodes:
+  stage: deploy
+  # Shares the Panel lock: node registration changes Panel objects.
+  resource_group: remnawave-panel
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+  script:
+    - ansible-playbook xvpn.remnawave.node $NODE_LIMIT_ARGS
