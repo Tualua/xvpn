@@ -326,7 +326,7 @@
     - name: LAN on | keep the cursor of the LAN listener window
       ansible.builtin.set_fact:
         xvpn_lanv_http_cursor: >-
-          {{ xvpn_lanv_http_cur.stdout | regex_search('-- cursor: (\\S+)', '\\1') | default([''], true) | first }}
+          {{ ((xvpn_lanv_http_cur.stdout_lines | select('match', '^-- cursor: ') | list | last | default('')) | replace('-- cursor: ', '')) | trim }}
 
     - name: LAN on | read cursor A of the sshd window
       ansible.builtin.command:
@@ -337,7 +337,7 @@
     - name: LAN on | keep cursor A of the sshd window
       ansible.builtin.set_fact:
         xvpn_lanv_ssh_cursor_a: >-
-          {{ xvpn_lanv_ssh_cur_a.stdout | regex_search('-- cursor: (\\S+)', '\\1') | default([''], true) | first }}
+          {{ ((xvpn_lanv_ssh_cur_a.stdout_lines | select('match', '^-- cursor: ') | list | last | default('')) | replace('-- cursor: ', '')) | trim }}
 
     - name: LAN on | assert the cursors are not empty
       ansible.builtin.assert:
@@ -384,7 +384,7 @@
     - name: LAN on | keep cursor B of the sshd window
       ansible.builtin.set_fact:
         xvpn_lanv_ssh_cursor_b: >-
-          {{ xvpn_lanv_ssh_cur_b.stdout | regex_search('-- cursor: (\\S+)', '\\1') | default([''], true) | first }}
+          {{ ((xvpn_lanv_ssh_cur_b.stdout_lines | select('match', '^-- cursor: ') | list | last | default('')) | replace('-- cursor: ', '')) | trim }}
 
     - name: LAN on | assert cursor B is not empty
       ansible.builtin.assert:
@@ -434,8 +434,8 @@
     - name: LAN on | assert the negatives never reached the LAN listener or the node's sshd
       ansible.builtin.assert:
         that:
-          - xvpn_lanv_http_log.stdout_lines | select('match', '^((::ffff:)?(10\\.78\\.0\\.1|169\\.254\\.77\\.1)|fd00:77::1) ') | list | length == 0
-          - xvpn_lanv_http_log.stdout_lines | select('match', '^(::ffff:)?10\\.77\\.0\\.1 .*GET /marker') | list | length >= 2
+          - xvpn_lanv_http_log.stdout_lines | select('match', '^((::ffff:)?(10[.]78[.]0[.]1|169[.]254[.]77[.]1)|fd00:77::1) ') | list | length == 0
+          - xvpn_lanv_http_log.stdout_lines | select('match', '^(::ffff:)?10[.]77[.]0[.]1 .*GET /marker') | list | length >= 2
           - xvpn_lanv_ssh_log.stdout_lines | select('search', 'Connection from fd00:77::1 ') | list | length == 0
         fail_msg: >-
           LAN on, negatives never reached the LAN listener: a request from the node reached the undeclared, link-local or ULA
@@ -572,7 +572,7 @@
     - name: LAN off | keep cursor A
       ansible.builtin.set_fact:
         xvpn_lanoff_cursor_a: >-
-          {{ xvpn_lanoff_cur_a_raw.stdout | regex_search('-- cursor: (\\S+)', '\\1') | default([''], true) | first }}
+          {{ ((xvpn_lanoff_cur_a_raw.stdout_lines | select('match', '^-- cursor: ') | list | last | default('')) | replace('-- cursor: ', '')) | trim }}
 
     - name: LAN off | probe the LAN listener from the node host
       ansible.builtin.command:
@@ -611,7 +611,7 @@
     - name: LAN off | keep cursor B
       ansible.builtin.set_fact:
         xvpn_lanoff_cursor_b: >-
-          {{ xvpn_lanoff_cur_b_raw.stdout | regex_search('-- cursor: (\\S+)', '\\1') | default([''], true) | first }}
+          {{ ((xvpn_lanoff_cur_b_raw.stdout_lines | select('match', '^-- cursor: ') | list | last | default('')) | replace('-- cursor: ', '')) | trim }}
 
     - name: LAN off | assert the cursors are not empty
       ansible.builtin.assert:

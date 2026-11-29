@@ -86,8 +86,9 @@
 - name: Verify node panel | compute the expected DNS-DIRECT address set
   ansible.builtin.set_fact:
     xvpn_vnp_dnsset: >-
-      {{ (['10.77.0.2/32'] + (xvpn_vnp_nameservers | map('regex_replace', '^(.*:.*)$', '\\1/128')
-         | map('regex_replace', '^([0-9.]+)$', '\\1/32') | list)) | unique | list }}
+      {{ (['10.77.0.2/32']
+          + (xvpn_vnp_nameservers | select('search', ':') | map('regex_replace', '$', '/128') | list)
+          + (xvpn_vnp_nameservers | reject('search', ':') | map('regex_replace', '$', '/32') | list)) | unique | list }}
   when: xvpn_vnp_lan
 
 # Each check is evaluated separately so a failure names the checks that failed (names only, never the config).
