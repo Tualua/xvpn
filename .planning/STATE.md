@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 04
 current_phase_name: Доступ в LAN для доверенного squad'а
 status: executing
-stopped_at: Completed 04-02-PLAN.md
-last_updated: "2026-11-29T16:54:34.840Z"
+stopped_at: Completed 04-03-PLAN.md
+last_updated: "2026-11-29T17:39:26.179Z"
 last_activity: 2026-11-29
 last_activity_desc: Phase 04 execution started
-state_head: 536bceb10bf667dc14c3cec028a7e4b3b0e11fa5
+state_head: f020b096c9ec8138ad73efdad8986f2ff2a2ce8b
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 44
-  completed_plans: 42
+  completed_plans: 43
 ---
 
 # Project State
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 04 (Доступ в LAN для доверенного squad'а) — EXECUTING
-Plan: 3 of 4
+Plan: 4 of 4
 Status: Ready to execute
 Last activity: 2026-11-29 — Phase 04 execution started
 
@@ -100,6 +100,7 @@ Progress: [██████░░░░] 60%
 | Phase 03 P16 | long | 2 tasks | 13 files |
 | Phase 04 P01 | 66 min | 2 tasks | 9 files |
 | Phase 04 P02 | 70min | 4 tasks | 10 files |
+| Phase 04 P03 | 4h | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -155,6 +156,7 @@ Recent decisions affecting current work:
 - [Phase 04]: Own node addresses (IPv4 /32, on-link IPv6 capped at /64, public IP, loopback) are blocked on every node; no option can open them
 - [Phase 04]: 04-02: DNS spike shape B adopted (no localhost, skipFallback, DNS-DIRECT pinned to the DNS set on :53, SPELLING network=tcp,udp port=53)
 - [Phase 04]: 04-02: LAN branch fails closed without xvpn_node_lan_validated; bare Jinja set of mandatory is lazy in ansible-core 2.21 (use an if condition)
+- [Phase 04]: 04-03: node_lan_errors validates IPv4-only LAN, one message per bad input, each starting with the variable name
 
 ### Pending Todos
 
@@ -198,6 +200,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-29T16:54:34.110Z
-Stopped at: Completed 04-02-PLAN.md
+Last session: 2026-11-29T17:39:25.435Z
+Stopped at: Completed 04-03-PLAN.md
 Resume file: None
