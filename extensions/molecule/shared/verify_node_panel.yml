@@ -83,6 +83,13 @@
     quiet: true
   no_log: true
 
+- name: Verify node panel | compute the expected DNS-DIRECT address set
+  ansible.builtin.set_fact:
+    xvpn_vnp_dnsset: >-
+      {{ (['10.77.0.2/32'] + (xvpn_vnp_nameservers | map('regex_replace', '^(.*:.*)$', '\\1/128')
+         | map('regex_replace', '^([0-9.]+)$', '\\1/32') | list)) | unique | list }}
+  when: xvpn_vnp_lan
+
 # Each check is evaluated separately so a failure names the checks that failed (names only, never the config).
 - name: Verify node panel | evaluate the stored LAN-on shape
   ansible.builtin.set_fact:
@@ -110,10 +117,6 @@
       dnsdirect-block-all: >-
         {{ xvpn_vnp_dnsdirect.settings.finalRules[1].action == 'block'
            and xvpn_vnp_dnsdirect.settings.finalRules[1].ip | sort == ['0.0.0.0/0', '::/0'] }}
-  vars:
-    xvpn_vnp_dnsset: >-
-      {{ (['10.77.0.2/32'] + (xvpn_vnp_nameservers | map('regex_replace', '^(.*:.*)$', '\\1/128')
-         | map('regex_replace', '^([0-9.]+)$', '\\1/32') | list)) | unique | list }}
   # No no_log on purpose: only booleans are stored, and an expression error names an attribute, never a value.
   when: xvpn_vnp_lan
 
@@ -126,6 +129,8 @@
       dns tag xvpn-dns with the corp.test server first, then the resolv.conf nameservers and no localhost; DNS-DIRECT
       settings only finalRules [allow the DNS server set on port 53, block 0.0.0.0/0 and ::/0]. Failed checks:
       {{ xvpn_vnp_lan_checks | dict2items | rejectattr('value', 'equalto', true) | map(attribute='key') | list }}
+      (DNS-DIRECT allowed addresses: stored {{ xvpn_vnp_dnsdirect.settings.finalRules[0].ip | default([]) }},
+      expected {{ xvpn_vnp_dnsset }})
     quiet: true
   when: xvpn_vnp_lan
 
