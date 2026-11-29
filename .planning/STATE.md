@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 04
 current_phase_name: Доступ в LAN для доверенного squad'а
 status: executing
-stopped_at: Phase 4 context gathered
-last_updated: "2026-11-29T09:00:19.507Z"
+stopped_at: Completed 04-01-PLAN.md
+last_updated: "2026-11-29T16:13:25.493Z"
 last_activity: 2026-11-29
-last_activity_desc: Phase 03 complete, transitioned to Phase 4
-state_head: 650c8c34f69c06de885ec9ce06fb278cf4327db7
+last_activity_desc: Phase 04 execution started
+state_head: e593dbe19204844a0f4cba03817d01f6c9d361e4
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 44
-  completed_plans: 40
+  completed_plans: 41
 ---
 
 # Project State
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-29)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** Phase 4 — Доступ в LAN для доверенного squad'а
+**Current focus:** Phase 04 — Доступ в LAN для доверенного squad'а
 
 ## Current Position
 
-Phase: 04 (Доступ в LAN для доверенного squad'а) — READY TO EXECUTE
-Plan: Not started
+Phase: 04 (Доступ в LAN для доверенного squad'а) — EXECUTING
+Plan: 2 of 4
 Status: Ready to execute
-Last activity: 2026-11-29 — Phase 03 complete, transitioned to Phase 4
+Last activity: 2026-11-29 — Phase 04 execution started
 
 Progress: [██████░░░░] 60%
 
@@ -98,6 +98,7 @@ Progress: [██████░░░░] 60%
 | Phase 03 P14 | 70min | 2 tasks | 14 files |
 | Phase 03 P15 | 2h | 2 tasks | 7 files |
 | Phase 03 P16 | long | 2 tasks | 13 files |
+| Phase 04 P01 | 66 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -150,6 +151,7 @@ Recent decisions affecting current work:
 - [Phase 03]: Review fix CR-01: domainStrategy IPIfNonMatch + sniffing.routeOnly enforced by enforce_declared
 - [Phase 03]: UAT passed on a production node (prod LE cert, client connected) 2026-11-29
 - [Phase 03]: 03-16: decommission and check/diff proven through nested ansible-playbook runs of converge.yml; after decommission rw-node has no user bus (LSR ends linger)
+- [Phase 04]: Own node addresses (IPv4 /32, on-link IPv6 capped at /64, public IP, loopback) are blocked on every node; no option can open them
 
 ### Pending Todos
 
@@ -193,6 +195,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-29T05:04:34.719Z
-Stopped at: Phase 4 context gathered
-Resume file: .planning/phases/04-dostup-v-lan-dlya-doverennogo-squad-a/04-CONTEXT.md
+Last session: 2026-11-29T16:13:24.747Z
+Stopped at: Completed 04-01-PLAN.md
+Resume file: None
