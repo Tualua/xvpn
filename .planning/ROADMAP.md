@@ -186,7 +186,7 @@ Plans:
   2. Клиент ноды достигает хоста в объявленной приватной подсети по IP и по внутреннему имени через LAN-DNS домена
   3. Клиент не достигает адресов самой ноды (включая LAN-IP, например `<lan-ip>:22`, и `127.0.0.1:22`), link-local и приватных адресов вне объявленных подсетей, в том числе через домены; нода без LAN блокирует всё приватное, как в фазе 3
   4. Позитивные и негативные e2e-тесты входят в Molecule VM-тир и проходят
-**Plans:** 3/4 plans executed
+**Plans:** 4/4 plans executed
 Plans:
 **Wave 1**
 - [x] 04-01-PLAN.md — Tracer: блок собственных адресов ноды на каждой ноде (facts → `node_own_cidrs` → lan.yml → шаблон), golden no-LAN = фаза 3 + own BLOCK, no-LAN leg в selfsteal-gate, upgrade note (wave 1)
@@ -198,7 +198,7 @@ Plans:
 - [x] 04-03-PLAN.md — Tracer: `required_*` в модуль, node-vm без override с негативами на собственные адреса ноды; валидация LAN-входа, негативы контейнерного тира, README «LAN access» (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 04-04-PLAN.md — Tracer: LAN-хост (netns+veth, HTTP, DNS-заглушка) на node-VM, клиент достаёт LAN по IP и имени; полная матрица утечек, LAN-off leg с резолвящимся именем, форма профиля в Panel, лог DNS, отказ override (wave 4)
+- [x] 04-04-PLAN.md — Tracer: LAN-хост (netns+veth, HTTP, DNS-заглушка) на node-VM, клиент достаёт LAN по IP и имени; полная матрица утечек, LAN-off leg с резолвящимся именем, форма профиля в Panel, лог DNS, отказ override (wave 4)
 **Research flag**: семантика routing Xray в версии образа ноды, прохождение запросов встроенного DNS Xray через routing, `servers[].domains` + `skipFallback`, сбор собственных адресов ноды
 
 ### Phase 5: Эксплуатация, hardening и готовность к публикации
@@ -224,5 +224,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 1. Rootless-фундамент и тестовый стенд | 12/12 | Complete    | 2026-11-25 |
 | 2. Panel за Traefik с защищённым входом | 12/12 | Complete    | 2026-11-28 |
 | 3. Нода с Reality self-steal и авто-регистрацией | 16/16 | Complete    | 2026-11-29 |
-| 4. Доступ в LAN для доверенного squad'а | 3/4 | In Progress | - |
+| 4. Доступ в LAN для доверенного squad'а | 4/4 | In Progress | - |
 | 5. Эксплуатация, hardening и готовность к публикации | 0/3 | Not started | - |

@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: 04
 current_phase_name: Доступ в LAN для доверенного squad'а
-status: executing
-stopped_at: Completed 04-03-PLAN.md
-last_updated: "2026-11-29T17:39:26.179Z"
+status: verifying
+stopped_at: Completed 04-04-PLAN.md
+last_updated: "2026-11-29T20:46:53.264Z"
 last_activity: 2026-11-29
 last_activity_desc: Phase 04 execution started
-state_head: f020b096c9ec8138ad73efdad8986f2ff2a2ce8b
+state_head: dcdba330618309bf833e4373e7c1a03f479e1b8c
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 44
-  completed_plans: 43
+  completed_plans: 44
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 
 Phase: 04 (Доступ в LAN для доверенного squad'а) — EXECUTING
 Plan: 4 of 4
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-11-29 — Phase 04 execution started
 
 Progress: [██████░░░░] 60%
@@ -101,6 +101,7 @@ Progress: [██████░░░░] 60%
 | Phase 04 P01 | 66 min | 2 tasks | 9 files |
 | Phase 04 P02 | 70min | 4 tasks | 10 files |
 | Phase 04 P03 | 4h | 2 tasks | 9 files |
+| Phase 04 P04 | 3h | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -157,6 +158,8 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-02: DNS spike shape B adopted (no localhost, skipFallback, DNS-DIRECT pinned to the DNS set on :53, SPELLING network=tcp,udp port=53)
 - [Phase 04]: 04-02: LAN branch fails closed without xvpn_node_lan_validated; bare Jinja set of mandatory is lazy in ansible-core 2.21 (use an if condition)
 - [Phase 04]: 04-03: node_lan_errors validates IPv4-only LAN, one message per bad input, each starting with the variable name
+- [Phase 04]: 04-04: LAN stand listeners join the namespace through NetworkNamespacePath units (ip netns exec keeps ifconfig_t, bind fails with EACCES; Rocky denies the /sys mount of ip -n)
+- [Phase 04]: 04-04: verify files avoid regex backslashes (Jinja does not decode escapes in folded scalars): character classes and backreference-free replacements
 
 ### Pending Todos
 
@@ -200,6 +203,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-29T17:39:25.435Z
-Stopped at: Completed 04-03-PLAN.md
+Last session: 2026-11-29T20:46:52.623Z
+Stopped at: Completed 04-04-PLAN.md
 Resume file: None
