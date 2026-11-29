@@ -490,3 +490,33 @@
         that: xvpn_prepare_lan_udp.stdout is search('10\\.77\\.0\\.2:53')
         fail_msg: "LAN stand: the DNS stub is not listening ({{ xvpn_prepare_lan_udp.stdout }})"
         quiet: true
+
+    # TEST STAND ONLY (the production sshd role is never touched): OpenSSH logs "Connection from <address>" only at
+    # LogLevel VERBOSE. The verify play counts these lines to prove that no client request reached the node's own sshd
+    # through [fd00:77::1]:22; its positive control from inside the namespace proves the logging is active.
+    - name: LAN stand | log sshd connections at VERBOSE
+      ansible.builtin.copy:
+        content: |
+          # TEST STAND ONLY
+          LogLevel VERBOSE
+        dest: /etc/ssh/sshd_config.d/90-xvpn-molecule-verbose.conf
+        owner: root
+        group: root
+        mode: "0600"
+      register: xvpn_prepare_sshd_verbose
+
+    - name: LAN stand | label the sshd drop-in
+      ansible.builtin.command:
+        argv: [restorecon, /etc/ssh/sshd_config.d/90-xvpn-molecule-verbose.conf]
+      changed_when: false
+
+    - name: LAN stand | check the sshd configuration
+      ansible.builtin.command:
+        argv: [/usr/sbin/sshd, -t]
+      changed_when: false
+
+    - name: LAN stand | reload sshd  # noqa: no-handler
+      ansible.builtin.systemd_service:
+        name: sshd.service
+        state: reloaded
+      when: xvpn_prepare_sshd_verbose is changed

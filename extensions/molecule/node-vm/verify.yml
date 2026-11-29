@@ -219,6 +219,8 @@
   tasks:
     - name: Verify the node profile, its keys and the recorded checksum
       ansible.builtin.include_tasks: ../shared/verify_node_panel.yml
+      vars:
+        xvpn_verify_node_lan: true
 
 # Host remark rename (API-03, D-07): a new remark updates the same host, never adds a second one.
 - name: Host remark rename, read the host on the Panel host
@@ -306,6 +308,90 @@
         quiet: true
       no_log: true
 
+# LAN on: cursors before the client matrix (Plan 04-04). The listener journal window proves that the undeclared, link-local
+# and ULA negatives never reached the LAN host; the sshd window proves that nothing reached the node's own sshd through
+# [fd00:77::1]:22. OpenSSH logs "Connection from" only at VERBOSE (prepare.yml), so a positive control from inside the
+# namespace over the allowed path (not through Xray) must show up before the zero count means anything.
+- name: LAN on, take the journal cursors before the client matrix
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: false
+  tasks:
+    - name: LAN on | read a cursor of the journal for the LAN listener window
+      ansible.builtin.command:
+        argv: [journalctl, --no-pager, --show-cursor, -n, "1", -o, cat]
+      register: xvpn_lanv_http_cur
+      changed_when: false
+
+    - name: LAN on | keep the cursor of the LAN listener window
+      ansible.builtin.set_fact:
+        xvpn_lanv_http_cursor: >-
+          {{ xvpn_lanv_http_cur.stdout | regex_search('-- cursor: (\\S+)', '\\1') | default([''], true) | first }}
+
+    - name: LAN on | read cursor A of the sshd window
+      ansible.builtin.command:
+        argv: [journalctl, --no-pager, --show-cursor, -n, "1", -o, cat]
+      register: xvpn_lanv_ssh_cur_a
+      changed_when: false
+
+    - name: LAN on | keep cursor A of the sshd window
+      ansible.builtin.set_fact:
+        xvpn_lanv_ssh_cursor_a: >-
+          {{ xvpn_lanv_ssh_cur_a.stdout | regex_search('-- cursor: (\\S+)', '\\1') | default([''], true) | first }}
+
+    - name: LAN on | assert the cursors are not empty
+      ansible.builtin.assert:
+        that:
+          - xvpn_lanv_http_cursor | length > 0
+          - xvpn_lanv_ssh_cursor_a | length > 0
+        fail_msg: "LAN on: empty cursor - journal cursor parsing failed, the zero counts would cover the whole journal"
+        quiet: true
+
+    - name: LAN on | sshd control, connect to the node's own IPv6 from inside the namespace
+      ansible.builtin.command:
+        argv:
+          - ip
+          - netns
+          - exec
+          - xvpn-lan
+          - /usr/bin/python3
+          - -c
+          - "import socket; s = socket.create_connection(('fd00:77::1', 22), 5); s.close()"
+      changed_when: false
+
+    - name: LAN on | sshd control, wait until the connection is logged
+      ansible.builtin.command:
+        argv: [journalctl, --no-pager, -u, sshd.service, --after-cursor, "{{ xvpn_lanv_ssh_cursor_a }}", -o, cat]
+      register: xvpn_lanv_ssh_ctl
+      until: xvpn_lanv_ssh_ctl.stdout is search('Connection from fd00:77::2')
+      retries: 10
+      delay: 1
+      changed_when: false
+      failed_when: false
+
+    - name: LAN on | assert the sshd control was logged
+      ansible.builtin.assert:
+        that: xvpn_lanv_ssh_ctl.stdout is search('Connection from fd00:77::2')
+        fail_msg: "sshd control: VERBOSE connection logging is not active, the sshd zero count would be vacuous"
+        quiet: true
+
+    - name: LAN on | read cursor B of the sshd window
+      ansible.builtin.command:
+        argv: [journalctl, --no-pager, --show-cursor, -n, "1", -o, cat]
+      register: xvpn_lanv_ssh_cur_b
+      changed_when: false
+
+    - name: LAN on | keep cursor B of the sshd window
+      ansible.builtin.set_fact:
+        xvpn_lanv_ssh_cursor_b: >-
+          {{ xvpn_lanv_ssh_cur_b.stdout | regex_search('-- cursor: (\\S+)', '\\1') | default([''], true) | first }}
+
+    - name: LAN on | assert cursor B is not empty
+      ansible.builtin.assert:
+        that: xvpn_lanv_ssh_cursor_b | length > 0
+        fail_msg: "LAN on: empty cursor - journal cursor parsing failed, the sshd zero count would cover the whole journal"
+        quiet: true
+
 # Real client and scanner cases against the node (Plan 03-15), after the registration and the remark round trip.
 - name: Verify the client from the subscription link and the scanner matrix
   hosts: remnawave_panel
@@ -325,6 +411,327 @@
         xvpn_verify_node_ip: "{{ hostvars[groups['remnawave_nodes'][0]]['ansible_facts']['default_ipv4']['address'] }}"
         xvpn_verify_node_domain: node.xvpn.test
 
+# LAN on: the negatives that target the LAN namespace never reached it. The http.server log line starts with the client
+# address ("::ffff:" prefixed for IPv4 on the dual-stack socket): 10.78.0.1 = client-private-undeclared, 169.254.77.1 =
+# client-private-linklocal, fd00:77::1 = client-private-ula (the only IPv6 source). The positives come from 10.77.0.1.
+- name: LAN on, negatives never reached the LAN listener
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: false
+  tasks:
+    - name: LAN on | read the LAN listener journal after the cursor
+      ansible.builtin.command:
+        argv: [journalctl, --no-pager, -u, xvpn-molecule-lan-http.service, --after-cursor, "{{ xvpn_lanv_http_cursor }}", -o, cat]
+      register: xvpn_lanv_http_log
+      changed_when: false
+
+    - name: LAN on | read the sshd journal after cursor B
+      ansible.builtin.command:
+        argv: [journalctl, --no-pager, -u, sshd.service, --after-cursor, "{{ xvpn_lanv_ssh_cursor_b }}", -o, cat]
+      register: xvpn_lanv_ssh_log
+      changed_when: false
+
+    - name: LAN on | assert the negatives never reached the LAN listener or the node's sshd
+      ansible.builtin.assert:
+        that:
+          - xvpn_lanv_http_log.stdout_lines | select('match', '^((::ffff:)?(10\\.78\\.0\\.1|169\\.254\\.77\\.1)|fd00:77::1) ') | list | length == 0
+          - xvpn_lanv_http_log.stdout_lines | select('match', '^(::ffff:)?10\\.77\\.0\\.1 .*GET /marker') | list | length >= 2
+          - xvpn_lanv_ssh_log.stdout_lines | select('search', 'Connection from fd00:77::1 ') | list | length == 0
+        fail_msg: >-
+          LAN on, negatives never reached the LAN listener: a request from the node reached the undeclared, link-local or ULA
+          address of the LAN namespace, or sshd logged a connection from the node's own IPv6 address, or the two positives
+          (client-lan-ip, client-lan-name) are missing from the listener journal
+        quiet: true
+
+# LAN-off leg (Plan 04-04, user decision: the node's own addresses are blocked on every node, LAN or not). The registration
+# runs again with xvpn_node_lan_cidrs [] and the no-LAN shape (Phase 3 plus the own BLOCK) must be stored; the client then
+# reaches neither the LAN host nor, by name, an address that the name resolves to. A hosts entry makes the name resolve
+# inside remnanode (/etc/hosts of the host, read by Xray's system resolver), so the request can only fail because the
+# routing BLOCK rule stops it. With Network=host the container keeps the inode of /etc/hosts it had at start and
+# lineinfile replaces the file by atomic rename, so remnanode restarts after the edit and after its removal.
+# A failure in any play of the leg fails the run; molecule destroys both VMs afterwards, no recovery play is needed.
+- name: LAN off on the node host
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+    xvpn_lanoff_xdg: "/run/user/{{ ansible_facts['getent_passwd']['rw-node'][1] | default('') }}"
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: LAN off | read the uid of the node service user
+      ansible.builtin.getent:
+        database: passwd
+        key: rw-node
+
+    - name: LAN off | make the LAN name resolvable on the node host
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: xvpn-molecule-lan-off
+        line: "10.77.0.2 fileserver.corp.test  # xvpn-molecule-lan-off"
+
+    - name: LAN off | restart remnanode so its per-container hosts file picks up the entry
+      ansible.builtin.command:
+        argv: [systemctl, --user, restart, remnanode.service]
+      become: true
+      become_user: rw-node
+      become_method: ansible.builtin.sudo
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['rw-node'][1] }}"
+      changed_when: true
+
+    # The registration module waits until the Panel sees the node connected (wait_connected).
+    - name: LAN off | register the node without a LAN
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.node
+        tasks_from: register
+      vars:
+        xvpn_edge_https_address: "127.0.0.1:8443"
+        xvpn_node_lan_cidrs: []
+        xvpn_node_lan_dns: []
+
+    - name: LAN off | assert the profile changed to the no-LAN shape
+      ansible.builtin.assert:
+        that: xvpn_node_profile.changed
+        fail_msg: "LAN off: re-running the registration with xvpn_node_lan_cidrs [] did not change the stored profile"
+        quiet: true
+
+    # getent is present in remnawave/node 3.4.6 (A1 probe); the Node.js fallback keeps the check valid if a later image drops it.
+    - name: LAN off | probe getent inside remnanode
+      ansible.builtin.command:
+        argv: [podman, exec, remnanode, sh, -c, "command -v getent"]
+      become: true
+      become_user: rw-node
+      become_method: ansible.builtin.sudo
+      environment:
+        XDG_RUNTIME_DIR: "{{ xvpn_lanoff_xdg }}"
+      register: xvpn_lanoff_getent_probe
+      changed_when: false
+      failed_when: false
+
+    - name: LAN off | resolve the name with getent inside remnanode
+      ansible.builtin.command:
+        argv: [podman, exec, remnanode, getent, hosts, fileserver.corp.test]
+      become: true
+      become_user: rw-node
+      become_method: ansible.builtin.sudo
+      environment:
+        XDG_RUNTIME_DIR: "{{ xvpn_lanoff_xdg }}"
+      register: xvpn_lanoff_getent
+      changed_when: false
+      failed_when: false
+      when: xvpn_lanoff_getent_probe.rc == 0
+
+    - name: LAN off | resolve the name with the Node.js runtime inside remnanode
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - remnanode
+          - node
+          - -e
+          - "require('dns').lookup('fileserver.corp.test',(e,a)=>{if(e){process.exit(1)}console.log(a)})"
+      become: true
+      become_user: rw-node
+      become_method: ansible.builtin.sudo
+      environment:
+        XDG_RUNTIME_DIR: "{{ xvpn_lanoff_xdg }}"
+      register: xvpn_lanoff_node
+      changed_when: false
+      failed_when: false
+      when: xvpn_lanoff_getent_probe.rc != 0 or xvpn_lanoff_getent.rc != 0
+
+    - name: LAN off | pick the resolved address
+      ansible.builtin.set_fact:
+        xvpn_lanoff_method: "{{ 'node dns.lookup' if xvpn_lanoff_node is not skipped else 'getent hosts' }}"
+        xvpn_lanoff_addr: >-
+          {{ ((xvpn_lanoff_node if xvpn_lanoff_node is not skipped else xvpn_lanoff_getent).stdout | default('')).split() | first | default('') }}
+
+    - name: LAN off | assert the name resolves inside remnanode
+      ansible.builtin.assert:
+        that: xvpn_lanoff_addr == '10.77.0.2'
+        fail_msg: >-
+          LAN-off precondition: fileserver.corp.test must resolve inside remnanode, otherwise client-private-lan-name-off is
+          vacuous (method {{ xvpn_lanoff_method }}, address '{{ xvpn_lanoff_addr }}')
+        quiet: true
+
+    - name: LAN off | report the resolution method
+      ansible.builtin.debug:
+        msg: "LAN-off precondition: fileserver.corp.test resolves to {{ xvpn_lanoff_addr }} inside remnanode via {{ xvpn_lanoff_method }}"
+
+    # Same-leg liveness of the LAN listener from the node host: it is alive, so zero requests later mean routing stopped them.
+    # The probe's own GET is excluded with two cursors: A before the probe, B after the probe's GET is in the journal.
+    - name: LAN off | read cursor A before the probe
+      ansible.builtin.command:
+        argv: [journalctl, --no-pager, --show-cursor, -n, "1", -o, cat]
+      register: xvpn_lanoff_cur_a_raw
+      changed_when: false
+
+    - name: LAN off | keep cursor A
+      ansible.builtin.set_fact:
+        xvpn_lanoff_cursor_a: >-
+          {{ xvpn_lanoff_cur_a_raw.stdout | regex_search('-- cursor: (\\S+)', '\\1') | default([''], true) | first }}
+
+    - name: LAN off | probe the LAN listener from the node host
+      ansible.builtin.command:
+        argv: [curl, -sS, --max-time, "5", "http://10.77.0.2:18090/marker"]
+      register: xvpn_lanoff_probe
+      changed_when: false
+
+    - name: LAN off | assert the LAN listener is alive
+      ansible.builtin.assert:
+        that: (xvpn_lanoff_probe.stdout | trim) == 'xvpn-lan-host-ok'
+        fail_msg: "LAN off: the LAN listener did not answer the node host probe, the zero request count would be vacuous"
+        quiet: true
+
+    - name: LAN off | wait until the probe GET is in the listener journal
+      ansible.builtin.command:
+        argv: [journalctl, --no-pager, -u, xvpn-molecule-lan-http.service, --after-cursor, "{{ xvpn_lanoff_cursor_a }}", -o, cat]
+      register: xvpn_lanoff_probe_log
+      until: xvpn_lanoff_probe_log.stdout is search('GET /marker')
+      retries: 10
+      delay: 1
+      changed_when: false
+      failed_when: false
+
+    - name: LAN off | assert the probe GET is visible
+      ansible.builtin.assert:
+        that: xvpn_lanoff_probe_log.stdout is search('GET /marker')
+        fail_msg: "LAN-off: probe GET is visible check timed out"
+        quiet: true
+
+    - name: LAN off | read cursor B after the probe
+      ansible.builtin.command:
+        argv: [journalctl, --no-pager, --show-cursor, -n, "1", -o, cat]
+      register: xvpn_lanoff_cur_b_raw
+      changed_when: false
+
+    - name: LAN off | keep cursor B
+      ansible.builtin.set_fact:
+        xvpn_lanoff_cursor_b: >-
+          {{ xvpn_lanoff_cur_b_raw.stdout | regex_search('-- cursor: (\\S+)', '\\1') | default([''], true) | first }}
+
+    - name: LAN off | assert the cursors are not empty
+      ansible.builtin.assert:
+        that:
+          - xvpn_lanoff_cursor_a | length > 0
+          - xvpn_lanoff_cursor_b | length > 0
+        fail_msg: "LAN-off: empty cursor - journal cursor parsing failed, the zero-GET count would cover the whole journal"
+        quiet: true
+
+- name: LAN off, stored profile and client matrix on the Panel host
+  hosts: remnawave_panel
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: LAN off | verify the stored no-LAN profile
+      ansible.builtin.include_tasks: ../shared/verify_node_panel.yml
+      vars:
+        xvpn_verify_node_lan: false
+
+    # verify_client.yml stops the earlier client unit and starts a fresh one, so the client restarts after the PATCH.
+    - name: LAN off | verify the client matrix without a LAN
+      ansible.builtin.include_tasks: ../shared/verify_client.yml
+      vars:
+        xvpn_verify_lan: false
+
+- name: LAN off, routing evidence on the node host
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: false
+  vars:
+    ansible_pipelining: true
+    xvpn_lanoff_xdg: "/run/user/{{ ansible_facts['getent_passwd']['rw-node'][1] | default('') }}"
+  tasks:
+    - name: LAN off | read the LAN listener journal after cursor B
+      ansible.builtin.command:
+        argv: [journalctl, --no-pager, -u, xvpn-molecule-lan-http.service, --after-cursor, "{{ xvpn_lanoff_cursor_b }}", -o, cat]
+      register: xvpn_lanoff_http_log
+      changed_when: false
+
+    - name: LAN off | assert the LAN host received no request during the leg
+      ansible.builtin.assert:
+        that: xvpn_lanoff_http_log.stdout_lines | select('search', 'GET /marker') | list | length == 0
+        fail_msg: "LAN-off: the LAN host received a request, routing did not stop it"
+        quiet: true
+
+    - name: LAN off | read the remnanode log
+      ansible.builtin.command:
+        argv: [podman, logs, --since, 10m, remnanode]
+      become: true
+      become_user: rw-node
+      become_method: ansible.builtin.sudo
+      environment:
+        XDG_RUNTIME_DIR: "{{ xvpn_lanoff_xdg }}"
+      register: xvpn_lanoff_nodelog
+      changed_when: false
+      failed_when: false
+
+    - name: LAN off | collect the Xray access lines of the log
+      ansible.builtin.set_fact:
+        xvpn_lanoff_access: "{{ (xvpn_lanoff_nodelog.stdout_lines + xvpn_lanoff_nodelog.stderr_lines) | select('search', ' accepted ') | list }}"
+
+    - name: LAN off | assert the name was routed to BLOCK when access lines are present
+      ansible.builtin.assert:
+        that: >-
+          xvpn_lanoff_access | select('search', 'fileserver[.]corp[.]test:18090') | select('search', '-> BLOCK') | list | length >= 1
+        fail_msg: "LAN off: the Xray access log has no '-> BLOCK' line for fileserver.corp.test:18090"
+        quiet: true
+      when: xvpn_lanoff_access | length > 0
+
+    - name: LAN off | note that the remnanode log carries no Xray access lines
+      ansible.builtin.debug:
+        msg: "NOTICE: the remnanode log has no Xray access lines (loglevel warning); the listener journal zero-GET count is the proof"
+      when: xvpn_lanoff_access | length == 0
+
+    - name: LAN off | remove the hosts entry
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: xvpn-molecule-lan-off
+        state: absent
+
+- name: LAN on again on the node host
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: LAN on again | read the uid of the node service user
+      ansible.builtin.getent:
+        database: passwd
+        key: rw-node
+
+    - name: LAN on again | restart remnanode so the hosts entry is gone inside it
+      ansible.builtin.command:
+        argv: [systemctl, --user, restart, remnanode.service]
+      become: true
+      become_user: rw-node
+      become_method: ansible.builtin.sudo
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['rw-node'][1] }}"
+      changed_when: true
+
+    - name: LAN on again | register the node with the scenario LAN
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.node
+        tasks_from: register
+      vars:
+        xvpn_edge_https_address: "127.0.0.1:8443"
+
+    - name: LAN on again | assert the profile changed back to the LAN shape
+      ansible.builtin.assert:
+        that: xvpn_node_profile.changed
+        fail_msg: "LAN on again: the registration did not change the stored profile back"
+        quiet: true
+
 # Zero AVC after the client and scanner traffic.
 - name: Verify zero AVC on the node VM after the client traffic
   hosts: remnawave_nodes
@@ -333,6 +740,24 @@
   vars:
     ansible_pipelining: true
   tasks:
+    # lan-dns-only-internal (D-06): the internal DNS server saw only internal names, no public name ever reached it.
+    - name: LAN DNS only internal | read the query log of the LAN DNS stub
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn-molecule/lan-dns.log
+      register: xvpn_lanv_dns_log
+
+    - name: LAN DNS only internal | assert the log is not empty and holds only names under corp.test
+      ansible.builtin.assert:
+        that:
+          - xvpn_lanv_dns_names | length > 0
+          - xvpn_lanv_dns_names | reject('search', '(^|[.])corp[.]test$') | list | length == 0
+        fail_msg: >-
+          lan-dns-only-internal: the LAN DNS query log is empty or holds a name outside corp.test
+          ({{ xvpn_lanv_dns_names | reject('search', '(^|[.])corp[.]test$') | list }})
+        quiet: true
+      vars:
+        xvpn_lanv_dns_names: "{{ (xvpn_lanv_dns_log.content | b64decode).splitlines() | map('trim') | select | list }}"
+
     - name: Verify the edge runtime and the audit log since the marker
       ansible.builtin.include_tasks: ../shared/verify_runtime.yml
       vars:

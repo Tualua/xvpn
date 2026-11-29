@@ -1,7 +1,10 @@
 ---
 # Panel-side assertions of the node registration, run on the Panel host (API-02, API-03, D-01..D-03).
 # Inputs: xvpn_verify_node_profile_name (default node), xvpn_verify_node_inbound_tag (default vless-reality-node),
-#         xvpn_verify_node_domain (default node.xvpn.test), xvpn_verify_node_target (default 127.0.0.1:8443).
+#         xvpn_verify_node_domain (default node.xvpn.test), xvpn_verify_node_target (default 127.0.0.1:8443),
+#         xvpn_verify_node_lan (default false): true asserts the stored LAN-on shape, false the no-LAN shape (Phase 3 plus the
+#         own BLOCK). NODE-VM STAND ONLY: the own-address literals (198.51.100.20/32, fd00:77::/64, 10.77.0.1/32) and the
+#         declared LAN 10.77.0.0/24 with the DNS server 10.77.0.2 are the fixtures of extensions/molecule/node-vm/prepare.yml.
 # Every task that reads keys has no_log; only booleans and counts appear in failure messages.
 - name: Verify node panel | resolve the inputs
   ansible.builtin.set_fact:
@@ -9,6 +12,7 @@
     xvpn_vnp_tag: "{{ xvpn_verify_node_inbound_tag | default('vless-reality-node') }}"
     xvpn_vnp_domain: "{{ xvpn_verify_node_domain | default('node.xvpn.test') }}"
     xvpn_vnp_target: "{{ xvpn_verify_node_target | default('127.0.0.1:8443') }}"
+    xvpn_vnp_lan: "{{ xvpn_verify_node_lan | default(false) | bool }}"
 
 - name: Verify node panel | read the profile
   ansible.builtin.include_tasks: node_panel_read.yml
@@ -46,6 +50,94 @@
       differs from the one recorded after the first converge
     quiet: true
   no_log: true
+
+# Own-address block and LAN shape (LAN-01..03, D-01, D-04, D-06): the stored profile in both states. The own rule is the
+# first routing rule that is not the dns-tag rule. Expected nameservers are the resolv.conf upstreams of the node (facts).
+- name: Verify node panel | compute the shape facts
+  ansible.builtin.set_fact:
+    xvpn_vnp_rules: "{{ xvpn_np_config.routing.rules }}"
+    xvpn_vnp_own: "{{ xvpn_np_config.routing.rules | rejectattr('inboundTag', 'defined') | first }}"
+    xvpn_vnp_direct: "{{ xvpn_np_config.outbounds | selectattr('tag', 'equalto', 'DIRECT') | first }}"
+    xvpn_vnp_dnsdirect: "{{ xvpn_np_config.outbounds | selectattr('tag', 'equalto', 'DNS-DIRECT') | list | first | default({}) }}"
+    xvpn_vnp_primary: "{{ hostvars[groups['remnawave_nodes'][0]]['ansible_facts']['default_ipv4']['address'] }}/32"
+    xvpn_vnp_nameservers: "{{ hostvars[groups['remnawave_nodes'][0]]['ansible_facts']['dns']['nameservers'] | default([]) }}"
+  no_log: true
+
+- name: Verify node panel | assert the own block in the stored profile (every state)
+  ansible.builtin.assert:
+    that:
+      - xvpn_np_config.inbounds | length == 1
+      - xvpn_np_config.inbounds[0].port == 443
+      - xvpn_vnp_own.outboundTag == 'BLOCK'
+      - "'127.0.0.0/8' in xvpn_vnp_own.ip"
+      - "'198.51.100.20/32' in xvpn_vnp_own.ip"
+      - "'fd00:77::/64' in xvpn_vnp_own.ip"
+      - xvpn_vnp_primary in xvpn_vnp_own.ip
+      - (xvpn_vnp_rules | last).outboundTag == 'BLOCK'
+      - xvpn_vnp_direct.settings.finalRules[0].action == 'block'
+      - xvpn_vnp_direct.settings.finalRules[0].ip == xvpn_vnp_own.ip
+    fail_msg: >-
+      the stored profile has no own-address BLOCK as declared: one inbound on 443, an own BLOCK rule holding the loopback,
+      198.51.100.20/32, fd00:77::/64 and the primary IPv4 of the node, the blocked BLOCK rule last, and the DIRECT outbound
+      finalRules starting with a block of the same own set
+    quiet: true
+  no_log: true
+
+- name: Verify node panel | assert the stored LAN-on shape
+  ansible.builtin.assert:
+    that:
+      - "'10.77.0.1/32' in xvpn_vnp_own.ip"
+      - xvpn_vnp_rules | length == 4
+      - xvpn_vnp_rules[0].inboundTag == ['xvpn-dns']
+      - xvpn_vnp_rules[0].outboundTag == 'DNS-DIRECT'
+      - xvpn_vnp_rules[1] == xvpn_vnp_own
+      - xvpn_vnp_rules[2].outboundTag == 'DIRECT'
+      - xvpn_vnp_rules[2].ip == ['10.77.0.0/24']
+      - xvpn_vnp_direct.settings.domainStrategy == 'UseIP'
+      - xvpn_vnp_direct.settings.finalRules | length == 2
+      - xvpn_vnp_direct.settings.finalRules[1].action == 'allow'
+      - xvpn_vnp_direct.settings.finalRules[1].ip == ['10.77.0.0/24']
+      - xvpn_np_config.dns.tag == 'xvpn-dns'
+      - xvpn_np_config.dns.disableFallbackIfMatch | bool
+      - xvpn_np_config.dns.servers[0].address == '10.77.0.2'
+      - xvpn_np_config.dns.servers[0].domains == ['domain:corp.test']
+      - xvpn_np_config.dns.servers[0].skipFallback | bool
+      - xvpn_np_config.dns.servers[1:] | map(attribute='address') | list == xvpn_vnp_nameservers
+      - xvpn_np_config.dns.servers | map(attribute='address') | select('equalto', 'localhost') | list | length == 0
+      - xvpn_vnp_dnsdirect.settings.keys() | list == ['finalRules']
+      - xvpn_vnp_dnsdirect.settings.finalRules | length == 2
+      - xvpn_vnp_dnsdirect.settings.finalRules[0].action == 'allow'
+      - xvpn_vnp_dnsdirect.settings.finalRules[0].port | string == '53'
+      - xvpn_vnp_dnsdirect.settings.finalRules[0].ip | sort == xvpn_vnp_dnsset | sort
+      - xvpn_vnp_dnsdirect.settings.finalRules[1].action == 'block'
+      - xvpn_vnp_dnsdirect.settings.finalRules[1].ip | sort == ['0.0.0.0/0', '::/0']
+    fail_msg: >-
+      the stored LAN-on profile is not as declared: rules in the order dns-tag rule (xvpn-dns to DNS-DIRECT), own BLOCK
+      with 10.77.0.1/32, LAN DIRECT [10.77.0.0/24], blocked BLOCK; DIRECT with UseIP and finalRules [block own, allow LAN];
+      dns tag xvpn-dns with the corp.test server first, then the resolv.conf nameservers and no localhost; DNS-DIRECT
+      settings only finalRules [allow the DNS server set on port 53, block 0.0.0.0/0 and ::/0]
+    quiet: true
+  vars:
+    xvpn_vnp_dnsset: >-
+      {{ (['10.77.0.2/32'] + (xvpn_vnp_nameservers | map('regex_replace', '^(.*:.*)$', '\\1/128')
+         | map('regex_replace', '^([0-9.]+)$', '\\1/32') | list)) | unique | list }}
+  no_log: true
+  when: xvpn_vnp_lan
+
+- name: Verify node panel | assert the stored no-LAN shape
+  ansible.builtin.assert:
+    that:
+      - xvpn_vnp_rules | length == 2
+      - xvpn_vnp_rules[0] == xvpn_vnp_own
+      - xvpn_vnp_direct.settings.keys() | list == ['finalRules']
+      - xvpn_vnp_direct.settings.finalRules | length == 1
+      - "'dns' not in xvpn_np_config"
+    fail_msg: >-
+      the stored no-LAN profile is not Phase 3 plus the own BLOCK: two routing rules (own BLOCK, blocked BLOCK), DIRECT
+      settings with only finalRules [block own], no dns key
+    quiet: true
+  no_log: true
+  when: not xvpn_vnp_lan
 
 # Node registration (API-02, API-03, API-04): one node with the declared fields, connected, inbound in Default-Squad,
 # uuid unchanged since the first converge. Extra inputs: xvpn_verify_node_name (default: first host of remnawave_nodes),

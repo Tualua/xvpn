@@ -179,6 +179,49 @@
         fail_msg: "profile-override-drops-block: message '{{ xvpn_se_block_msg }}'"
         quiet: true
 
+    # xvpn_negative_case: profile-override-lan-before-own
+    - name: Override | run with an override that puts the LAN DIRECT rule before the own BLOCK
+      block:
+        - name: Override | include the registration with the LAN rule first
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+            tasks_from: register
+          vars:
+            xvpn_edge_https_address: "127.0.0.1:8443"
+            xvpn_node_profile_override:
+              routing:
+                rules:
+                  - {type: field, ip: ["10.77.0.0/24"], outboundTag: DIRECT}
+                  - type: field
+                    ip:
+                      - 127.0.0.0/8
+                      - 10.0.0.0/8
+                      - 172.16.0.0/12
+                      - 192.168.0.0/16
+                      - 100.64.0.0/10
+                      - 169.254.0.0/16
+                      - 0.0.0.0/8
+                      - "::1/128"
+                      - "::/128"
+                      - "fc00::/7"
+                      - "fe80::/10"
+                    outboundTag: BLOCK
+
+        - name: Override | record that the run passed (must not happen)
+          ansible.builtin.set_fact:
+            xvpn_se_lan_order_msg: ""
+      rescue:
+        - name: Override | keep the failure message of the LAN order case
+          ansible.builtin.set_fact:
+            xvpn_se_lan_order_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: Override | assert the refusal of the LAN-before-own order names the override variable
+      ansible.builtin.assert:
+        that:
+          - "'xvpn_node_profile_override' in xvpn_se_lan_order_msg"
+        fail_msg: "profile-override-lan-before-own: message '{{ xvpn_se_lan_order_msg }}'"
+        quiet: true
+
 - name: Override assertions on the Panel host
   hosts: remnawave_panel
   become: true
@@ -230,6 +273,8 @@
   tasks:
     - name: Restore | verify the profile equals the template again
       ansible.builtin.include_tasks: ../shared/verify_node_panel.yml
+      vars:
+        xvpn_verify_node_lan: true
 
     - name: Restore | read the profile for the loglevel
       ansible.builtin.include_tasks: ../shared/node_panel_read.yml
