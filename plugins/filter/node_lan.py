@@ -38,6 +38,8 @@ _value:
 
 import ipaddress
 
+from ansible.errors import AnsibleFilterError
+
 _LINK_LOCAL_V6 = ipaddress.ip_network("fe80::/10")
 _LOOPBACK_V6 = ipaddress.ip_address("::1")
 _V6_CAP = 64
@@ -52,6 +54,11 @@ def _is_foreign_v6(addr):
 
 
 def node_own_cidrs(facts, public_ip=""):
+    if not isinstance(facts, dict) or "all_ipv4_addresses" not in facts:
+        raise AnsibleFilterError(
+            "node_own_cidrs needs the host facts (all_ipv4_addresses is missing): gather facts on the node host "
+            "(gather_facts: true) before the node role runs"
+        )
     nets = {
         ipaddress.ip_network("127.0.0.0/8"),
         ipaddress.ip_network("::1/128"),
@@ -77,7 +84,10 @@ def node_own_cidrs(facts, public_ip=""):
     nets.update(v6_nets)
 
     if public_ip and str(public_ip).strip():
-        nets.add(ipaddress.ip_network(str(public_ip).strip() + "/32"))
+        try:
+            nets.add(ipaddress.IPv4Network(str(public_ip).strip() + "/32"))
+        except ValueError:
+            raise AnsibleFilterError("xvpn_public_ip must be a plain IPv4 address, got %r" % str(public_ip))
 
     ordered = sorted(nets, key=lambda n: (n.version, int(n.network_address), n.prefixlen))
     return [str(n) for n in ordered]
