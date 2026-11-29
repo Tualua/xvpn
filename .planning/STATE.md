@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 milestone: v3.7.20
 current_phase: 03
 current_phase_name: Нода с Reality self-steal и авто-регистрацией
-status: executing
-stopped_at: Completed 03-15-PLAN.md
-last_updated: "2026-11-28T21:16:15.842Z"
+status: verifying
+stopped_at: Completed 03-16-PLAN.md
+last_updated: "2026-11-29T00:25:47.666Z"
 last_activity: 2026-11-28
 last_activity_desc: Phase 03 execution started
-state_head: e92c19a4c9688fd6d946b7a6d54c44f80e17051e
+state_head: 11937ab92fd3a00137b349cbbc64a40cc2923fb0
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 40
-  completed_plans: 39
+  completed_plans: 40
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-28)
 
 Phase: 03 (Нода с Reality self-steal и авто-регистрацией) — EXECUTING
 Plan: 16 of 16
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-11-28 — Phase 03 execution started
 
 Progress: [████░░░░░░] 40%
@@ -96,6 +96,7 @@ Progress: [████░░░░░░] 40%
 | Phase 03 P13 | 90min | 2 tasks | 8 files |
 | Phase 03 P14 | 70min | 2 tasks | 14 files |
 | Phase 03 P15 | 2h | 2 tasks | 7 files |
+| Phase 03 P16 | long | 2 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -145,6 +146,7 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-13: node and squads registered in the role; connected wait 30x5s fails with diagnostics
 - [Phase 03]: 03-14: host key is the node config profile; several candidates need a remark match, else the module fails without a write
 - [Phase 03]: 03-15: sink template path via MOLECULE_SCENARIO_DIRECTORY (playbook_dir is playbooks/ under converge)
+- [Phase 03]: 03-16: decommission and check/diff proven through nested ansible-playbook runs of converge.yml; after decommission rw-node has no user bus (LSR ends linger)
 
 ### Pending Todos
 
@@ -187,6 +189,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-28T21:16:15.381Z
-Stopped at: Completed 03-15-PLAN.md
+Last session: 2026-11-29T00:25:47.202Z
+Stopped at: Completed 03-16-PLAN.md
 Resume file: None
