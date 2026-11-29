@@ -289,17 +289,38 @@
           ExecStart=/usr/sbin/ip addr add 169.254.77.1/16 dev xvlan0
           ExecStart=/usr/sbin/ip addr add fd00:77::1/64 dev xvlan0 nodad
           ExecStart=/usr/sbin/ip link set xvlan0 up
-          ExecStart=/usr/sbin/ip -n xvpn-lan addr add 10.77.0.2/24 dev xvlan1
-          ExecStart=/usr/sbin/ip -n xvpn-lan addr add 10.78.0.2/24 dev xvlan1
-          ExecStart=/usr/sbin/ip -n xvpn-lan addr add 169.254.77.2/16 dev xvlan1
-          ExecStart=/usr/sbin/ip -n xvpn-lan addr add fd00:77::2/64 dev xvlan1 nodad
-          ExecStart=/usr/sbin/ip -n xvpn-lan link set xvlan1 up
-          ExecStart=/usr/sbin/ip -n xvpn-lan link set lo up
           ExecStop=/usr/sbin/ip netns del xvpn-lan
           ExecStop=-/usr/sbin/ip link del xvlan0
           [Install]
           WantedBy=multi-user.target
         dest: /etc/systemd/system/xvpn-molecule-lan-netns.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    # The namespace side is configured by a second unit that joins the namespace through NetworkNamespacePath: `ip -n`
+    # (like `ip netns exec`) remounts /sys inside the ifconfig_t domain, which Rocky Linux 10 denies.
+    - name: LAN stand | install the namespace side unit
+      ansible.builtin.copy:
+        content: |
+          # TEST STAND ONLY
+          [Unit]
+          Description=xvpn molecule LAN host namespace side addresses
+          Requires=xvpn-molecule-lan-netns.service
+          After=xvpn-molecule-lan-netns.service
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          NetworkNamespacePath=/run/netns/xvpn-lan
+          ExecStart=/usr/sbin/ip addr add 10.77.0.2/24 dev xvlan1
+          ExecStart=/usr/sbin/ip addr add 10.78.0.2/24 dev xvlan1
+          ExecStart=/usr/sbin/ip addr add 169.254.77.2/16 dev xvlan1
+          ExecStart=/usr/sbin/ip addr add fd00:77::2/64 dev xvlan1 nodad
+          ExecStart=/usr/sbin/ip link set xvlan1 up
+          ExecStart=/usr/sbin/ip link set lo up
+          [Install]
+          WantedBy=multi-user.target
+        dest: /etc/systemd/system/xvpn-molecule-lan-nsconf.service
         owner: root
         group: root
         mode: "0644"
@@ -310,8 +331,8 @@
           # TEST STAND ONLY
           [Unit]
           Description=xvpn molecule LAN host HTTP listener
-          Requires=xvpn-molecule-lan-netns.service
-          After=xvpn-molecule-lan-netns.service
+          Requires=xvpn-molecule-lan-nsconf.service
+          After=xvpn-molecule-lan-nsconf.service
           [Service]
           NetworkNamespacePath=/run/netns/xvpn-lan
           ExecStart=/usr/bin/python3 -m http.server 18090 --bind :: --directory /var/lib/xvpn-molecule/lan
@@ -329,8 +350,8 @@
           # TEST STAND ONLY
           [Unit]
           Description=xvpn molecule LAN host DNS stub
-          Requires=xvpn-molecule-lan-netns.service
-          After=xvpn-molecule-lan-netns.service
+          Requires=xvpn-molecule-lan-nsconf.service
+          After=xvpn-molecule-lan-nsconf.service
           [Service]
           NetworkNamespacePath=/run/netns/xvpn-lan
           ExecStart=/usr/bin/python3 -I \
@@ -349,18 +370,21 @@
     # before any listener fails with a less direct error.
     - name: LAN stand | start the namespace and veth unit
       block:
-        - name: LAN stand | enable and start the namespace and veth unit
+        - name: LAN stand | enable and start the namespace, the veth pair and the namespace side
           ansible.builtin.systemd_service:
-            name: xvpn-molecule-lan-netns.service
+            name: "{{ item }}"
             enabled: true
             state: started
             daemon_reload: true
+          loop:
+            - xvpn-molecule-lan-netns.service
+            - xvpn-molecule-lan-nsconf.service
       rescue:
         - name: LAN stand | collect the diagnostics of the failed namespace unit
           ansible.builtin.shell:
             cmd: |
-              systemctl status --no-pager xvpn-molecule-lan-netns.service
-              journalctl --no-pager -n 40 -u xvpn-molecule-lan-netns.service
+              systemctl status --no-pager xvpn-molecule-lan-netns.service xvpn-molecule-lan-nsconf.service
+              journalctl --no-pager -n 40 -u xvpn-molecule-lan-netns.service -u xvpn-molecule-lan-nsconf.service
               ip -o addr
               ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent -c ip
               sysctl net.ipv6.conf.all.disable_ipv6
