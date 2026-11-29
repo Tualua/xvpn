@@ -186,13 +186,13 @@ Plans:
   2. Клиент ноды достигает хоста в объявленной приватной подсети по IP и по внутреннему имени через LAN-DNS домена
   3. Клиент не достигает адресов самой ноды (включая LAN-IP, например `<lan-ip>:22`, и `127.0.0.1:22`), link-local и приватных адресов вне объявленных подсетей, в том числе через домены; нода без LAN блокирует всё приватное, как в фазе 3
   4. Позитивные и негативные e2e-тесты входят в Molecule VM-тир и проходят
-**Plans:** 1/4 plans executed
+**Plans:** 2/4 plans executed
 Plans:
 **Wave 1**
 - [x] 04-01-PLAN.md — Tracer: блок собственных адресов ноды на каждой ноде (facts → `node_own_cidrs` → lan.yml → шаблон), golden no-LAN = фаза 3 + own BLOCK, no-LAN leg в selfsteal-gate, upgrade note (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 04-02-PLAN.md — Tracer: spike, затем LAN-ветка шаблона (LAN DIRECT, finalRules, UseIP, dns без localhost, upstream'ы из resolv.conf) и DNS-DIRECT, закреплённый на DNS-серверы :53, через реальный Xray в selfsteal-gate (28 кейсов, вкл. *.local при недоступном LAN-DNS); при неудаче spike — новое решение пользователя; guard'ы `enforce_declared` (wave 2)
+- [x] 04-02-PLAN.md — Tracer: spike, затем LAN-ветка шаблона (LAN DIRECT, finalRules, UseIP, dns без localhost, upstream'ы из resolv.conf) и DNS-DIRECT, закреплённый на DNS-серверы :53, через реальный Xray в selfsteal-gate (28 кейсов, вкл. *.local при недоступном LAN-DNS); при неудаче spike — новое решение пользователя; guard'ы `enforce_declared` (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 04-03-PLAN.md — Tracer: `required_*` в модуль, node-vm без override с негативами на собственные адреса ноды; валидация LAN-входа, негативы контейнерного тира, README «LAN access» (wave 3)
@@ -224,5 +224,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 1. Rootless-фундамент и тестовый стенд | 12/12 | Complete    | 2026-11-25 |
 | 2. Panel за Traefik с защищённым входом | 12/12 | Complete    | 2026-11-28 |
 | 3. Нода с Reality self-steal и авто-регистрацией | 16/16 | Complete    | 2026-11-29 |
-| 4. Доступ в LAN для доверенного squad'а | 1/4 | In Progress | - |
+| 4. Доступ в LAN для доверенного squad'а | 2/4 | In Progress | - |
 | 5. Эксплуатация, hardening и готовность к публикации | 0/3 | Not started | - |
