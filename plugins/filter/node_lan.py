@@ -37,6 +37,7 @@ _value:
 """
 
 import ipaddress
+import re
 
 from ansible.errors import AnsibleFilterError
 
@@ -107,49 +108,109 @@ def _parse_ip(text):
         return None
 
 
-def node_lan_errors(lan_cidrs, lan_dns, blocked_cidrs, own_cidrs, upstreams=None):
-    """Return the list of problems of the LAN inputs (empty means valid). Every message starts with the variable name."""
-    errors = []
-    if not isinstance(lan_cidrs, list):
-        return ["xvpn_node_lan_cidrs must be a list of CIDRs (use [] for no LAN), got %r" % (lan_cidrs,)]
-    if not isinstance(lan_dns, list):
-        return ["xvpn_node_lan_dns must be a list of DNS groups (use [] for none), got %r" % (lan_dns,)]
-    blocked = [n for n in (_parse_net(b) for b in (blocked_cidrs or [])) if n is not None]
-    own = [n for n in (_parse_net(o) for o in (own_cidrs or [])) if n is not None]
+_DOMAIN = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")
+_V6_MSG = "IPv6 LAN subnets are not supported in v1"
+_NO_LAN_V4 = (ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("0.0.0.0/8"))
 
+
+def _lan_cidr_errors(lan_cidrs, blocked):
+    errors = []
     lan_nets = []
     for raw in lan_cidrs:
         net = _parse_net(raw)
         if net is None:
             errors.append("xvpn_node_lan_cidrs: %r is not a network CIDR (host bits must be zero)" % (raw,))
             continue
-        lan_nets.append(net)
+        if net.version != 4:
+            errors.append("xvpn_node_lan_cidrs: %s: %s" % (net, _V6_MSG))
+            continue
         if not any(net.version == b.version and net.subnet_of(b) for b in blocked):
             errors.append(
-                "xvpn_node_lan_cidrs: %s is not inside a private or reserved range of xvpn_node_blocked_cidrs" % net
+                "xvpn_node_lan_cidrs: %s is not inside a private or reserved range of xvpn_node_blocked_cidrs "
+                "(a public range or a supernet is never a LAN)" % net
             )
+            continue
+        if any(net.overlaps(n) for n in _NO_LAN_V4):
+            errors.append("xvpn_node_lan_cidrs: %s overlaps the loopback or the unspecified range" % net)
+            continue
+        if net in lan_nets:
+            errors.append("xvpn_node_lan_cidrs: duplicate entry %s" % net)
+            continue
+        clash = next((n for n in lan_nets if net.overlaps(n)), None)
+        if clash is not None:
+            errors.append("xvpn_node_lan_cidrs: %s overlaps %s" % (net, clash))
+            continue
+        lan_nets.append(net)
+    return errors, lan_nets
 
-    if lan_dns:
-        if not isinstance(upstreams, list) or not upstreams:
-            errors.append(
-                "xvpn_node_lan_dns: the node has no nameservers in /etc/resolv.conf, names outside the declared "
-                "domains would have no upstream"
-            )
-        else:
-            for item in upstreams:
-                if _parse_ip(item) is None:
-                    errors.append("xvpn_node_lan_dns: the resolv.conf nameserver %r is not an IP address" % (item,))
-        for group in lan_dns:
-            servers = group.get("servers") if isinstance(group, dict) else None
-            for server in servers or []:
-                addr = _parse_ip(server)
-                if addr is None:
-                    errors.append("xvpn_node_lan_dns: server %r is not an IP address" % (server,))
-                    continue
-                if not any(addr.version == n.version and addr in n for n in lan_nets):
+
+def _lan_dns_errors(lan_dns, lan_nets, own, upstreams):
+    errors = []
+    domains_of = []
+    if not isinstance(upstreams, list) or not upstreams:
+        errors.append(
+            "xvpn_node_lan_dns: the node has no nameservers in /etc/resolv.conf, names outside the declared "
+            "domains would have no upstream"
+        )
+    else:
+        for item in upstreams:
+            if _parse_ip(item) is None:
+                errors.append("xvpn_node_lan_dns: the resolv.conf nameserver %r is not an IP address" % (item,))
+    for index, grp in enumerate(lan_dns):
+        domains = grp.get("domains") if isinstance(grp, dict) else None
+        servers = grp.get("servers") if isinstance(grp, dict) else None
+        if not isinstance(domains, list) or not domains or not isinstance(servers, list) or not servers:
+            errors.append("xvpn_node_lan_dns: entry %d needs a non-empty domains list and a non-empty servers list" % (index + 1))
+            domains_of.append([])
+            continue
+        good = []
+        for domain in domains:
+            if not isinstance(domain, str) or len(domain) > 253 or not _DOMAIN.match(domain):
+                errors.append(
+                    "xvpn_node_lan_dns: domain %r must be a bare lowercase name (LDH labels, punycode for IDN, no "
+                    "trailing dot, no matcher prefix)" % (domain,)
+                )
+            else:
+                good.append(domain)
+        domains_of.append(good)
+        for server in servers:
+            addr = _parse_ip(server)
+            if addr is None:
+                errors.append("xvpn_node_lan_dns: server %r is not an IP address" % (server,))
+            elif addr.version != 4:
+                errors.append("xvpn_node_lan_dns: server %s: %s" % (addr, _V6_MSG))
+            else:
+                if not any(addr in n for n in lan_nets):
                     errors.append("xvpn_node_lan_dns: server %s is outside every xvpn_node_lan_cidrs entry" % addr)
                 if any(addr.version == n.version and addr in n for n in own):
                     errors.append("xvpn_node_lan_dns: server %s is an own address of the node" % addr)
+    for i in range(len(domains_of)):
+        for j in range(i + 1, len(domains_of)):
+            for a in domains_of[i]:
+                for b in domains_of[j]:
+                    if a == b:
+                        errors.append("xvpn_node_lan_dns: domain %s is declared in two groups" % a)
+                    elif a.endswith("." + b) or b.endswith("." + a):
+                        errors.append(
+                            "xvpn_node_lan_dns: domains %s and %s of different groups are nested, first match would "
+                            "have to pick one" % (a, b)
+                        )
+    return errors
+
+
+def node_lan_errors(lan_cidrs, lan_dns, blocked_cidrs, own_cidrs, upstreams=None):
+    """Return the problems of the LAN inputs (empty means valid). Every message starts with the variable name."""
+    if not isinstance(lan_cidrs, list):
+        return ["xvpn_node_lan_cidrs must be a list of CIDRs (use [] for no LAN), got %r" % (lan_cidrs,)]
+    if not isinstance(lan_dns, list):
+        return ["xvpn_node_lan_dns must be a list of DNS groups (use [] for none), got %r" % (lan_dns,)]
+    blocked = [n for n in (_parse_net(b) for b in (blocked_cidrs or [])) if n is not None]
+    own = [n for n in (_parse_net(o) for o in (own_cidrs or [])) if n is not None]
+    errors, lan_nets = _lan_cidr_errors(lan_cidrs, blocked)
+    if lan_dns and not lan_cidrs:
+        errors.append("xvpn_node_lan_dns is set but xvpn_node_lan_cidrs is empty: declare the LAN subnets first")
+    elif lan_dns:
+        errors.extend(_lan_dns_errors(lan_dns, lan_nets, own, upstreams))
     return errors
 
 

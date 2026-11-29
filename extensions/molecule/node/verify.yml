@@ -21,6 +21,16 @@
       - node-activate-register-mismatch
       - panel-source-injection
       - panel-source-missing
+      - node-lan-cidr-public
+      - node-lan-cidr-supernet
+      - node-lan-cidr-host-bits
+      - node-lan-cidr-loopback
+      - node-lan-cidr-ipv6
+      - node-lan-cidr-overlap
+      - node-lan-dns-outside-lan
+      - node-lan-dns-own-address
+      - node-lan-dns-domain-matcher
+      - node-lan-dns-without-lan
     xvpn_verify_templates_all: >-
       {{ (lookup('ansible.builtin.file', playbook_dir ~ '/../../../roles/edge/vars/main.yml') | from_yaml).xvpn_edge_decoy_templates }}
     xvpn_verify_template_names: [blog, business, maintenance, studio]
@@ -674,6 +684,257 @@
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_edge_decoy_template' in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: node-lan-cidr-public
+    - name: Negative case node-lan-cidr-public
+      block:
+        - name: Run the node role with the invalid LAN input
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+          vars:
+            xvpn_node_lan_cidrs: ["8.8.8.0/24"]
+            xvpn_node_activate: false
+            xvpn_node_register: false
+        - name: Fail when the invalid input was accepted
+          ansible.builtin.fail:
+            msg: "negative case node-lan-cidr-public was accepted"
+      rescue:
+        - name: Record that the invalid input was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-lan-cidr-public'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_node_lan_cidrs' in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: node-lan-cidr-supernet
+    - name: Negative case node-lan-cidr-supernet
+      block:
+        - name: Run the node role with the invalid LAN input
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+          vars:
+            xvpn_node_lan_cidrs: ["0.0.0.0/0"]
+            xvpn_node_activate: false
+            xvpn_node_register: false
+        - name: Fail when the invalid input was accepted
+          ansible.builtin.fail:
+            msg: "negative case node-lan-cidr-supernet was accepted"
+      rescue:
+        - name: Record that the invalid input was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-lan-cidr-supernet'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_node_lan_cidrs' in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: node-lan-cidr-host-bits
+    - name: Negative case node-lan-cidr-host-bits
+      block:
+        - name: Run the node role with the invalid LAN input
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+          vars:
+            xvpn_node_lan_cidrs: ["10.77.0.1/24"]
+            xvpn_node_activate: false
+            xvpn_node_register: false
+        - name: Fail when the invalid input was accepted
+          ansible.builtin.fail:
+            msg: "negative case node-lan-cidr-host-bits was accepted"
+      rescue:
+        - name: Record that the invalid input was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-lan-cidr-host-bits'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_node_lan_cidrs' in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: node-lan-cidr-loopback
+    - name: Negative case node-lan-cidr-loopback
+      block:
+        - name: Run the node role with the invalid LAN input
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+          vars:
+            xvpn_node_lan_cidrs: ["127.9.0.0/24"]
+            xvpn_node_activate: false
+            xvpn_node_register: false
+        - name: Fail when the invalid input was accepted
+          ansible.builtin.fail:
+            msg: "negative case node-lan-cidr-loopback was accepted"
+      rescue:
+        - name: Record that the invalid input was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-lan-cidr-loopback'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_node_lan_cidrs' in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: node-lan-cidr-ipv6
+    - name: Negative case node-lan-cidr-ipv6
+      block:
+        - name: Run the node role with the invalid LAN input
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+          vars:
+            xvpn_node_lan_cidrs: ["fd00:77::/64"]
+            xvpn_node_activate: false
+            xvpn_node_register: false
+        - name: Fail when the invalid input was accepted
+          ansible.builtin.fail:
+            msg: "negative case node-lan-cidr-ipv6 was accepted"
+      rescue:
+        - name: Record that the invalid input was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-lan-cidr-ipv6'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_node_lan_cidrs' in (ansible_failed_result.msg | string)"
+            - "'not supported in v1' in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: node-lan-cidr-overlap
+    - name: Negative case node-lan-cidr-overlap
+      block:
+        - name: Run the node role with the invalid LAN input
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+          vars:
+            xvpn_node_lan_cidrs: ["10.0.0.0/8", "10.1.0.0/16"]
+            xvpn_node_activate: false
+            xvpn_node_register: false
+        - name: Fail when the invalid input was accepted
+          ansible.builtin.fail:
+            msg: "negative case node-lan-cidr-overlap was accepted"
+      rescue:
+        - name: Record that the invalid input was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-lan-cidr-overlap'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_node_lan_cidrs' in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: node-lan-dns-outside-lan
+    - name: Negative case node-lan-dns-outside-lan
+      block:
+        - name: Run the node role with the invalid LAN input
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+          vars:
+            xvpn_node_lan_cidrs: ["10.255.0.0/24"]
+            xvpn_node_lan_dns: [{"domains": ["corp.test"], "servers": ["10.99.0.53"]}]
+            xvpn_node_activate: false
+            xvpn_node_register: false
+        - name: Fail when the invalid input was accepted
+          ansible.builtin.fail:
+            msg: "negative case node-lan-dns-outside-lan was accepted"
+      rescue:
+        - name: Record that the invalid input was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-lan-dns-outside-lan'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_node_lan_dns' in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: node-lan-dns-own-address
+    - name: Negative case node-lan-dns-own-address
+      block:
+        - name: Run the node role with the invalid LAN input
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+          vars:
+            xvpn_node_lan_cidrs: "{{ [ansible_facts['default_ipv4']['network'] ~ '/' ~ ansible_facts['default_ipv4']['prefix']] }}"
+            xvpn_node_lan_dns: "{{ [{'domains': ['corp.test'], 'servers': [ansible_facts['default_ipv4']['address']]}] }}"
+            xvpn_node_activate: false
+            xvpn_node_register: false
+        - name: Fail when the invalid input was accepted
+          ansible.builtin.fail:
+            msg: "negative case node-lan-dns-own-address was accepted"
+      rescue:
+        - name: Record that the invalid input was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-lan-dns-own-address'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_node_lan_dns' in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: node-lan-dns-domain-matcher
+    - name: Negative case node-lan-dns-domain-matcher
+      block:
+        - name: Run the node role with the invalid LAN input
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+          vars:
+            xvpn_node_lan_cidrs: ["10.255.0.0/24"]
+            xvpn_node_lan_dns: [{"domains": ["regexp:.*"], "servers": ["10.255.0.53"]}]
+            xvpn_node_activate: false
+            xvpn_node_register: false
+        - name: Fail when the invalid input was accepted
+          ansible.builtin.fail:
+            msg: "negative case node-lan-dns-domain-matcher was accepted"
+      rescue:
+        - name: Record that the invalid input was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-lan-dns-domain-matcher'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_node_lan_dns' in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: node-lan-dns-without-lan
+    - name: Negative case node-lan-dns-without-lan
+      block:
+        - name: Run the node role with the invalid LAN input
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+          vars:
+            xvpn_node_lan_cidrs: []
+            xvpn_node_lan_dns: [{"domains": ["corp.test"], "servers": ["10.255.0.53"]}]
+            xvpn_node_activate: false
+            xvpn_node_register: false
+        - name: Fail when the invalid input was accepted
+          ansible.builtin.fail:
+            msg: "negative case node-lan-dns-without-lan was accepted"
+      rescue:
+        - name: Record that the invalid input was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-lan-dns-without-lan'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_node_lan_dns' in (ansible_failed_result.msg | string)"
+
+    # The valid LAN inputs pass the validation and the template guard fact is set (LAN-01, LAN-02). The upstream list is
+    # passed as an include_role var (it outranks roles/node/vars/main.yml), so the case does not depend on the resolv.conf
+    # of the CI container.
+    - name: Node LAN | valid LAN inputs pass
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.node
+        tasks_from: lan
+      vars:
+        xvpn_node_lan_cidrs: ["10.255.0.0/24"]
+        xvpn_node_lan_dns: [{domains: [corp.test], servers: [10.255.0.53]}]
+        xvpn_node_dns_upstreams_resolved: ["192.0.2.53"]
+
+    - name: Node LAN | assert the valid LAN inputs were marked validated
+      ansible.builtin.assert:
+        that: xvpn_node_lan_validated | bool
+        fail_msg: "valid LAN inputs did not set xvpn_node_lan_validated"
+        quiet: true
+
+    # The own set (moved from Plan 04-01): loopback, ::1, xvpn_public_ip and the default IPv4 address as /32.
+    - name: Node LAN | own addresses
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.node
+        tasks_from: lan
+      vars:
+        xvpn_public_ip: 203.0.113.7
+
+    - name: Node LAN | assert the own set
+      ansible.builtin.assert:
+        that:
+          - "'127.0.0.0/8' in xvpn_node_own_cidrs"
+          - "'::1/128' in xvpn_node_own_cidrs"
+          - "'203.0.113.7/32' in xvpn_node_own_cidrs"
+          - (ansible_facts['default_ipv4']['address'] ~ '/32') in xvpn_node_own_cidrs
+        fail_msg: "the own set misses an address: {{ xvpn_node_own_cidrs }}"
+        quiet: true
 
     # Restore the default selection so the scenario state matches the converge.
     - name: Apply the edge role with the default node selection
