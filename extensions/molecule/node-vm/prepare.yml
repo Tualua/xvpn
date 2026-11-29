@@ -400,19 +400,37 @@
 
     # The dual-stack listener (--bind ::) must answer on IPv4 as well; if 10.77.0.2 fails while the IPv6 address answers,
     # switch the unit to two listeners (--bind 0.0.0.0 and --bind ::).
-    - name: LAN stand | the LAN host answers on every listener address
-      ansible.builtin.command:
-        argv: [curl, -sS, --max-time, "5", "{{ item }}"]
-      loop:
-        - http://10.77.0.2:18090/marker
-        - http://10.78.0.2:18090/marker
-        - http://169.254.77.2:18090/marker
-        - http://[fd00:77::2]:18090/marker
-      register: xvpn_prepare_lan_live
-      until: xvpn_prepare_lan_live.rc == 0 and (xvpn_prepare_lan_live.stdout | trim) == 'xvpn-lan-host-ok'
-      retries: 10
-      delay: 2
-      changed_when: false
+    - name: LAN stand | the listeners answer
+      block:
+        - name: LAN stand | the LAN host answers on every listener address
+          ansible.builtin.command:
+            argv: [curl, -sS, --max-time, "5", "{{ item }}"]
+          loop:
+            - http://10.77.0.2:18090/marker
+            - http://10.78.0.2:18090/marker
+            - http://169.254.77.2:18090/marker
+            - http://[fd00:77::2]:18090/marker
+          register: xvpn_prepare_lan_live
+          until: xvpn_prepare_lan_live.rc == 0 and (xvpn_prepare_lan_live.stdout | trim) == 'xvpn-lan-host-ok'
+          retries: 10
+          delay: 2
+          changed_when: false
+      rescue:
+        - name: LAN stand | collect the diagnostics of the failed listeners
+          ansible.builtin.shell:
+            cmd: |
+              getenforce
+              systemctl status --no-pager xvpn-molecule-lan-netns.service xvpn-molecule-lan-http.service xvpn-molecule-lan-dns.service
+              journalctl --no-pager -n 40 -u xvpn-molecule-lan-http.service -u xvpn-molecule-lan-dns.service
+              ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent
+              ip netns exec xvpn-lan ss -ltnup
+          register: xvpn_prepare_lan_diag
+          changed_when: false
+          failed_when: false
+
+        - name: LAN stand | print the diagnostics
+          ansible.builtin.fail:
+            msg: "LAN stand: the listeners do not answer. {{ xvpn_prepare_lan_diag.stdout }} {{ xvpn_prepare_lan_diag.stderr }}"
 
     - name: LAN stand | list the UDP sockets of the namespace
       ansible.builtin.command:
