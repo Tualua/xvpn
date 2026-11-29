@@ -186,7 +186,16 @@ Plans:
   2. Клиент ноды достигает хоста в объявленной приватной подсети по IP и по внутреннему имени через LAN-DNS домена
   3. Клиент не достигает адресов самой ноды (включая LAN-IP, например `<lan-ip>:22`, и `127.0.0.1:22`), link-local и приватных адресов вне объявленных подсетей, в том числе через домены; нода без LAN блокирует всё приватное, как в фазе 3
   4. Позитивные и негативные e2e-тесты входят в Molecule VM-тир и проходят
-**Plans**: 1-2 plans (routing + dns-блок профиля и guard'ы модуля; e2e позитивные/негативные тесты с LAN-хостом на стенде)
+**Plans:** 3 plans
+Plans:
+**Wave 1**
+- [ ] 04-01-PLAN.md — Tracer: LAN-ветка шаблона профиля (own BLOCK, LAN DIRECT, finalRules, UseIP, dns) через реальный Xray в selfsteal-gate, no-LAN = golden фазы 3; guard'ы `enforce_declared` с unit-тестами (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 04-02-PLAN.md — Tracer: host_vars → валидация (filter-плагин, stdlib ipaddress) → `xvpn_node_own_cidrs` на ноде → register.yml/модуль; негативные кейсы контейнерного тира, README «LAN access» (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 04-03-PLAN.md — Tracer: LAN-хост (netns+veth, HTTP, DNS-заглушка) на node-VM, клиент достаёт LAN по IP и имени; полная матрица утечек, LAN-off leg, форма профиля в Panel, лог DNS, отказ override (wave 3)
 **Research flag**: семантика routing Xray в версии образа ноды, прохождение запросов встроенного DNS Xray через routing, `servers[].domains` + `skipFallback`, сбор собственных адресов ноды
 
 ### Phase 5: Эксплуатация, hardening и готовность к публикации
