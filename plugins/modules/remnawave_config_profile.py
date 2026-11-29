@@ -74,6 +74,60 @@ options:
     description: Outbound tag of the blocking rule.
     type: str
     default: BLOCK
+  required_own_cidrs:
+    description:
+      - Own addresses of the node. When not empty, the first client-matchable routing rule (every rule except the
+        O(dns_tag) rule) must be a O(block_outbound_tag) rule over exactly these addresses, and the first
+        C(finalRules) entry of the O(direct_outbound_tag) outbound must be a C(block) over them (order invariant,
+        D-04); an C(allow) may overlap them only after it.
+    type: list
+    elements: str
+    default: []
+  required_lan_cidrs:
+    description:
+      - LAN of the node (needs O(required_own_cidrs)). When not empty, exactly one non-BLOCK rule over the LAN sits
+        between the own BLOCK and the BLOCK over O(required_block_cidrs), every C(ip) entry of it inside the LAN, and
+        the O(direct_outbound_tag) outbound resolves with C(UseIP*) or C(ForceIP*) and allows only the LAN.
+    type: list
+    elements: str
+    default: []
+  required_dns:
+    description:
+      - Internal DNS groups (needs O(required_own_cidrs)). When not empty, C(dns) must carry the tag O(dns_tag),
+        C(disableFallbackIfMatch) true, no C(localhost), one C(skipFallback) entry per (domain, server) on port 53,
+        and only servers of the DNS set; the dns-tag rule precedes the own BLOCK and sends to O(dns_outbound_tag),
+        which is pinned to C(finalRules) [allow exactly the DNS set on port 53 tcp and udp, block all].
+    type: list
+    elements: dict
+    default: []
+    suboptions:
+      domains:
+        description: Domains served by the servers.
+        type: list
+        elements: str
+        required: true
+      servers:
+        description: IP addresses of the internal DNS servers.
+        type: list
+        elements: str
+        required: true
+  required_dns_upstreams:
+    description: Nameservers of the node resolver that resolve every name outside the declared domains (plain entries, port 53).
+    type: list
+    elements: str
+    default: []
+  direct_outbound_tag:
+    description: Outbound tag of the LAN-capable freedom outbound.
+    type: str
+    default: DIRECT
+  dns_tag:
+    description: Tag of the Xray dns block and inbound tag of its queries.
+    type: str
+    default: xvpn-dns
+  dns_outbound_tag:
+    description: Outbound tag that carries the Xray DNS queries (pinned to the DNS set on port 53).
+    type: str
+    default: DNS-DIRECT
 notes:
   - "Check mode sends no write and no x25519 call. Key material (C(privateKey), C(shortIds)) is redacted in the diff."
 author:
@@ -118,6 +172,7 @@ warnings:
 """
 
 import copy
+import ipaddress
 import json
 import re
 import secrets
@@ -157,7 +212,276 @@ def _split_names(names):
     return out
 
 
-def enforce_declared(module, desired, managed, required_cidrs, block_tag):
+def _parse_network(text):
+    return ipaddress.ip_network(str(text), strict=False)
+
+
+def _entries(rule_ip):
+    """Parsed networks of an ip list, or None when the list is not a list of valid networks."""
+    if not isinstance(rule_ip, list) or not rule_ip:
+        return None
+    try:
+        return [_parse_network(item) for item in rule_ip]
+    except ValueError:
+        return None
+
+
+def _covers(required, rule_ip):
+    """Every required network is a subnet of some entry of the same IP version (cross-version subnet_of raises)."""
+    nets = _entries(rule_ip)
+    if nets is None:
+        return False
+    return all(any(r.version == n.version and r.subnet_of(n) for n in nets) for r in required)
+
+
+def _inside(rule_ip, allowed):
+    """Every entry of the ip list is a subnet of some allowed network of the same IP version."""
+    nets = _entries(rule_ip)
+    if nets is None:
+        return False
+    return all(any(n.version == a.version and n.subnet_of(a) for a in allowed) for n in nets)
+
+
+def _networks(module, field, items):
+    out = []
+    for item in items:
+        try:
+            out.append(_parse_network(item))
+        except ValueError:
+            module.fail_json(msg="%s entry %r is not a valid network" % (field, item))
+    return out
+
+
+def _addresses(module, field, items):
+    out = []
+    for item in items:
+        try:
+            out.append(ipaddress.ip_address(str(item)))
+        except ValueError:
+            module.fail_json(msg="%s entry %r is not a valid IP address" % (field, item))
+    return out
+
+
+def _is_dns_rule(rule, dns_tag, dns_outbound_tag):
+    return (
+        isinstance(rule, dict)
+        and set(rule) == {"type", "inboundTag", "outboundTag"}
+        and rule.get("inboundTag") == [dns_tag]
+        and rule.get("outboundTag") == dns_outbound_tag
+    )
+
+
+def _outbound(config, tag):
+    return find_by((config or {}).get("outbounds"), "tag", tag) or {}
+
+
+def _fail_override(module, text):
+    module.fail_json(msg="%s; %s must not change it" % (text, OVERRIDE))
+
+
+def enforce_own_and_lan(module, desired, own, lan, required_cidrs, block_tag, direct_tag, dns_tag, dns_outbound_tag):
+    rules = (desired.get("routing") or {}).get("rules") or []
+    client = [r for r in rules if not _is_dns_rule(r, dns_tag, dns_outbound_tag)]
+    first = client[0] if client else None
+    if (
+        not isinstance(first, dict)
+        or first.get("outboundTag") != block_tag
+        or not set(first) <= {"type", "ip", "outboundTag", "ruleTag"}
+        or not _covers(own, first.get("ip"))
+    ):
+        _fail_override(
+            module,
+            "the first client routing rule must be the %s rule over every own address of the node (LAN-03, D-04); "
+            "an override of routing.rules has to keep it first" % block_tag,
+        )
+    final_rules = (_outbound(desired, direct_tag).get("settings") or {}).get("finalRules")
+    head = final_rules[0] if isinstance(final_rules, list) and final_rules else None
+    if not isinstance(head, dict) or head.get("action") != "block" or not _covers(own, head.get("ip")):
+        _fail_override(
+            module,
+            "the first finalRules entry of outbound %s must block every own address of the node (LAN-03, D-04)"
+            % direct_tag,
+        )
+    for entry in final_rules:
+        if isinstance(entry, dict) and entry.get("action") == "allow" and "ip" in entry and _entries(entry["ip"]) is None:
+            _fail_override(module, "an allow entry of the finalRules of outbound %s lists an invalid ip" % direct_tag)
+    if not lan:
+        return
+    blocked = None
+    if required_cidrs:
+        for idx, rule in enumerate(client):
+            if idx and isinstance(rule, dict) and rule.get("outboundTag") == block_tag and set(required_cidrs) <= set(
+                rule.get("ip") or []
+            ):
+                blocked = idx
+                break
+        if blocked is None:
+            _fail_override(module, "the %s rule over xvpn_node_blocked_cidrs must follow the own %s rule" % (block_tag, block_tag))
+    between = client[1:blocked] if blocked is not None else client[1:]
+    ok = (
+        len(between) == 1
+        and isinstance(between[0], dict)
+        and between[0].get("outboundTag") == direct_tag
+        and _inside(between[0].get("ip"), lan)
+        and _covers(lan, between[0].get("ip"))
+    )
+    if not ok:
+        _fail_override(
+            module,
+            "between the own and the blocked-CIDR %s rule there must be exactly one %s rule over the LAN "
+            "(xvpn_node_lan_cidrs), no entry of it outside the LAN (D-04, D-05)" % (block_tag, direct_tag),
+        )
+    settings = _outbound(desired, direct_tag).get("settings") or {}
+    strategy = str(settings.get("domainStrategy") or "")
+    if not (strategy.startswith("UseIP") or strategy.startswith("ForceIP")):
+        _fail_override(
+            module,
+            "outbound %s needs settings.domainStrategy UseIP or ForceIP, otherwise a domain is not checked against "
+            "the finalRules (D-05)" % direct_tag,
+        )
+    allows = [e for e in final_rules if isinstance(e, dict) and e.get("action") == "allow"]
+    if (
+        not allows
+        or any(not _inside(e.get("ip"), lan) for e in allows)
+        or not any(_covers(lan, e.get("ip")) for e in allows)
+    ):
+        _fail_override(
+            module,
+            "the allow entries of the finalRules of outbound %s must cover the LAN and lie inside it (D-05)" % direct_tag,
+        )
+
+
+def enforce_dns(module, desired, dns_groups, upstreams, block_tag, dns_tag, dns_outbound_tag):
+    declared = []
+    for group in dns_groups:
+        declared.extend(_addresses(module, "required_dns servers", group["servers"]))
+    upstream_ips = _addresses(module, "required_dns_upstreams", upstreams)
+    dns_set = set(declared) | set(upstream_ips)
+    dns = desired.get("dns")
+    if not isinstance(dns, dict) or dns.get("tag") != dns_tag or dns.get("disableFallbackIfMatch") is not True:
+        _fail_override(
+            module,
+            "the dns block must carry tag %s and disableFallbackIfMatch true, otherwise names of a declared domain "
+            "may be resolved by another server (D-06)" % dns_tag,
+        )
+    servers = dns.get("servers")
+    if not isinstance(servers, list) or not servers:
+        _fail_override(module, "the dns block lists no servers (D-06)")
+    entries = []
+    for server in servers:
+        address = server.get("address") if isinstance(server, dict) else server
+        if "localhost" in str(address).lower() or not isinstance(server, dict):
+            _fail_override(
+                module,
+                "the dns block must not contain localhost or a string server: Xray attaches its local-TLD matchers "
+                "(*.local) to it, so an internal name would leave the declared servers when the LAN server is silent (D-06)",
+            )
+        try:
+            ip = ipaddress.ip_address(str(address))
+        except ValueError:
+            _fail_override(module, "dns server %r is not an IP address of the DNS set (D-06)" % (address,))
+        if ip not in dns_set or server.get("port") != 53:
+            _fail_override(
+                module,
+                "dns server %s:%s is not one of the declared DNS servers or upstreams on port 53 (D-06, user guidance)"
+                % (address, server.get("port")),
+            )
+        entries.append((ip, server))
+    managed = set()
+    for group in dns_groups:
+        for domain in group["domains"]:
+            managed.add("domain:" + domain)
+            for server in group["servers"]:
+                address = ipaddress.ip_address(str(server))
+                if not any(
+                    ip == address
+                    and srv.get("port") == 53
+                    and "domain:" + domain in (srv.get("domains") or [])
+                    and srv.get("skipFallback") is True
+                    for ip, srv in entries
+                ):
+                    _fail_override(
+                        module,
+                        "dns server %s of domain %s must be an entry on port 53 with the matcher domain:%s and "
+                        "skipFallback true (D-06)" % (server, domain, domain),
+                    )
+    for ip, srv in entries:
+        domains = srv.get("domains")
+        if domains:
+            for matcher in domains:
+                owners = [
+                    ipaddress.ip_address(str(server))
+                    for group in dns_groups
+                    if matcher in ["domain:" + d for d in group["domains"]]
+                    for server in group["servers"]
+                ]
+                if matcher in managed and ip not in owners:
+                    _fail_override(
+                        module,
+                        "dns server %s lists the managed matcher %s without being declared for it (D-06)" % (ip, matcher),
+                    )
+        elif ip in declared:
+            _fail_override(
+                module,
+                "dns server %s is a declared LAN server and may not also be a plain entry: names outside its domains "
+                "would reach it (D-06)" % ip,
+            )
+    rules = (desired.get("routing") or {}).get("rules") or []
+    dns_rules = [i for i, r in enumerate(rules) if _is_dns_rule(r, dns_tag, dns_outbound_tag)]
+    client_idx = [i for i, r in enumerate(rules) if not _is_dns_rule(r, dns_tag, dns_outbound_tag)]
+    if len(dns_rules) != 1 or not client_idx or dns_rules[0] > client_idx[0]:
+        _fail_override(
+            module,
+            "exactly one routing rule with only the matcher inboundTag [%s] -> %s must precede the own %s rule" % (dns_tag, dns_outbound_tag, block_tag),
+        )
+    if any(isinstance(r, dict) and r.get("outboundTag") == dns_outbound_tag for r in (rules[i] for i in client_idx)):
+        _fail_override(module, "no client routing rule may target outbound %s" % dns_outbound_tag)
+    outbound = _outbound(desired, dns_outbound_tag)
+    settings = outbound.get("settings")
+    final = settings.get("finalRules") if isinstance(settings, dict) else None
+    allow = final[0] if isinstance(final, list) and len(final) == 2 and isinstance(final[0], dict) else {}
+    deny = final[1] if isinstance(final, list) and len(final) == 2 and isinstance(final[1], dict) else {}
+    allow_nets = _entries(allow.get("ip"))
+    deny_nets = _entries(deny.get("ip"))
+    pinned = (
+        outbound.get("protocol") == "freedom"
+        and isinstance(settings, dict)
+        and set(settings) == {"finalRules"}
+        and set(allow) == {"action", "network", "port", "ip"}
+        and allow.get("action") == "allow"
+        and set(str(allow.get("network")).split(",")) == {"tcp", "udp"}
+        and allow.get("port") == "53"
+        and allow_nets is not None
+        and len(allow_nets) == len(set(allow_nets))
+        and set(n.network_address for n in allow_nets) == dns_set
+        and all(n.num_addresses == 1 for n in allow_nets)
+        and set(deny) == {"action", "ip"}
+        and deny.get("action") == "block"
+        and deny_nets is not None
+        and _covers([_parse_network("0.0.0.0/0"), _parse_network("::/0")], deny.get("ip"))
+    )
+    if not pinned:
+        _fail_override(
+            module,
+            "outbound %s must be a freedom outbound whose only setting is finalRules [allow exactly the DNS set on "
+            "port 53 tcp,udp, block 0.0.0.0/0 and ::/0] (user guidance, T-04-18)" % dns_outbound_tag,
+        )
+
+
+def enforce_declared(
+    module,
+    desired,
+    managed,
+    required_cidrs,
+    block_tag,
+    own=(),
+    lan=(),
+    dns_groups=(),
+    upstreams=(),
+    direct_tag="DIRECT",
+    dns_tag="xvpn-dns",
+    dns_outbound_tag="DNS-DIRECT",
+):
     inbounds = desired.get("inbounds")
     if not isinstance(inbounds, list) or not inbounds:
         module.fail_json(msg="config has no inbounds (the Panel rejects it)")
@@ -213,6 +537,10 @@ def enforce_declared(module, desired, managed, required_cidrs, block_tag):
                 "%s replaces lists such as routing.rules instead of merging them, so an override of "
                 "routing.rules must keep that rule (a LAN allow may precede it)" % (block_tag, OVERRIDE)
             )
+    if own:
+        enforce_own_and_lan(module, desired, own, lan, required_cidrs, block_tag, direct_tag, dns_tag, dns_outbound_tag)
+    if dns_groups:
+        enforce_dns(module, desired, dns_groups, upstreams, block_tag, dns_tag, dns_outbound_tag)
 
 
 class Keys(object):
@@ -292,6 +620,21 @@ def main():
         ),
         required_block_cidrs=dict(type="list", elements="str", default=[]),
         block_outbound_tag=dict(type="str", default="BLOCK"),
+        required_own_cidrs=dict(type="list", elements="str", default=[]),
+        required_lan_cidrs=dict(type="list", elements="str", default=[]),
+        required_dns=dict(
+            type="list",
+            elements="dict",
+            default=[],
+            options=dict(
+                domains=dict(type="list", elements="str", required=True),
+                servers=dict(type="list", elements="str", required=True),
+            ),
+        ),
+        required_dns_upstreams=dict(type="list", elements="str", default=[]),
+        direct_outbound_tag=dict(type="str", default="DIRECT"),
+        dns_tag=dict(type="str", default="xvpn-dns"),
+        dns_outbound_tag=dict(type="str", default="DNS-DIRECT"),
     )
     module = AnsibleModule(
         argument_spec=spec,
@@ -319,7 +662,28 @@ def main():
     desired = None
     if p["state"] == "present":
         desired = copy.deepcopy(declared)
-        enforce_declared(module, desired, p["reality_inbounds"], p["required_block_cidrs"], p["block_outbound_tag"])
+        own = _networks(module, "required_own_cidrs", p["required_own_cidrs"])
+        lan = _networks(module, "required_lan_cidrs", p["required_lan_cidrs"])
+        _networks(module, "required_block_cidrs", p["required_block_cidrs"])
+        if (lan or p["required_dns"]) and not own:
+            module.fail_json(
+                msg="required_lan_cidrs and required_dns need required_own_cidrs: the own addresses of the node "
+                "must be blocked before any LAN access is declared"
+            )
+        enforce_declared(
+            module,
+            desired,
+            p["reality_inbounds"],
+            p["required_block_cidrs"],
+            p["block_outbound_tag"],
+            own=own,
+            lan=lan,
+            dns_groups=p["required_dns"],
+            upstreams=p["required_dns_upstreams"],
+            direct_tag=p["direct_outbound_tag"],
+            dns_tag=p["dns_tag"],
+            dns_outbound_tag=p["dns_outbound_tag"],
+        )
         try:
             apply_panel_mutations(desired)
         except ValueError as exc:
