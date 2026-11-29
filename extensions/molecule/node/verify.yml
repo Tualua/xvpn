@@ -419,6 +419,53 @@
       vars:
         xvpn_common_firewalld_offline: true
 
+    # WR-04: a node API rule of a former Panel source is removed, the rule of the current source and an operator rule on
+    # another port stay. firewall-offline-cmd edits the permanent configuration the role reads back.
+    - name: Stale API rule | add a former Panel source and an operator rule
+      ansible.builtin.command:
+        argv:
+          - firewall-offline-cmd
+          - "--zone={{ xvpn_common_fw_zone }}"
+          - "--add-rich-rule={{ item }}"
+      loop:
+        - rule family="ipv4" source address="192.0.2.99" port port="2222" protocol="tcp" accept
+        - rule family="ipv4" source address="198.51.100.7" port port="2223" protocol="tcp" accept
+      changed_when: true
+
+    - name: Stale API rule | run the firewall tasks with the current Panel source
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.node
+        tasks_from: firewall
+      vars:
+        xvpn_node_panel_sources_resolved: ["192.0.2.10"]
+        xvpn_common_firewalld_offline: true
+
+    - name: Stale API rule | list the permanent rich rules
+      ansible.builtin.command:
+        argv:
+          - firewall-offline-cmd
+          - "--zone={{ xvpn_common_fw_zone }}"
+          - --list-rich-rules
+      register: xvpn_verify_stale_rules
+      changed_when: false
+
+    - name: Stale API rule | assert only the stale role rule was removed
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_stale_rules.stdout is not search('192[.]0[.]2[.]99')
+          - xvpn_verify_stale_rules.stdout is search('192[.]0[.]2[.]10')
+          - xvpn_verify_stale_rules.stdout is search('198[.]51[.]100[.]7')
+        fail_msg: "stale API rule handling is wrong: {{ xvpn_verify_stale_rules.stdout_lines }}"
+        quiet: true
+
+    - name: Stale API rule | remove the operator rule again
+      ansible.builtin.command:
+        argv:
+          - firewall-offline-cmd
+          - "--zone={{ xvpn_common_fw_zone }}"
+          - --remove-rich-rule=rule family="ipv4" source address="198.51.100.7" port port="2223" protocol="tcp" accept
+      changed_when: true
+
     # xvpn_positive_case: node-name-space
     - name: Positive case node-name-space, the role accepts a node name with a space
       ansible.builtin.include_role:

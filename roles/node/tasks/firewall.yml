@@ -21,3 +21,34 @@
     offline: "{{ xvpn_common_firewalld_offline }}"
     state: enabled
   loop: "{{ xvpn_node_panel_sources_resolved }}"
+
+# A Panel address that left xvpn_node_panel_sources must lose access. The rules are read back from firewalld and only
+# the role's exact shape is touched (D-13): operator rules, even on the same port, never match. The comparison ignores
+# a /32 suffix, so a normalised listing cannot make the role remove the rule it just added.
+- name: Node firewall | list the permanent rich rules
+  ansible.builtin.command:
+    argv: >-
+      {{ ['firewall-offline-cmd', '--zone', xvpn_common_fw_zone, '--list-rich-rules'] if xvpn_common_firewalld_offline | bool
+         else ['firewall-cmd', '--permanent', '--zone', xvpn_common_fw_zone, '--list-rich-rules'] }}
+  register: xvpn_node_fw_rules
+  changed_when: false
+  check_mode: false
+
+- name: Node firewall | pick the node API rules whose source is no longer a Panel source
+  ansible.builtin.set_fact:
+    xvpn_node_fw_stale_rules: >-
+      {{ xvpn_node_fw_rules.stdout_lines | map('trim')
+         | select('match', '^rule family="ipv4" source address="[0-9./]+" port port="' ~ xvpn_node_api_port ~ '" protocol="tcp" accept$')
+         | reject('search', 'source address="(' ~ (xvpn_node_panel_sources_resolved | map('regex_replace', '/32$', '')
+             | map('regex_escape') | join('|')) ~ ')(/32)?"')
+         | list }}
+
+- name: Node firewall | close the node API port for a former Panel source
+  ansible.posix.firewalld:
+    zone: "{{ xvpn_common_fw_zone }}"
+    rich_rule: "{{ item }}"
+    permanent: true
+    immediate: "{{ not xvpn_common_firewalld_offline }}"
+    offline: "{{ xvpn_common_firewalld_offline }}"
+    state: disabled
+  loop: "{{ xvpn_node_fw_stale_rules }}"
