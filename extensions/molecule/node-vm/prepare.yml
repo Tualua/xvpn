@@ -225,7 +225,8 @@
 # subnet (10.77.0.0/24, the node's own 10.77.0.1 lies inside it on purpose), an undeclared private subnet
 # (10.78.0.0/24), link-local (169.254.77.0/16) and a ULA (fd00:77::/64, negative-only, IPv6 LAN is not supported in v1).
 # The namespace answers HTTP on :18090 and DNS on 10.77.0.2:53. No third VM and no forwarding sysctl: Xray egresses from
-# the host network namespace and reaches the namespace over the veth link.
+# the host network namespace and reaches the namespace over the veth link. The listeners join the namespace with
+# NetworkNamespacePath: `ip netns exec` would run them in the ifconfig_t domain, which may not bind sockets (EACCES).
 - name: LAN host on the node VM
   hosts: remnawave_nodes
   become: true
@@ -312,7 +313,8 @@
           Requires=xvpn-molecule-lan-netns.service
           After=xvpn-molecule-lan-netns.service
           [Service]
-          ExecStart=/usr/sbin/ip netns exec xvpn-lan /usr/bin/python3 -m http.server 18090 --bind :: --directory /var/lib/xvpn-molecule/lan
+          NetworkNamespacePath=/run/netns/xvpn-lan
+          ExecStart=/usr/bin/python3 -m http.server 18090 --bind :: --directory /var/lib/xvpn-molecule/lan
           Restart=on-failure
           [Install]
           WantedBy=multi-user.target
@@ -330,7 +332,8 @@
           Requires=xvpn-molecule-lan-netns.service
           After=xvpn-molecule-lan-netns.service
           [Service]
-          ExecStart=/usr/sbin/ip netns exec xvpn-lan /usr/bin/python3 -I \
+          NetworkNamespacePath=/run/netns/xvpn-lan
+          ExecStart=/usr/bin/python3 -I \
             /usr/local/libexec/xvpn-molecule/xvpn_lan_dns.py --listen 10.77.0.2 --port 53 \
             --log /var/lib/xvpn-molecule/lan-dns.log --record fileserver.corp.test=10.77.0.2 \
             --record own.corp.test=10.77.0.1 --record priv.corp.test=10.78.0.2
@@ -344,12 +347,31 @@
 
     # Step A: only the namespace, then the preflight, so a failing ExecStart line or a NetworkManager takeover is named
     # before any listener fails with a less direct error.
-    - name: LAN stand | enable and start the namespace and veth unit
-      ansible.builtin.systemd_service:
-        name: xvpn-molecule-lan-netns.service
-        enabled: true
-        state: started
-        daemon_reload: true
+    - name: LAN stand | start the namespace and veth unit
+      block:
+        - name: LAN stand | enable and start the namespace and veth unit
+          ansible.builtin.systemd_service:
+            name: xvpn-molecule-lan-netns.service
+            enabled: true
+            state: started
+            daemon_reload: true
+      rescue:
+        - name: LAN stand | collect the diagnostics of the failed namespace unit
+          ansible.builtin.shell:
+            cmd: |
+              systemctl status --no-pager xvpn-molecule-lan-netns.service
+              journalctl --no-pager -n 40 -u xvpn-molecule-lan-netns.service
+              ip -o addr
+              ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent -c ip
+              sysctl net.ipv6.conf.all.disable_ipv6
+              ip -V
+          register: xvpn_prepare_lan_nsdiag
+          changed_when: false
+          failed_when: false
+
+        - name: LAN stand | print the namespace diagnostics
+          ansible.builtin.fail:
+            msg: "LAN stand: the namespace unit failed. {{ xvpn_prepare_lan_nsdiag.stdout }} {{ xvpn_prepare_lan_nsdiag.stderr }}"
 
     - name: LAN stand | read the node side addresses
       ansible.builtin.command:
@@ -422,7 +444,8 @@
               getenforce
               systemctl status --no-pager xvpn-molecule-lan-netns.service xvpn-molecule-lan-http.service xvpn-molecule-lan-dns.service
               journalctl --no-pager -n 40 -u xvpn-molecule-lan-http.service -u xvpn-molecule-lan-dns.service
-              ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent
+              ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent -c python3
+              ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent -c ip
               ip netns exec xvpn-lan ss -ltnup
           register: xvpn_prepare_lan_diag
           changed_when: false
