@@ -157,6 +157,8 @@ Source: executed `srv_full.json` against Xray 26.11.9 (scratchpad); schema from 
 - `own` list is first in BOTH routing and finalRules. In finalRules this is required: executed `allow LAN` before `block own` let the node's own LAN IP through (`NODEOWNLAN` returned); `block own` first blocked it.
 
 ### Pattern 2: own-address set
+> **Superseded in part (2026-11-29):** own IPv6 is now the interface subnet capped at /64 (prefix max(fact prefix, 64)), uncovered addresses /128 — see Open Question 2 and Plan 04-01.
+
 `xvpn_node_own_cidrs` = sorted unique of `ansible_all_ipv4_addresses` (as `/32`) + `ansible_all_ipv6_addresses` excluding `fe80::/10` (covered by `xvpn_node_blocked_cidrs`; as `/128`) + `xvpn_public_ip` (README: "Expected public IPv4 given directly") + `127.0.0.1/32` + `::1/128`.
 - Facts exclude loopback: `ansible localhost -m setup` printed `ansible_all_ipv4_addresses: ["10.88.0.15"]` with no `127.0.0.1` [VERIFIED: executed, ansible-core 2.22.0]. Add loopback explicitly.
 - Compute it in a task on the node host (`ansible_facts` there) and `set_fact`, then reference in register.yml. The register block uses `delegate_to` the Panel; do not rely on facts resolving inside the delegated block.
