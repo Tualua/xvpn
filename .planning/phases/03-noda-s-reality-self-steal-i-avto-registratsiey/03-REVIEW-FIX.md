@@ -44,13 +44,13 @@ Work was done in the main checkout on `main` (as the task instructions specified
 **Commit:** 74cca13
 **Applied fix:** Added `not ansible_check_mode` to the `when:` of the format-check `set_fact` and the malformed-key `fail`. Check mode never gets a key from the Panel, so the payload cannot be judged there. There is no dedicated fresh-node check-mode test. The existing nested check run in the VM tier covers a node that already has `node.env`.
 
-### WR-02: remnawave_node checks address uniqueness only on create
+### WR-02: remnawave_node checks address uniqueness only on create (audit item 2, confirmed)
 
 **Files modified:** `plugins/modules/remnawave_node.py`, `tests/unit/test_node.py`
 **Commit:** e253a42
 **Applied fix:** The collision loop now runs on create and whenever an existing node's address would change. It skips the node itself and runs before the check-mode exit. The new unit test `test_address_change_to_another_nodes_address_fails_before_patch` covers apply and check mode and asserts that no write is sent.
 
-### WR-03: Reality `shortIds` are not redacted in `--diff`
+### WR-03: Reality `shortIds` are not redacted in `--diff` (audit item 1, confirmed)
 
 **Files modified:** `plugins/module_utils/remnawave.py`, `plugins/modules/remnawave_config_profile.py` (docs note), `tests/unit/test_client.py`, `tests/unit/test_config_profile.py`
 **Commit:** ef7a916
