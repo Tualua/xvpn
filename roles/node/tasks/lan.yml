@@ -1,0 +1,14 @@
+---
+# Own addresses of the node host. Runs on the node host for every node, with or without a LAN (user decision, LAN-03):
+# the node's own addresses (every interface IPv4 incl. public ones, the on-link IPv6 subnets capped at /64,
+# xvpn_public_ip and the whole loopback) are always blocked in the profile. The list is a fact, never an option.
+- name: Node LAN | compute the own addresses
+  ansible.builtin.set_fact:
+    xvpn_node_own_cidrs: "{{ ansible_facts | xvpn.remnawave.node_own_cidrs(xvpn_public_ip | default('')) }}"
+
+- name: Node LAN | note the IPv6 own prefixes
+  ansible.builtin.debug:
+    msg: >-
+      NOTICE: the node blocks its own IPv6 subnets {{ xvpn_node_own_cidrs | select('search', ':') | reject('equalto', '::1/128') | list }}.
+      Clients of the node cannot reach any host in them (at most a /64 each; wider provider ranges are not blocked).
+  when: xvpn_node_own_cidrs | select('search', ':') | reject('equalto', '::1/128') | list | length > 0

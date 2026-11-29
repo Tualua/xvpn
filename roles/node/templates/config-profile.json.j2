@@ -2,7 +2,11 @@
   Declared Xray config of the node profile (D-01, D-03). It carries NO privateKey and NO shortIds: the module
   remnawave_config_profile generates them once through the Panel x25519 tool and preserves them afterwards.
   settings.clients stays empty: the Panel injects the users itself.
+  Own addresses of the node (LAN-03, user decision): blocked on EVERY node, with or without a LAN. The list is computed
+  on the node host by roles/node/tasks/lan.yml. It is the first routing rule and the first DIRECT finalRule; finalRules
+  is the authoritative second layer (explicit freedom finalRules keep the built-in private-range fallback after them).
 #}
+{%- set own = xvpn_node_own_cidrs | mandatory('xvpn_node_own_cidrs is computed by roles/node/tasks/lan.yml on the node host (included by tasks/main.yml for xvpn_node_state present and by tasks/register.yml); render this template only through the role') | to_json %}
 {
   "log": {"loglevel": "warning"},
   "inbounds": [
@@ -25,12 +29,13 @@
     }
   ],
   "outbounds": [
-    {"tag": "DIRECT", "protocol": "freedom", "settings": {}},
+    {"tag": "DIRECT", "protocol": "freedom", "settings": {"finalRules": [{"action": "block", "ip": {{ own }}}]}},
     {"tag": "BLOCK", "protocol": "blackhole"}
   ],
   "routing": {
     "domainStrategy": "IPIfNonMatch",
     "rules": [
+      {"type": "field", "ip": {{ own }}, "outboundTag": "BLOCK"},
       {"type": "field", "ip": {{ xvpn_node_blocked_cidrs | to_json }}, "outboundTag": "BLOCK"}
     ]
   }

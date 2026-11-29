@@ -93,6 +93,10 @@
         quiet: true
       when: xvpn_node_state == 'absent'
 
+- name: Node | collect the own addresses of the node
+  ansible.builtin.include_tasks: lan.yml
+  when: xvpn_node_state == 'present'
+
 - name: Node | look up the service user
   ansible.builtin.getent:
     database: passwd

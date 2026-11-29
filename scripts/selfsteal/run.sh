@@ -3,6 +3,7 @@
 # pinned Traefik and decoy images, Pebble and a pinned native Xray (Reality server plus a real Vision client) and
 # executes the case matrix. Output: "selfsteal: OK (<n> cases)" or "FAIL <case id>" lines and exit 1.
 # Rootful podman on a CI runner; SELinux is not enforced there, so this proves protocol and routing semantics only.
+# No-LAN leg: the role template without the sink override must block an own non-private address (LAN-03).
 # Hook: XVPN_SELFSTEAL_BREAK=sni-strict removes sniStrict from the rendered copy to prove the matrix fails.
 # Cache: XVPN_SELFSTEAL_CACHE_DIR holds downloads by sha256; a cached file is used only after its sha256 verified.
 set -euo pipefail
@@ -14,7 +15,7 @@ for tool in podman curl openssl python3 ansible-playbook sha256sum ss tar; do
   command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required but is not on PATH" >&2; exit 1; }
 done
 
-for port in 8080 8443 4443 10808 14000 15000 8053 8055 18080 18090 18091; do
+for port in 8080 8443 4443 10808 14000 15000 8053 8055 18080 18090 18091 18094; do
   if [ -n "$(ss -H -ltn "sport = :${port}")" ]; then
     echo "FAIL port-preflight ${port}"
     exit 1
@@ -136,14 +137,14 @@ UUID="$(python3 -c 'import uuid;print(uuid.uuid4())')"
 SID="$(openssl rand -hex 8)"
 export PRIV PUB UUID SID WORK
 
-write_server() { # <xver>
-  XVER="$1" python3 - <<'PY'
+write_server() { # <xver> [profile file under $WORK/r, default profile.json]
+  XVER="$1" PROFILE="${2:-profile.json}" python3 - <<'PY'
 import json, os
 
 # The declared production profile (roles/node/templates/config-profile.json.j2 plus the shared test sink override,
 # rendered to profile.json by render.yml) gets only what the Panel would add: the listen address and a test port,
 # the Reality keys, and the client with flow xtls-rprx-vision.
-cfg = json.load(open(os.environ["WORK"] + "/r/profile.json"))
+cfg = json.load(open(os.environ["WORK"] + "/r/" + os.environ["PROFILE"]))
 inbound = cfg["inbounds"][0]
 inbound["listen"] = "127.0.0.1"
 inbound["port"] = 4443
@@ -216,6 +217,11 @@ printf 'xvpn-selfsteal-sink-forbidden' >"$WORK/sink-forbidden/marker"
 python3 -m http.server 18090 --bind 127.0.0.1 -d "$WORK/sink-ok" >"$WORK/sink-ok.log" 2>&1 &
 PIDS+=("$!")
 python3 -m http.server 18091 --bind 127.0.0.1 -d "$WORK/sink-forbidden" >"$WORK/sink-forbidden.log" 2>&1 &
+PIDS+=("$!")
+# undeclared private address for the no-LAN leg
+mkdir -p "$WORK/sink-nolan"
+printf 'xvpn-selfsteal-sink-forbidden' >"$WORK/sink-nolan/marker"
+python3 -m http.server 18094 --bind 127.7.0.5 -d "$WORK/sink-nolan" >"$WORK/sink-nolan.log" 2>&1 &
 PIDS+=("$!")
 wait_port 18090 && wait_port 18091 || { echo "FAIL sinks"; exit 1; }
 
@@ -355,6 +361,16 @@ else
   fail traefik-down
   echo "failed while down: $down_ok (1 = ok), cert back: $ready"
 fi
+
+# No-LAN leg (LAN-03): the role template without the sink override. The own address 198.51.100.10 is not private, so
+# without the own rule it would go to DIRECT; the undeclared private address stays blocked.
+write_server 0 profile-nolan.json
+start_server
+blocked_dest nolan-own-public http://198.51.100.10:18094/marker 'tcp:198\.51\.100\.10:18094 \[[^]]*-> BLOCK\]'
+blocked_dest nolan-private http://127.7.0.5:18094/marker 'tcp:127\.7\.0\.5:18094 \[[^]]*-> BLOCK\]'
+write_server 0
+start_server
+e2e_wait || fail nolan-restore
 
 # xver pairing: only the rendered copy under $WORK changes, never a role template.
 CASES=$((CASES + 1))

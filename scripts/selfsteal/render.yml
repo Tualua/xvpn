@@ -83,3 +83,25 @@
           recursive=True) | to_nice_json }}
         dest: "{{ xvpn_selfsteal_work }}/profile.json"
         mode: "0644"
+      vars:
+        # the override restates outbounds and routing.rules wholesale, so this test-only profile keeps its sink shape
+        xvpn_node_own_cidrs: ["127.0.0.0/8", "::1/128", "198.51.100.10/32"]
+
+    # No-LAN leg: the role template WITHOUT the sink override. 198.51.100.10 (TEST-NET-2) stands in for a public
+    # interface IP of the node.
+    - name: Self-steal gate | render the production node profile without LAN and without the override
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.template', xvpn_selfsteal_root ~ '/roles/node/templates/config-profile.json.j2') | from_json | to_nice_json }}"
+        dest: "{{ xvpn_selfsteal_work }}/profile-nolan.json"
+        mode: "0644"
+      vars:
+        xvpn_node_own_cidrs: ["127.0.0.0/8", "::1/128", "198.51.100.10/32"]
+
+    - name: Self-steal gate | the no-LAN profile equals the golden file
+      ansible.builtin.assert:
+        that:
+          - >-
+            (lookup('ansible.builtin.file', xvpn_selfsteal_work ~ '/profile-nolan.json') | from_json)
+            == (lookup('ansible.builtin.file', playbook_dir ~ '/profile-nolan.golden.json') | from_json)
+        fail_msg: "the no-LAN profile must equal profile-nolan.golden.json: Phase 3 plus the own BLOCK rule"
+        quiet: true
