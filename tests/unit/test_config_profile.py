@@ -45,6 +45,59 @@ def base_config(**changes):
     return cfg
 
 
+OWN = ["10.77.0.1/32", "127.0.0.0/8", "::1/128"]
+LAN = ["10.77.0.0/24"]
+DNS_SERVER = "10.77.0.2"
+UPSTREAM = "192.168.121.1"
+DNS_DOMAIN = "corp.test"
+
+
+def _host(address):
+    return address + ("/128" if ":" in address else "/32")
+
+
+def own_config(own=None):
+    """The always-on own rule on top of base_config(): own BLOCK first, DIRECT finalRules [block own]."""
+    own = list(own or OWN)
+    cfg = base_config()
+    cfg["outbounds"][0]["settings"] = {"finalRules": [{"action": "block", "ip": list(own)}]}
+    cfg["routing"]["rules"].insert(0, {"type": "field", "ip": list(own), "outboundTag": "BLOCK"})
+    return cfg
+
+
+def dns_allow(upstreams):
+    ips = [_host(DNS_SERVER)] + [_host(u) for u in upstreams]
+    return {"action": "allow", "network": "tcp,udp", "port": "53", "ip": ips}
+
+
+def lan_config(upstreams=(UPSTREAM,), own=None):
+    """The LAN shape of the template: dns-tag rule, own BLOCK, LAN DIRECT, blocked BLOCK, pinned DNS-DIRECT, dns block."""
+    own = list(own or OWN)
+    cfg = own_config(own)
+    cfg["outbounds"][0]["settings"] = {
+        "domainStrategy": "UseIP",
+        "finalRules": [{"action": "block", "ip": list(own)}, {"action": "allow", "ip": list(LAN)}],
+    }
+    cfg["outbounds"].insert(
+        1,
+        {
+            "tag": "DNS-DIRECT",
+            "protocol": "freedom",
+            "settings": {"finalRules": [dns_allow(upstreams), {"action": "block", "ip": ["0.0.0.0/0", "::/0"]}]},
+        },
+    )
+    rules = cfg["routing"]["rules"]
+    rules.insert(0, {"type": "field", "inboundTag": ["xvpn-dns"], "outboundTag": "DNS-DIRECT"})
+    rules.insert(2, {"type": "field", "ip": list(LAN), "outboundTag": "DIRECT"})
+    cfg["dns"] = {
+        "tag": "xvpn-dns",
+        "disableFallbackIfMatch": True,
+        "servers": [{"address": DNS_SERVER, "port": 53, "domains": ["domain:" + DNS_DOMAIN], "skipFallback": True}]
+        + [{"address": u, "port": 53} for u in upstreams],
+    }
+    return cfg
+
+
 def managed(**extra):
     entry = {"tag": TAG, "target": "127.0.0.1:8443", "server_names": ["n1.test"]}
     entry.update(extra)
@@ -444,6 +497,282 @@ class ConfigProfileTest(unittest.TestCase):
             self.assertEqual(inbounds[0]["streamSettings"]["realitySettings"]["privateKey"], keys_before["privateKey"])
             self.assertNotEqual(inbounds[1]["streamSettings"]["realitySettings"]["privateKey"], keys_before["privateKey"])
             self.assertTrue(re.match(r"^[0-9a-f]{16}$", inbounds[1]["streamSettings"]["realitySettings"]["shortIds"][0]))
+
+
+    # --- Phase 4: own block, LAN shape, .local-proof dns, DNS-DIRECT pin (LAN-01..03, D-04..D-06) ---
+
+    def own_args(self, fake, cfg, own=None, **extra):
+        return self.args(fake, config=cfg, required_own_cidrs=list(own or OWN), **extra)
+
+    def lan_args(self, fake, cfg, upstreams=(UPSTREAM,), own=None, **extra):
+        return self.own_args(
+            fake,
+            cfg,
+            own=own,
+            required_lan_cidrs=list(LAN),
+            required_dns=[{"domains": [DNS_DOMAIN], "servers": [DNS_SERVER]}],
+            required_dns_upstreams=list(upstreams),
+            **extra
+        )
+
+    def assert_refused(self, args_fn, cfg, **kwargs):
+        with FakePanel() as fake:
+            res = run_module(args_fn(fake, cfg, **kwargs))
+            self.assertTrue(res.get("failed"), res)
+            self.assertIn("xvpn_node_profile_override", res["msg"])
+            self.assertEqual(self.writes(fake), [])
+
+    def assert_accepted(self, args_fn, cfg, **kwargs):
+        with FakePanel() as fake:
+            res = run_module(args_fn(fake, cfg, **kwargs))
+            self.assertFalse(res.get("failed"), res)
+            fake.requests.clear()
+            again = run_module(args_fn(fake, cfg, **kwargs))
+            self.assertFalse(again.get("failed"), again)
+            self.assertFalse(again["changed"], again)
+            self.assertEqual(self.writes(fake), [])
+
+    def own_refused(self, cfg, **kwargs):
+        self.assert_refused(self.own_args, cfg, **kwargs)
+
+    def lan_refused(self, cfg, **kwargs):
+        self.assert_refused(self.lan_args, cfg, **kwargs)
+
+    def lan_cfg(self, mutate, **kwargs):
+        cfg = lan_config(**kwargs)
+        mutate(cfg)
+        return cfg
+
+    @staticmethod
+    def direct(cfg):
+        return [o for o in cfg["outbounds"] if o["tag"] == "DIRECT"][0]["settings"]
+
+    @staticmethod
+    def dns_direct(cfg):
+        return [o for o in cfg["outbounds"] if o["tag"] == "DNS-DIRECT"][0]["settings"]
+
+    def test_own_rule_create_and_rerun_noop(self):
+        self.assert_accepted(self.own_args, own_config())
+
+    def test_own_rule_replaced_by_phase3_rule_fails(self):
+        self.own_refused(base_config())
+
+    def test_own_direct_finalrules_without_own_block_fails(self):
+        cfg = own_config()
+        self.direct(cfg)["finalRules"] = []
+        self.own_refused(cfg)
+
+    def test_own_direct_allow_before_own_block_fails(self):
+        cfg = own_config()
+        self.direct(cfg)["finalRules"] = [{"action": "allow", "ip": ["127.0.0.1/32"]}, {"action": "block", "ip": list(OWN)}]
+        self.own_refused(cfg)
+
+    def test_own_direct_allow_after_own_block_passes(self):
+        cfg = own_config()
+        self.direct(cfg)["finalRules"].append({"action": "allow", "ip": ["127.0.0.1/32"], "port": "18090"})
+        self.assert_accepted(self.own_args, cfg)
+
+    def test_own_block_lacking_an_own_cidr_fails(self):
+        self.own_refused(own_config(own=OWN[:2]))
+
+    def test_own_mixed_ip_versions_pass_without_type_error(self):
+        own = ["127.0.0.0/8", "::1/128", "2001:db8:1::/64", "10.77.0.1/32"]
+        self.assert_accepted(self.own_args, own_config(own=own), own=own)
+
+    def test_own_mixed_ip_versions_missing_ipv6_fails(self):
+        own = ["127.0.0.0/8", "::1/128", "2001:db8:1::/64", "10.77.0.1/32"]
+        self.own_refused(own_config(own=[o for o in own if o != "2001:db8:1::/64"]), own=own)
+
+    def test_lan_profile_create_and_rerun_noop(self):
+        self.assert_accepted(self.lan_args, lan_config())
+
+    def test_lan_loopback_resolver_upstream_passes(self):
+        self.assert_accepted(self.lan_args, lan_config(upstreams=("127.0.0.53",)), upstreams=("127.0.0.53",))
+
+    def test_lan_ipv6_upstream_passes(self):
+        self.assert_accepted(self.lan_args, lan_config(upstreams=("fd00::53",)), upstreams=("fd00::53",))
+
+    def test_lan_ipv6_upstream_wide_allow_fails(self):
+        cfg = lan_config(upstreams=("fd00::53",))
+        self.dns_direct(cfg)["finalRules"][0]["ip"] = [DNS_SERVER + "/32", "fd00::/64"]
+        self.lan_refused(cfg, upstreams=("fd00::53",))
+
+    def test_lan_upstream_inside_own_prefix_passes(self):
+        own = OWN + ["fd00::/64"]
+        self.assert_accepted(self.lan_args, lan_config(upstreams=("fd00::53",), own=own), upstreams=("fd00::53",), own=own)
+
+    def test_lan_rule_before_own_block_fails(self):
+        def mutate(cfg):
+            rules = cfg["routing"]["rules"]
+            rules[1], rules[2] = rules[2], rules[1]
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_lan_own_block_lacking_own_cidr_fails(self):
+        def mutate(cfg):
+            cfg["routing"]["rules"][1]["ip"] = OWN[:2]
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_lan_rule_after_blocked_block_fails(self):
+        def mutate(cfg):
+            rules = cfg["routing"]["rules"]
+            rules[2], rules[3] = rules[3], rules[2]
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_lan_rule_removed_fails(self):
+        def mutate(cfg):
+            del cfg["routing"]["rules"][2]
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_lan_rule_widened_fails(self):
+        def mutate(cfg):
+            cfg["routing"]["rules"][2]["ip"] = ["0.0.0.0/0"]
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_lan_extra_direct_rule_between_lan_and_blocked_fails(self):
+        def mutate(cfg):
+            cfg["routing"]["rules"].insert(3, {"type": "field", "ip": ["10.99.0.0/16"], "outboundTag": "DIRECT"})
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_lan_direct_allow_before_own_block_fails(self):
+        def mutate(cfg):
+            self.direct(cfg)["finalRules"].reverse()
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_lan_direct_allow_outside_lan_fails(self):
+        def mutate(cfg):
+            self.direct(cfg)["finalRules"][1]["ip"] = list(LAN) + ["10.99.0.0/16"]
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_lan_direct_without_domain_strategy_fails(self):
+        def mutate(cfg):
+            del self.direct(cfg)["domainStrategy"]
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_lan_direct_asis_domain_strategy_fails(self):
+        def mutate(cfg):
+            self.direct(cfg)["domainStrategy"] = "AsIs"
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_lan_direct_useipv4_passes(self):
+        def mutate(cfg):
+            self.direct(cfg)["domainStrategy"] = "UseIPv4"
+
+        self.assert_accepted(self.lan_args, self.lan_cfg(mutate))
+
+    def test_lan_direct_forceip_passes(self):
+        def mutate(cfg):
+            self.direct(cfg)["domainStrategy"] = "ForceIP"
+
+        self.assert_accepted(self.lan_args, self.lan_cfg(mutate))
+
+    def test_dns_without_disable_fallback_if_match_fails(self):
+        def mutate(cfg):
+            del cfg["dns"]["disableFallbackIfMatch"]
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_localhost_string_fails(self):
+        def mutate(cfg):
+            cfg["dns"]["servers"].append("localhost")
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_localhost_object_fails(self):
+        def mutate(cfg):
+            cfg["dns"]["servers"].append({"address": "localhost", "port": 53})
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_extra_server_for_managed_domain_fails(self):
+        def mutate(cfg):
+            cfg["dns"]["servers"].append({"address": "8.8.8.8", "port": 53, "domains": ["domain:corp.test"]})
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_managed_server_without_skip_fallback_fails(self):
+        def mutate(cfg):
+            cfg["dns"]["servers"][0]["skipFallback"] = False
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_server_address_outside_the_dns_set_fails(self):
+        def mutate(cfg):
+            cfg["dns"]["servers"].append({"address": "10.77.0.9", "port": 53})
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_server_port_other_than_53_fails(self):
+        def mutate(cfg):
+            cfg["dns"]["servers"][1]["port"] = 5353
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_direct_redirect_fails(self):
+        def mutate(cfg):
+            self.dns_direct(cfg)["redirect"] = "10.77.0.1:22"
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_direct_allow_with_non_dns_ip_fails(self):
+        def mutate(cfg):
+            self.dns_direct(cfg)["finalRules"][0]["ip"].append("10.77.0.1/32")
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_direct_allow_port_22_fails(self):
+        def mutate(cfg):
+            self.dns_direct(cfg)["finalRules"][0]["port"] = "22"
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_direct_allow_port_range_fails(self):
+        def mutate(cfg):
+            self.dns_direct(cfg)["finalRules"][0]["port"] = "1-65535"
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_direct_without_block_all_fails(self):
+        def mutate(cfg):
+            del self.dns_direct(cfg)["finalRules"][1]
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_client_rule_targeting_dns_direct_fails(self):
+        def mutate(cfg):
+            cfg["routing"]["rules"].insert(3, {"type": "field", "ip": ["10.77.0.2/32"], "outboundTag": "DNS-DIRECT"})
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_dns_tag_rule_with_ip_matcher_fails(self):
+        def mutate(cfg):
+            cfg["routing"]["rules"][0]["ip"] = ["10.77.0.2/32"]
+
+        self.lan_refused(self.lan_cfg(mutate))
+
+    def test_lan_cidrs_without_own_cidrs_fails(self):
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, config=lan_config(), required_lan_cidrs=list(LAN)))
+            self.assertTrue(res.get("failed"), res)
+            self.assertEqual(self.writes(fake), [])
+
+    def test_unparseable_required_cidr_fails_before_any_request(self):
+        for field in ("required_own_cidrs", "required_lan_cidrs"):
+            with FakePanel() as fake:
+                extra = {"required_own_cidrs": list(OWN), field: ["10.0.0.0/33"]}
+                res = run_module(self.args(fake, config=lan_config(), **extra))
+                self.assertTrue(res.get("failed"), res)
+                self.assertIn("10.0.0.0/33", res["msg"])
+                self.assertEqual(fake.requests, [])
 
 
 if __name__ == "__main__":
