@@ -186,16 +186,19 @@ Plans:
   2. Клиент ноды достигает хоста в объявленной приватной подсети по IP и по внутреннему имени через LAN-DNS домена
   3. Клиент не достигает адресов самой ноды (включая LAN-IP, например `<lan-ip>:22`, и `127.0.0.1:22`), link-local и приватных адресов вне объявленных подсетей, в том числе через домены; нода без LAN блокирует всё приватное, как в фазе 3
   4. Позитивные и негативные e2e-тесты входят в Molecule VM-тир и проходят
-**Plans:** 3 plans
+**Plans:** 4 plans
 Plans:
 **Wave 1**
-- [ ] 04-01-PLAN.md — Tracer: блок собственных адресов ноды на каждой ноде + LAN-ветка шаблона (LAN DIRECT, finalRules, UseIP, dns) через реальный Xray в selfsteal-gate, golden no-LAN = фаза 3 + own BLOCK; guard'ы `enforce_declared` с unit-тестами (wave 1)
+- [ ] 04-01-PLAN.md — Tracer: блок собственных адресов ноды на каждой ноде (facts → `node_own_cidrs` → lan.yml → шаблон), golden no-LAN = фаза 3 + own BLOCK, no-LAN leg в selfsteal-gate, upgrade note (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 04-02-PLAN.md — Tracer: host_vars → валидация (filter-плагин, stdlib ipaddress) → `xvpn_node_own_cidrs` на каждой ноде → register.yml/модуль; node-vm без override с негативами на собственные адреса ноды; негативные кейсы контейнерного тира, README «LAN access» + upgrade note (wave 2)
+- [ ] 04-02-PLAN.md — Tracer: LAN-ветка шаблона (LAN DIRECT, finalRules, UseIP, dns) через реальный Xray в selfsteal-gate (24 кейса); guard'ы `enforce_declared` с инвариантом порядка (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 04-03-PLAN.md — Tracer: LAN-хост (netns+veth, HTTP, DNS-заглушка) на node-VM, клиент достаёт LAN по IP и имени; полная матрица утечек, LAN-off leg, форма профиля в Panel, лог DNS, отказ override (wave 3)
+- [ ] 04-03-PLAN.md — Tracer: `required_*` в модуль, node-vm без override с негативами на собственные адреса ноды; валидация LAN-входа, негативы контейнерного тира, README «LAN access» (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 04-04-PLAN.md — Tracer: LAN-хост (netns+veth, HTTP, DNS-заглушка) на node-VM, клиент достаёт LAN по IP и имени; полная матрица утечек, LAN-off leg с резолвящимся именем, форма профиля в Panel, лог DNS, отказ override (wave 4)
 **Research flag**: семантика routing Xray в версии образа ноды, прохождение запросов встроенного DNS Xray через routing, `servers[].domains` + `skipFallback`, сбор собственных адресов ноды
 
 ### Phase 5: Эксплуатация, hardening и готовность к публикации
@@ -221,5 +224,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 1. Rootless-фундамент и тестовый стенд | 12/12 | Complete    | 2026-11-25 |
 | 2. Panel за Traefik с защищённым входом | 12/12 | Complete    | 2026-11-28 |
 | 3. Нода с Reality self-steal и авто-регистрацией | 16/16 | Complete    | 2026-11-29 |
-| 4. Доступ в LAN для доверенного squad'а | 0/2 | Not started | - |
+| 4. Доступ в LAN для доверенного squad'а | 0/4 | Not started | - |
 | 5. Эксплуатация, hardening и готовность к публикации | 0/3 | Not started | - |

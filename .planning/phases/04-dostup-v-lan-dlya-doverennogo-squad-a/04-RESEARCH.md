@@ -276,16 +276,20 @@ listeners (python http.server) in the netns on :18090 with the marker, per addre
 | A4 | `blockDelay` can be lowered for faster negative tests | Pitfall 4 | None if left default; only test duration is affected (not executed) |
 | A5 | Freedom `domainStrategy: UseIP` shares the Xray DNS cache with the routing lookup, shrinking the rebinding window further | Pattern 1 | finalRules (checks all resolved IPs and the real peer) already closes it; only a speed/consistency nicety |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **LAN CIDR outside `xvpn_node_blocked_cidrs` (public range declared as LAN).**
    - Known: an allow for a public range is harmless to the policy but pointless and signals an operator mistake; a LAN subnet *wider than* a blocked range (e.g. `0.0.0.0/0`) would open the whole internet path ordering and would also allow the node's public destinations only (own is blocked first).
    - Recommendation: **fail** when a CIDR is not fully contained in one `xvpn_node_blocked_cidrs` entry; reject `/0`..`/7` style supernets by the same containment test (they are not contained). Message names the CIDR. Escape hatch not offered in v1.
+   - **RESOLVED (Plan 04-03):** adopted as recommended; `node_lan_errors` fails a CIDR not contained in one `xvpn_node_blocked_cidrs` entry, plus host bits, loopback/0.0.0.0/8 overlap, duplicates and overlaps.
 2. **IPv6 in `xvpn_node_lan_cidrs` and own IPv6 addresses.**
    - Known: ULA `fc00::/7` is in the blocked list; own global v6 addresses must be `/128` blocked; privacy addresses rotate.
    - Recommendation: accept IPv6 CIDRs only if contained in the blocked list (ULA); own IPv6 from global-scope facts only; warn on more than one global address; the VM stand covers `fd00:77::/64` as an **undeclared** negative case (declared IPv6 LAN positive is out of the mandatory matrix).
+   - **RESOLVED (Plans 04-01, 04-03):** adopted; IPv6 LAN accepted only inside fc00::/7; own IPv6 = global-scope /128 with a NOTICE on more than one; README states IPv6 LAN is accepted but not e2e-verified in v1.
 3. **Where own-address CIDRs are computed relative to `delegate_to`.** Recommendation: a node-host task before register.yml's block, `set_fact: xvpn_node_own_cidrs`, passed as module params (`required_own_cidrs` and the rendering variable are the same list).
+   - **RESOLVED (Plans 04-01, 04-03):** `roles/node/tasks/lan.yml` runs on the node host (from `main.yml` and at the top of `register.yml`) and sets `xvpn_node_own_cidrs` for EVERY node. USER DECISION 2026-11-29: the own-address block is rendered on every node, LAN or not (no-LAN profile = Phase 3 + own BLOCK; one PATCH + one Xray restart on upgrade); the byte-identical no-LAN recommendation above is superseded.
 4. **Fate of the Phase 3 loopback sink in node-vm.** Recommendation: retire it in node-vm (client-sink becomes `client-lan-ip`), keep it in the Tier-1 gate (no-LAN). The plan must state this, since NODE-03 evidence is currently the loopback sink.
+   - **RESOLVED (Plans 04-03, 04-04):** the test-sink override is removed from node-vm in Plan 04-03 (the own block covers loopback); node-vm positives become `client-public` and later `client-lan-ip`/`client-lan-name`; the sink unit stays as a negative target; the Tier-1 gate keeps the override for its sink matrix.
 
 ## Environment Availability
 
