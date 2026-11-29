@@ -6,6 +6,8 @@
 
 Фаза почти целиком состоит из расширения уже существующих файлов Фазы 3. Поэтому "аналог" в большинстве случаев это сам изменяемый файл или его соседний образец. Новых ролей нет.
 
+> **Note (USER DECISIONS 2026-11-29, plan-check iterations 1-3):** (1) the node's own addresses are blocked on every node — the no-LAN profile is Phase 3 + own BLOCK (Plans 04-01/04-03), so the "Нулевой дрейф без LAN" pattern below is superseded; (2) `*.local` LAN-DNS names are closed by configuration (no `localhost`, resolv.conf upstreams, DNS-DIRECT pinned to the DNS servers on :53, Plan 04-02); (3) no operator upstream variable. The plan split is 04-01 own block, 04-02 LAN template + gate + module, 04-03 role wiring + node-vm switch, 04-04 VM LAN e2e + README.
+
 ## File Classification
 
 | New/Modified File | Role | Data Flow | Closest Analog | Match Quality |

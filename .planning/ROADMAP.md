@@ -192,7 +192,7 @@ Plans:
 - [ ] 04-01-PLAN.md — Tracer: блок собственных адресов ноды на каждой ноде (facts → `node_own_cidrs` → lan.yml → шаблон), golden no-LAN = фаза 3 + own BLOCK, no-LAN leg в selfsteal-gate, upgrade note (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 04-02-PLAN.md — Tracer: spike, затем LAN-ветка шаблона (LAN DIRECT, finalRules, UseIP, dns без localhost с upstream'ами) через реальный Xray в selfsteal-gate (27 кейсов, вкл. *.local при недоступном LAN-DNS); checkpoint:decision при неудаче spike; guard'ы `enforce_declared` (wave 2)
+- [ ] 04-02-PLAN.md — Tracer: spike, затем LAN-ветка шаблона (LAN DIRECT, finalRules, UseIP, dns без localhost, upstream'ы из resolv.conf) и DNS-DIRECT, закреплённый на DNS-серверы :53, через реальный Xray в selfsteal-gate (28 кейсов, вкл. *.local при недоступном LAN-DNS); при неудаче spike — новое решение пользователя; guard'ы `enforce_declared` (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 04-03-PLAN.md — Tracer: `required_*` в модуль, node-vm без override с негативами на собственные адреса ноды; валидация LAN-входа, негативы контейнерного тира, README «LAN access» (wave 3)
