@@ -13,11 +13,11 @@ findings:
     title: "`--check` on a fresh node fails with \"malformed SECRET_KEY\""
   - id: WR-02
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "remnawave_node checks address uniqueness only on create (audit item 2, confirmed)"
   - id: WR-03
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Reality `shortIds` are not redacted in `--diff` (audit item 1, confirmed)"
   - id: WR-04
     severity: warning
@@ -35,9 +35,9 @@ findings:
     severity: info
     disposition: open
     title: "Weak validation of Panel source addresses and restart timing"
-open: 5
+open: 3
 total: 8
-recorded: 2026-11-29T01:41:18.312Z
+recorded: 2026-11-29T01:41:32.916Z
 ---
 
 # Phase 03: Code Review Disposition
@@ -46,8 +46,8 @@ recorded: 2026-11-29T01:41:18.312Z
 |---------|----------|-------------|--------|
 | CR-01 | critical | fixed | 03-REVIEW-FIX.md |
 | WR-01 | warning | fixed | 03-REVIEW-FIX.md |
-| WR-02 | warning | open | - |
-| WR-03 | warning | open | - |
+| WR-02 | warning | fixed | 03-REVIEW-FIX.md |
+| WR-03 | warning | fixed | 03-REVIEW-FIX.md |
 | WR-04 | warning | fixed | 03-REVIEW-FIX.md |
 | IN-01 | info | open | - |
 | IN-02 | info | open | - |
