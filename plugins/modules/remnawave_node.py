@@ -212,13 +212,18 @@ def main():
         desired["activeConfigProfileUuid"] = "<created on apply>"
     diff = {"before": _text(_managed(node)) if node else "", "after": _text(desired)}
 
-    if node is None:
+    # Refused before any write, on create and on an address change of an existing node alike.
+    if node is None or not _same_address(node.get("address"), p["address"]):
         for other in nodes:
+            if node is not None and other.get("uuid") == node.get("uuid"):
+                continue
             if _same_address(other.get("address"), p["address"]):
                 module.fail_json(
                     msg="another Panel node already uses address %s; set xvpn_node_address or remove that node"
                     % p["address"].strip()
                 )
+
+    if node is None:
         if module.check_mode:
             module.exit_json(changed=True, uuid="", is_connected=False, diff=diff)
         body = {

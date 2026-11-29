@@ -113,6 +113,19 @@ class NodeTest(unittest.TestCase):
             self.assertIn("xvpn_node_address", res["msg"])
             self.assertEqual(self.writes(fake), [])
 
+    def test_address_change_to_another_nodes_address_fails_before_patch(self):
+        with FakePanel() as fake:
+            puuid, inb = self.profile(fake)
+            run_module(self.args(fake))
+            fake.seed_node("other-node", "N2.Test", puuid, [inb])
+            fake.requests.clear()
+            res = run_module(self.args(fake, address="n2.test"))
+            self.assertTrue(res.get("failed"), res)
+            self.assertIn("xvpn_node_address", res["msg"])
+            self.assertEqual(self.writes(fake), [])
+            res = run_module(self.args(fake, address="n2.test"), check_mode=True)
+            self.assertTrue(res.get("failed"), res)
+
     def test_different_address_on_same_host_is_not_a_duplicate(self):
         with FakePanel() as fake:
             puuid, inb = self.profile(fake)
