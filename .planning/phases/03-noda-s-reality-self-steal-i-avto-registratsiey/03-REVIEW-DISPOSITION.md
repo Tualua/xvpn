@@ -5,11 +5,11 @@ titles: json
 findings:
   - id: CR-01
     severity: critical
-    disposition: open
+    disposition: fixed
     title: "The private-destination BLOCK rule is bypassable through domain destinations"
   - id: WR-01
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "`--check` on a fresh node fails with \"malformed SECRET_KEY\""
   - id: WR-02
     severity: warning
@@ -21,7 +21,7 @@ findings:
     title: "Reality `shortIds` are not redacted in `--diff` (audit item 1, confirmed)"
   - id: WR-04
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Stale node-API firewall rules are never removed"
   - id: IN-01
     severity: info
@@ -35,20 +35,20 @@ findings:
     severity: info
     disposition: open
     title: "Weak validation of Panel source addresses and restart timing"
-open: 8
+open: 5
 total: 8
-recorded: 2026-11-29T00:39:46.156Z
+recorded: 2026-11-29T01:41:18.312Z
 ---
 
 # Phase 03: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| CR-01 | critical | open | - |
-| WR-01 | warning | open | - |
+| CR-01 | critical | fixed | 03-REVIEW-FIX.md |
+| WR-01 | warning | fixed | 03-REVIEW-FIX.md |
 | WR-02 | warning | open | - |
 | WR-03 | warning | open | - |
-| WR-04 | warning | open | - |
+| WR-04 | warning | fixed | 03-REVIEW-FIX.md |
 | IN-01 | info | open | - |
 | IN-02 | info | open | - |
 | IN-03 | info | open | - |
