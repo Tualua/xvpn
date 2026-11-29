@@ -28,6 +28,12 @@
             target: "{{ xvpn_edge_https_address }}"
             server_names: ["{{ xvpn_node_domain }}"]
         required_block_cidrs: "{{ xvpn_node_blocked_cidrs }}"
+        # The module enforces the own BLOCK first on every node and, in LAN mode, LAN before the blocked rule,
+        # finalRules and the dns guards (D-05); all four are empty for a node without LAN.
+        required_own_cidrs: "{{ xvpn_node_own_cidrs }}"
+        required_lan_cidrs: "{{ xvpn_node_lan_cidrs }}"
+        required_dns: "{{ xvpn_node_lan_dns }}"
+        required_dns_upstreams: "{{ xvpn_node_dns_upstreams_resolved }}"
       register: xvpn_node_profile
 
     # Union-only membership: inbounds of other profiles stay, a missing non-default squad is created.

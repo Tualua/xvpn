@@ -142,7 +142,8 @@
         group: root
         mode: "0644"
 
-    # Bound to loopback only: reachable for a client of the node solely through the scenario override (test-sink-override.json.j2).
+    # Bound to loopback only. The role-rendered profile blocks the whole loopback (own rule), so a client never reaches it;
+    # the unit only gives the own block something real to refuse (the stand keeps no test override).
     - name: Install the sink unit
       ansible.builtin.copy:
         content: |
@@ -161,6 +162,60 @@
     - name: Enable and start the sink
       ansible.builtin.systemd_service:
         name: xvpn-molecule-sink.service
+        enabled: true
+        state: started
+        daemon_reload: true
+
+# TEST STAND ONLY: a public-looking address on the node VM. 198.51.100.20 (TEST-NET-2) lies outside every blocked CIDR,
+# so only the always-on own BLOCK rule can stop a client from reaching it (sshd listens on all addresses). A dummy
+# interface keeps it off the real network; NetworkManager must not manage it.
+- name: Own public-looking address on the node VM
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Keep NetworkManager away from the dummy interface
+      ansible.builtin.copy:
+        content: |
+          [keyfile]
+          unmanaged-devices=interface-name:xvpnpub0
+        dest: /etc/NetworkManager/conf.d/90-xvpn-molecule.conf
+        owner: root
+        group: root
+        mode: "0644"
+      register: xvpn_prepare_nm_dropin
+
+    - name: Reload NetworkManager  # noqa: no-handler
+      ansible.builtin.systemd_service:
+        name: NetworkManager.service
+        state: reloaded
+      when: xvpn_prepare_nm_dropin is changed
+
+    - name: Install the public-looking address unit
+      ansible.builtin.copy:
+        content: |
+          # TEST STAND ONLY
+          [Unit]
+          Description=xvpn molecule public-looking address on a dummy interface
+          After=network.target
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStartPre=-/usr/sbin/ip link del xvpnpub0
+          ExecStart=/usr/sbin/ip link add xvpnpub0 type dummy
+          ExecStart=/usr/sbin/ip addr add 198.51.100.20/32 dev xvpnpub0
+          ExecStart=/usr/sbin/ip link set xvpnpub0 up
+          ExecStop=/usr/sbin/ip link del xvpnpub0
+          [Install]
+          WantedBy=multi-user.target
+        dest: /etc/systemd/system/xvpn-molecule-pubaddr.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Enable and start the public-looking address
+      ansible.builtin.systemd_service:
+        name: xvpn-molecule-pubaddr.service
         enabled: true
         state: started
         daemon_reload: true

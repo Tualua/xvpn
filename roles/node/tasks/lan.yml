@@ -12,3 +12,28 @@
       NOTICE: the node blocks its own IPv6 subnets {{ xvpn_node_own_cidrs | select('search', ':') | reject('equalto', '::1/128') | list }}.
       Clients of the node cannot reach any host in them (at most a /64 each; wider provider ranges are not blocked).
   when: xvpn_node_own_cidrs | select('search', ':') | reject('equalto', '::1/128') | list | length > 0
+
+# Validate the operator's LAN inputs on the node host before any change (D-03, D-05). xvpn_node_dns_upstreams_resolved
+# (vars/main.yml) holds the resolv.conf nameservers only when LAN-DNS is declared.
+- name: Node LAN | validate the LAN inputs
+  ansible.builtin.assert:
+    that: xvpn_node_lan_problems | length == 0
+    fail_msg: "{{ xvpn_node_lan_problems | join('; ') }}"
+    quiet: true
+  vars:
+    xvpn_node_lan_problems: >-
+      {{ xvpn_node_lan_cidrs
+         | xvpn.remnawave.node_lan_errors(xvpn_node_lan_dns, xvpn_node_blocked_cidrs, xvpn_node_own_cidrs,
+                                          xvpn_node_dns_upstreams_resolved) }}
+
+# Internal marker, not an option: the template LAN branch renders only after the assert above passed.
+- name: Node LAN | mark the LAN inputs validated
+  ansible.builtin.set_fact:
+    xvpn_node_lan_validated: true
+
+- name: Node LAN | note a NAT node without xvpn_public_ip
+  ansible.builtin.debug:
+    msg: >-
+      NOTICE: xvpn_public_ip is empty. If this node is behind NAT, set xvpn_public_ip so its public address is in the
+      own set that the profile blocks (a NAT node's public address is not on an interface).
+  when: (xvpn_public_ip | default('')) == ''

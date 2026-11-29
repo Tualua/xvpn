@@ -93,6 +93,66 @@ def node_own_cidrs(facts, public_ip=""):
     return [str(n) for n in ordered]
 
 
+def _parse_net(text):
+    try:
+        return ipaddress.ip_network(str(text).strip(), strict=True)
+    except ValueError:
+        return None
+
+
+def _parse_ip(text):
+    try:
+        return ipaddress.ip_address(str(text).strip())
+    except ValueError:
+        return None
+
+
+def node_lan_errors(lan_cidrs, lan_dns, blocked_cidrs, own_cidrs, upstreams=None):
+    """Return the list of problems of the LAN inputs (empty means valid). Every message starts with the variable name."""
+    errors = []
+    if not isinstance(lan_cidrs, list):
+        return ["xvpn_node_lan_cidrs must be a list of CIDRs (use [] for no LAN), got %r" % (lan_cidrs,)]
+    if not isinstance(lan_dns, list):
+        return ["xvpn_node_lan_dns must be a list of DNS groups (use [] for none), got %r" % (lan_dns,)]
+    blocked = [n for n in (_parse_net(b) for b in (blocked_cidrs or [])) if n is not None]
+    own = [n for n in (_parse_net(o) for o in (own_cidrs or [])) if n is not None]
+
+    lan_nets = []
+    for raw in lan_cidrs:
+        net = _parse_net(raw)
+        if net is None:
+            errors.append("xvpn_node_lan_cidrs: %r is not a network CIDR (host bits must be zero)" % (raw,))
+            continue
+        lan_nets.append(net)
+        if not any(net.version == b.version and net.subnet_of(b) for b in blocked):
+            errors.append(
+                "xvpn_node_lan_cidrs: %s is not inside a private or reserved range of xvpn_node_blocked_cidrs" % net
+            )
+
+    if lan_dns:
+        if not isinstance(upstreams, list) or not upstreams:
+            errors.append(
+                "xvpn_node_lan_dns: the node has no nameservers in /etc/resolv.conf, names outside the declared "
+                "domains would have no upstream"
+            )
+        else:
+            for item in upstreams:
+                if _parse_ip(item) is None:
+                    errors.append("xvpn_node_lan_dns: the resolv.conf nameserver %r is not an IP address" % (item,))
+        for group in lan_dns:
+            servers = group.get("servers") if isinstance(group, dict) else None
+            for server in servers or []:
+                addr = _parse_ip(server)
+                if addr is None:
+                    errors.append("xvpn_node_lan_dns: server %r is not an IP address" % (server,))
+                    continue
+                if not any(addr.version == n.version and addr in n for n in lan_nets):
+                    errors.append("xvpn_node_lan_dns: server %s is outside every xvpn_node_lan_cidrs entry" % addr)
+                if any(addr.version == n.version and addr in n for n in own):
+                    errors.append("xvpn_node_lan_dns: server %s is an own address of the node" % addr)
+    return errors
+
+
 class FilterModule(object):
     def filters(self):
-        return {"node_own_cidrs": node_own_cidrs}
+        return {"node_own_cidrs": node_own_cidrs, "node_lan_errors": node_lan_errors}

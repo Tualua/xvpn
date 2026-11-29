@@ -215,8 +215,8 @@
     - name: Load vars/node-vm.yml
       ansible.builtin.include_vars: vars/node-vm.yml
 
-    # No override in the task vars: the value is the scenario one (vars/node-vm.yml, the shared test sink override).
-    - name: Restore | run the registration with the scenario override
+    # No override in the task vars and none in vars/node-vm.yml: the profile is the role-rendered one.
+    - name: Restore | run the registration without an override
       ansible.builtin.include_role:
         name: xvpn.remnawave.node
         tasks_from: register
@@ -1301,3 +1301,195 @@
       loop_control:
         label: "{{ item.key }}"
       no_log: true
+
+# Early A1 probe (review round 1, T-04-20): LAN-path SELinux behaviour from inside remnanode (container_t, host network)
+# on a non-loopback node address. TCP to a non-standard port and UDP DNS to :53. The probe tests SELinux only (direct
+# container sockets, not Xray routing; the own rule is irrelevant here). Prior TCP evidence: the client-sink positive of
+# Phase 3 (shared/verify_client.yml) ran AVC-free. Any AVC stops the executor for a user decision, never permissive.
+- name: LAN-path SELinux probe (A1 probe)
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+    xvpn_a1_xdg: "/run/user/{{ ansible_facts['getent_passwd']['rw-node'][1] | default('') }}"
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: A1 probe | read the uid of the node service user
+      ansible.builtin.getent:
+        database: passwd
+        key: rw-node
+
+    - name: A1 probe | record the probe start
+      ansible.builtin.command:
+        argv: [date, "+%m/%d/%Y %H:%M:%S"]
+      environment:
+        LC_ALL: C
+      register: xvpn_a1_start
+      changed_when: false
+
+    - name: A1 probe | create the stub directory
+      ansible.builtin.file:
+        path: /usr/local/libexec/xvpn-molecule
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: A1 probe | install the DNS stub
+      ansible.builtin.copy:
+        src: ../shared/files/xvpn_lan_dns.py
+        dest: /usr/local/libexec/xvpn-molecule/xvpn_lan_dns.py
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: A1 probe | label the stub directory
+      ansible.builtin.command:
+        argv: [restorecon, -R, /usr/local/libexec/xvpn-molecule]
+      changed_when: false
+
+    - name: A1 probe | the probe
+      block:
+        - name: A1 probe | start the TCP listener on the node address
+          ansible.builtin.command:
+            argv:
+              - systemd-run
+              - --unit
+              - xvpn-molecule-a1-http
+              - /usr/bin/python3
+              - -m
+              - http.server
+              - "18096"
+              - --bind
+              - 198.51.100.20
+              - --directory
+              - /var/lib/xvpn-molecule/sink
+          changed_when: true
+
+        - name: A1 probe | start the DNS stub on the node address
+          ansible.builtin.command:
+            argv:
+              - systemd-run
+              - --unit
+              - xvpn-molecule-a1-dns
+              - /usr/bin/python3
+              - -I
+              - /usr/local/libexec/xvpn-molecule/xvpn_lan_dns.py
+              - --listen
+              - 198.51.100.20
+              - --port
+              - "53"
+              - --log
+              - /var/lib/xvpn-molecule/a1-dns.log
+              - --record
+              - probe.corp.test=198.51.100.20
+          changed_when: true
+
+        - name: A1 probe | wait for the TCP listener from the node host
+          ansible.builtin.command:
+            argv: [curl, -sS, --max-time, "3", -o, /dev/null, "http://198.51.100.20:18096/"]
+          register: xvpn_a1_wait
+          until: xvpn_a1_wait.rc == 0
+          retries: 10
+          delay: 1
+          changed_when: false
+
+        - name: A1 probe | getent inside remnanode
+          ansible.builtin.command:
+            argv: [podman, exec, remnanode, sh, -c, "command -v getent"]
+          become: true
+          become_user: rw-node
+          become_method: ansible.builtin.sudo
+          environment:
+            XDG_RUNTIME_DIR: "{{ xvpn_a1_xdg }}"
+          register: xvpn_a1_getent
+          changed_when: false
+          failed_when: false
+
+        - name: A1 probe | TCP request from container_t to a non-standard port
+          ansible.builtin.command:
+            argv:
+              - podman
+              - exec
+              - remnanode
+              - node
+              - -e
+              - >-
+                const s=require('net').connect(18096,'198.51.100.20',()=>{s.write('GET / HTTP/1.0\r\nHost: x\r\n\r\n')});
+                let d='';s.on('data',c=>{d+=c});s.on('end',()=>{process.exit(/^HTTP\/1\./.test(d)?0:3)});
+                s.on('error',()=>process.exit(2));setTimeout(()=>process.exit(4),5000);
+          become: true
+          become_user: rw-node
+          become_method: ansible.builtin.sudo
+          environment:
+            XDG_RUNTIME_DIR: "{{ xvpn_a1_xdg }}"
+          register: xvpn_a1_tcp
+          changed_when: false
+          failed_when: false
+
+        - name: A1 probe | UDP DNS query from container_t to :53
+          ansible.builtin.command:
+            argv:
+              - podman
+              - exec
+              - remnanode
+              - node
+              - -e
+              - >-
+                const r=new (require('dns').promises.Resolver)();r.setServers(['198.51.100.20']);
+                r.resolve4('probe.corp.test').then(a=>{console.log(a.join());process.exit(a.includes('198.51.100.20')?0:3)})
+                .catch(e=>{console.error(e.code);process.exit(2)});setTimeout(()=>process.exit(4),5000);
+          become: true
+          become_user: rw-node
+          become_method: ansible.builtin.sudo
+          environment:
+            XDG_RUNTIME_DIR: "{{ xvpn_a1_xdg }}"
+          register: xvpn_a1_dns
+          changed_when: false
+          failed_when: false
+
+        - name: A1 probe | read the AVC records since the probe start
+          ansible.builtin.command:
+            argv: "{{ ['ausearch', '-m', 'AVC,USER_AVC,SELINUX_ERR,USER_SELINUX_ERR', '-ts'] + xvpn_a1_start.stdout.split() }}"
+          environment:
+            LC_ALL: C
+          register: xvpn_a1_avc
+          changed_when: false
+          failed_when: false
+
+        - name: A1 probe | report the outcomes
+          ansible.builtin.debug:
+            msg: >-
+              A1 probe: getent rc {{ xvpn_a1_getent.rc }}, tcp rc {{ xvpn_a1_tcp.rc }}, dns rc {{ xvpn_a1_dns.rc }}
+              ({{ xvpn_a1_dns.stdout | default('') | trim }}), avc records
+              {{ xvpn_a1_avc.stdout | default('') | regex_findall('type=(?:USER_)?AVC') | length }}
+
+        - name: A1 probe | assert no AVC on the LAN path
+          ansible.builtin.assert:
+            that:
+              - xvpn_a1_avc.stdout | default('') is not search('type=(USER_)?AVC|SELINUX_ERR')
+            fail_msg: >-
+              A1 probe: AVC on the LAN path - stop with a checkpoint for a user decision, never permissive or a boolean.
+              {{ xvpn_a1_avc.stdout }}
+            quiet: true
+
+        - name: A1 probe | assert container_t reached both listeners
+          ansible.builtin.assert:
+            that:
+              - xvpn_a1_tcp.rc == 0
+              - xvpn_a1_dns.rc == 0
+              - xvpn_a1_dns.stdout | trim == '198.51.100.20'
+            fail_msg: >-
+              A1 probe: container_t could not reach the LAN-path listener; read the AVC records
+              (tcp rc {{ xvpn_a1_tcp.rc }} {{ xvpn_a1_tcp.stderr }}, dns rc {{ xvpn_a1_dns.rc }} {{ xvpn_a1_dns.stderr }};
+              rc 127 means node is missing from the image)
+            quiet: true
+      always:
+        - name: A1 probe | stop the transient units
+          ansible.builtin.command:
+            argv: [systemctl, stop, xvpn-molecule-a1-http, xvpn-molecule-a1-dns]
+          changed_when: false
+          failed_when: false

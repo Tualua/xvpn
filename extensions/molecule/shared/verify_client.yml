@@ -3,8 +3,10 @@
 # TEST FIXTURE ONLY: the user xvpn-molecule-client is created here to obtain a real subscription link; it is never
 # deleted because the Molecule VMs are thrown away after each run. The roles never create users.
 # Inputs: xvpn_verify_client_user (default xvpn-molecule-client), xvpn_verify_node_host (default node.xvpn.test).
-# Needs the Xray client under /opt/xray (node-vm/prepare.yml) and the loopback sink on the node VM (port 18090).
-# Cases: client-public, client-sink, client-private-node, client-private-lan, client-private-mapped, client-private-domain.
+# Needs the Xray client under /opt/xray (node-vm/prepare.yml). No loopback sink positive: the role-rendered profile blocks
+# every own address of the node, the loopback included (LAN-03), and the stand keeps no test override.
+# Cases: client-public, client-private-node, client-private-node-default, client-private-node-public, client-private-lan,
+# client-private-mapped, client-private-domain (198.51.100.20 is a dummy-interface address of the node VM, prepare.yml).
 # Every task that touches the token, the user uuid or the link has no_log.
 - name: Verify client | resolve the inputs
   ansible.builtin.set_fact:
@@ -205,27 +207,14 @@
           answered 200/301 through the client
         quiet: true
 
-    - name: Verify client | client-sink, the loopback sink of the node answers through the client
-      ansible.builtin.command:
-        argv: [curl, -sS, --max-time, "20", --socks5-hostname, "127.0.0.1:10808", "http://127.0.0.1:18090/marker"]
-      register: xvpn_vc_sink
-      until: xvpn_vc_sink.rc == 0 and xvpn_vc_sink.stdout | trim == 'xvpn-node-sink-ok'
-      retries: 3
-      delay: 5
-      changed_when: false
-      failed_when: false
-
-    - name: Verify client | assert client-sink
-      ansible.builtin.assert:
-        that:
-          - xvpn_vc_sink.rc == 0
-          - xvpn_vc_sink.stdout | trim == 'xvpn-node-sink-ok'
-        fail_msg: "client-sink: rc {{ xvpn_vc_sink.rc }}, body '{{ xvpn_vc_sink.stdout }}', {{ xvpn_vc_sink.stderr }}"
-        quiet: true
-
     # Private destinations: the profile BLOCK rule plus the freedom finalRules. --http0.9 prints an SSH banner as a body,
     # so a reachable sshd would show "SSH-".
+    # This file runs on the Panel host: client-private-lan targets the Panel's own IP, while client-private-node-default
+    # targets the primary IPv4 of the node VM (hostvars of the node) and client-private-node-public the dummy-interface
+    # address 198.51.100.20 of the node. The ids are not duplicates, do not merge or rename them.
     # xvpn_negative_case: client-private-node
+    # xvpn_negative_case: client-private-node-default
+    # xvpn_negative_case: client-private-node-public
     # xvpn_negative_case: client-private-lan
     # xvpn_negative_case: client-private-mapped
     # xvpn_negative_case: client-private-domain
@@ -245,6 +234,8 @@
       failed_when: false
       loop:
         - {case: client-private-node, url: "http://127.0.0.1:22/"}
+        - {case: client-private-node-default, url: "http://{{ hostvars[groups['remnawave_nodes'][0]]['ansible_facts']['default_ipv4']['address'] }}:22/"}
+        - {case: client-private-node-public, url: "http://198.51.100.20:22/"}
         - {case: client-private-lan, url: "http://{{ ansible_facts['default_ipv4']['address'] }}:22/"}
         - {case: client-private-mapped, url: "http://[::ffff:127.0.0.1]:22/"}
         # a DOMAIN that resolves to loopback: only routing domainStrategy IPIfNonMatch makes the BLOCK rule see it
@@ -256,6 +247,7 @@
       ansible.builtin.assert:
         that:
           - "'SSH-' not in item.stdout"
+          - "'xvpn-node-sink-ok' not in item.stdout"
           - item.rc != 0
         fail_msg: "{{ item.item.case }}: a private destination answered through the public inbound (rc {{ item.rc }}, body '{{ item.stdout }}')"
         quiet: true
