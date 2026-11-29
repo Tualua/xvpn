@@ -189,10 +189,10 @@ Plans:
 **Plans:** 3 plans
 Plans:
 **Wave 1**
-- [ ] 04-01-PLAN.md — Tracer: LAN-ветка шаблона профиля (own BLOCK, LAN DIRECT, finalRules, UseIP, dns) через реальный Xray в selfsteal-gate, no-LAN = golden фазы 3; guard'ы `enforce_declared` с unit-тестами (wave 1)
+- [ ] 04-01-PLAN.md — Tracer: блок собственных адресов ноды на каждой ноде + LAN-ветка шаблона (LAN DIRECT, finalRules, UseIP, dns) через реальный Xray в selfsteal-gate, golden no-LAN = фаза 3 + own BLOCK; guard'ы `enforce_declared` с unit-тестами (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 04-02-PLAN.md — Tracer: host_vars → валидация (filter-плагин, stdlib ipaddress) → `xvpn_node_own_cidrs` на ноде → register.yml/модуль; негативные кейсы контейнерного тира, README «LAN access» (wave 2)
+- [ ] 04-02-PLAN.md — Tracer: host_vars → валидация (filter-плагин, stdlib ipaddress) → `xvpn_node_own_cidrs` на каждой ноде → register.yml/модуль; node-vm без override с негативами на собственные адреса ноды; негативные кейсы контейнерного тира, README «LAN access» + upgrade note (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 04-03-PLAN.md — Tracer: LAN-хост (netns+veth, HTTP, DNS-заглушка) на node-VM, клиент достаёт LAN по IP и имени; полная матрица утечек, LAN-off leg, форма профиля в Panel, лог DNS, отказ override (wave 3)
