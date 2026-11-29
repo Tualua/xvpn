@@ -17,7 +17,7 @@ Let's Encrypt / Pebble ACME is spoken by Traefik, not by the collection.
 | internal-squads.list (GET /api/internal-squads) | INTEGRATE | |
 | internal-squads.create (POST /api/internal-squads) | INTEGRATE | |
 | internal-squads.update (PATCH /api/internal-squads, union of inbounds) | INTEGRATE | |
-| internal-squads.delete (DELETE /api/internal-squads/{uuid}) | OPT-OUT | not needed by roles or modules: D-06 only adds the node inbound to named squads and never deletes squads; inbound membership disappears by cascade when the profile is deleted (RESEARCH Pitfall 5); the two-VM side_effect deletes only its own test squad `xvpn-molecule-decom` as test cleanup (Plan 03-16) |
+| internal-squads.delete (DELETE /api/internal-squads/{uuid}) | OPT-OUT | not needed: D-06 only adds the node inbound to named squads, never deletes squads; membership goes by cascade with the profile; only the Plan 03-16 test cleanup deletes its own squad |
 | nodes.list (GET /api/nodes) | INTEGRATE | |
 | nodes.get (GET /api/nodes/{uuid}) | INTEGRATE | |
 | nodes.create (POST /api/nodes) | INTEGRATE | |
