@@ -160,6 +160,9 @@ class ConfigProfileTest(unittest.TestCase):
             self.assertIn("<redacted>", res["diff"]["before"])
             self.assertIn("<redacted>", res["diff"]["after"])
             self.assertNotIn(keys_before["privateKey"], res["_raw"])
+            for short_id in keys_before["shortIds"]:
+                self.assertNotIn(short_id, res["diff"]["before"])
+                self.assertNotIn(short_id, res["diff"]["after"])
 
     # --- D-03: keys from an override never reach the Panel ---
 
@@ -398,7 +401,7 @@ class ConfigProfileTest(unittest.TestCase):
             self.assertTrue(res["changed"], res)
             self.assertEqual(self.writes(fake), [])
             self.assertEqual(self.count(fake, "GET", "/api/system/tools/x25519/generate"), 0)
-            self.assertIn("<generated on apply>", res["diff"]["after"])
+            self.assertIn("\"shortIds\": \"<redacted>\"", res["diff"]["after"])
 
     def test_check_mode_on_drift_sends_nothing(self):
         with FakePanel() as fake:

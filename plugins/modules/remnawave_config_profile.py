@@ -75,8 +75,7 @@ options:
     type: str
     default: BLOCK
 notes:
-  - "Check mode sends no write and no x25519 call; a profile or inbound that would get new keys shows
-    C(<generated on apply>) in the diff."
+  - "Check mode sends no write and no x25519 call. Key material (C(privateKey), C(shortIds)) is redacted in the diff."
 author:
   - xvpn.remnawave contributors
 """

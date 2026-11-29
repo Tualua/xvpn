@@ -87,6 +87,9 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(out["a"]["secretKey"], "<redacted>")
         self.assertEqual(out["l"][0]["apiToken"], "<redacted>")
         self.assertEqual(out["port"], 443)
+        out = rw.redact({"realitySettings": {"shortIds": ["ab12cd34"], "shortId": "ef56"}})
+        self.assertEqual(out["realitySettings"]["shortIds"], "<redacted>")
+        self.assertEqual(out["realitySettings"]["shortId"], "<redacted>")
         self.assertEqual(rw.normalize({"a": 1, "b": {"c": 2, "d": 3}}), rw.normalize({"b": {"d": 3, "c": 2}, "a": 1}))
 
     def test_version_pin_refuses_unsupported_panel(self):

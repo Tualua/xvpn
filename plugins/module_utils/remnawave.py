@@ -18,7 +18,7 @@ from ansible.module_utils.urls import open_url
 
 SUPPORTED_PANEL_SERIES = "3.4"
 
-_SENSITIVE_KEY = re.compile(r"(?i)(private|secret|password|seed|token)")
+_SENSITIVE_KEY = re.compile(r"(?i)(private|secret|password|seed|token|short_?ids?)")
 _LOOPBACK_HOSTS = ("localhost", "::1")
 
 
