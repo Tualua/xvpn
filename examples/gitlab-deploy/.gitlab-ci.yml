@@ -73,8 +73,8 @@ deploy-panel:
 
 # Dry run of the node hosts: shows every change, Panel objects included, without writing to
 # the Panel or the hosts. Reality private keys and the API token are redacted in the diff.
-# On a node that was never deployed the run stops at the certificate gate (no certificate yet);
-# use it on deployed nodes before a change.
+# Use it on deployed nodes before a change. A host that was never deployed has no service users,
+# directories or certificate yet, so a dry run there cannot complete: deploy it with deploy-nodes.
 preview-nodes:
   stage: deploy
   resource_group: remnawave-panel
