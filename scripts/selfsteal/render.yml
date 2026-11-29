@@ -29,6 +29,8 @@
     xvpn_edge_role_dir: "{{ playbook_dir }}/../../roles/edge"
     xvpn_node_domain: node.test
     xvpn_node_inbound_tag: vless-reality-gate
+    xvpn_node_lan_cidrs: []
+    xvpn_node_lan_dns: []
   tasks:
     - name: Self-steal gate | require the work directory
       ansible.builtin.assert:
@@ -104,4 +106,104 @@
             (lookup('ansible.builtin.file', xvpn_selfsteal_work ~ '/profile-nolan.json') | from_json)
             == (lookup('ansible.builtin.file', playbook_dir ~ '/profile-nolan.golden.json') | from_json)
         fail_msg: "the no-LAN profile must equal profile-nolan.golden.json: Phase 3 plus the own BLOCK rule"
+        quiet: true
+
+    # LAN leg: the role template in LAN mode, NO override. lan.yml (Plan 04-03) sets xvpn_node_lan_validated after its
+    # validation; the gate stands in for it with a task var.
+    - name: Self-steal gate | render the production node profile in LAN mode without the override
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.template', xvpn_selfsteal_root ~ '/roles/node/templates/config-profile.json.j2') | from_json | to_nice_json }}"
+        dest: "{{ xvpn_selfsteal_work }}/profile-lan.json"
+        mode: "0644"
+      # the LAN gate vars (simplified own set, see the plan) are shared by the three LAN renders through the anchor
+      vars: &lan_vars
+        xvpn_node_lan_validated: true
+        xvpn_node_lan_cidrs: ["127.9.0.0/24"]
+        xvpn_node_own_cidrs: ["127.0.0.1/32", "127.9.0.10/32", "::1/128"]
+        xvpn_node_lan_dns:
+          - {domains: [corp.test], servers: [127.9.0.53]}
+          - {domains: [lab.test], servers: [127.9.0.54]}
+          - {domains: [corp.local], servers: [127.9.0.55]}
+        xvpn_node_dns_upstreams_resolved: ["127.9.0.99"]
+
+    - name: Self-steal gate | read the LAN profile
+      ansible.builtin.set_fact:
+        xvpn_selfsteal_lan_profile: "{{ lookup('ansible.builtin.file', xvpn_selfsteal_work ~ '/profile-lan.json') | from_json }}"
+
+    - name: Self-steal gate | the LAN profile keeps one inbound on 443
+      ansible.builtin.assert:
+        that:
+          - xvpn_selfsteal_lan_profile.inbounds | length == 1
+          - xvpn_selfsteal_lan_profile.inbounds[0].port == 443
+        fail_msg: "the LAN profile must keep one inbound on 443 (D-01)"
+        quiet: true
+
+    - name: Self-steal gate | the LAN dns block has no localhost
+      ansible.builtin.assert:
+        that:
+          - xvpn_selfsteal_lan_profile.dns.tag == 'xvpn-dns'
+          - xvpn_selfsteal_lan_profile.dns.disableFallbackIfMatch is true
+          - "'localhost' not in (xvpn_selfsteal_lan_profile.dns.servers | map('string') | join(' '))"
+          - xvpn_selfsteal_lan_profile.dns.servers | length == 4
+        fail_msg: "the LAN dns block must not contain localhost (D-06)"
+        quiet: true
+
+    - name: Self-steal gate | DNS-DIRECT is pinned to the DNS set on port 53
+      ansible.builtin.assert:
+        that:
+          - >-
+            xvpn_selfsteal_lan_profile.routing.rules[0]
+            == {'type': 'field', 'inboundTag': ['xvpn-dns'], 'outboundTag': 'DNS-DIRECT'}
+          - >-
+            (xvpn_selfsteal_lan_profile.outbounds | selectattr('tag', 'eq', 'DNS-DIRECT') | first).settings
+            == {'finalRules': [{'action': 'allow', 'network': 'tcp,udp', 'port': '53',
+            'ip': ['127.9.0.53/32', '127.9.0.54/32', '127.9.0.55/32', '127.9.0.99/32']},
+            {'action': 'block', 'ip': ['0.0.0.0/0', '::/0']}]}
+        fail_msg: "DNS-DIRECT must allow only the DNS set on 53 (user guidance iteration 3)"
+        quiet: true
+
+    # IPv6 upstream inside the own /64: normalised to /128, and the dns-tag rule precedes the own BLOCK that covers it.
+    - name: Self-steal gate | render the LAN profile with an IPv6 upstream
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.template', xvpn_selfsteal_root ~ '/roles/node/templates/config-profile.json.j2') | from_json | to_nice_json }}"
+        dest: "{{ xvpn_selfsteal_work }}/profile-lan-v6up.json"
+        mode: "0644"
+      vars:
+        <<: *lan_vars
+        xvpn_node_dns_upstreams_resolved: ["127.9.0.99", "fd00::53"]
+        xvpn_node_own_cidrs: ["127.0.0.1/32", "127.9.0.10/32", "::1/128", "fd00::/64"]
+
+    - name: Self-steal gate | read the IPv6 upstream profile
+      ansible.builtin.set_fact:
+        xvpn_selfsteal_v6_profile: "{{ lookup('ansible.builtin.file', xvpn_selfsteal_work ~ '/profile-lan-v6up.json') | from_json }}"
+
+    - name: Self-steal gate | an IPv6 upstream renders as /128
+      ansible.builtin.assert:
+        that:
+          - >-
+            'fd00::53/128' in ((xvpn_selfsteal_v6_profile.outbounds | selectattr('tag', 'eq', 'DNS-DIRECT') | first)
+            .settings.finalRules[0].ip)
+          - xvpn_selfsteal_v6_profile.dns.servers | selectattr('address', 'eq', 'fd00::53') | selectattr('port', 'eq', 53) | list | length == 1
+          - xvpn_selfsteal_v6_profile.routing.rules[0].inboundTag == ['xvpn-dns']
+          - "'fd00::/64' in xvpn_selfsteal_v6_profile.routing.rules[1].ip"
+        fail_msg: "an IPv6 upstream must render as /128 and the dns-tag rule must precede the own BLOCK"
+        quiet: true
+
+    - name: Self-steal gate | the LAN branch without the validation marker must fail
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.template', xvpn_selfsteal_root ~ '/roles/node/templates/config-profile.json.j2') | from_json | to_nice_json }}"
+        dest: "{{ xvpn_selfsteal_work }}/profile-lan-unvalidated.json"
+        mode: "0644"
+      vars:
+        xvpn_node_lan_cidrs: ["127.9.0.0/24"]
+        xvpn_node_own_cidrs: ["127.0.0.1/32", "127.9.0.10/32", "::1/128"]
+      register: xvpn_selfsteal_unvalidated
+      ignore_errors: true
+
+    - name: Self-steal gate | the LAN branch refuses unvalidated inputs
+      ansible.builtin.assert:
+        that:
+          - xvpn_selfsteal_unvalidated is failed
+          - "'validated by roles/node/tasks/lan.yml' in (xvpn_selfsteal_unvalidated.msg | default(''))"
+        fail_msg: "the LAN branch must not render unvalidated inputs"
         quiet: true

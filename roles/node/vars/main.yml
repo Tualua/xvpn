@@ -15,7 +15,8 @@ xvpn_node_short_id_length: 16
 # node image). ::/128 closes the IPv6 unspecified address. The IPv4-mapped range ::ffff:0:0/96 is deliberately NOT
 # listed: Xray 26.11.9 rejects it in routing ip ("CIDR prefix length 96 exceeds max 32", it parses mapped addresses as
 # IPv4) and folds a mapped destination to its IPv4 form, which the IPv4 entries below already cover.
-# Phase 4 prepends its LAN allow rule before the BLOCK rule built from this list.
+# The own BLOCK (own addresses of the node, always on) precedes this list; LAN mode inserts the LAN DIRECT rule between
+# the own BLOCK and the BLOCK built from this list. Every LAN CIDR must lie inside one entry of this list.
 xvpn_node_blocked_cidrs:
   - 127.0.0.0/8
   - 10.0.0.0/8
@@ -31,3 +32,8 @@ xvpn_node_blocked_cidrs:
 
 # TLS client fingerprint written into the node host (D-07).
 xvpn_node_host_fingerprint: chrome
+
+# Internal, never an option: nameservers of the node's /etc/resolv.conf, used as plain upstreams for every client name
+# outside the declared LAN-DNS domains (D-06). Only evaluated when xvpn_node_lan_dns is declared; validated in
+# roles/node/tasks/lan.yml. vars/main.yml outranks inventory variables, so operators cannot override it by accident.
+xvpn_node_dns_upstreams_resolved: "{{ ((ansible_facts['dns'] | default({})).nameservers | default([])) if (xvpn_node_lan_dns | length > 0) else [] }}"

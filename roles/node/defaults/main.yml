@@ -68,6 +68,15 @@ xvpn_node_cert_gate_delay: 5
 # Let's Encrypt CA, and only the subject check for any other ACME CA.
 xvpn_node_cert_gate_ca_file: ""
 
+# Private IPv4 CIDRs behind the node that every client of the node reaches through the single 443 inbound (D-02, D-03,
+# LAN-01). IPv6 LAN subnets are not supported in v1. Empty means no LAN. The own addresses of the node are blocked
+# either way, a LAN CIDR can never open them.
+xvpn_node_lan_cidrs: []
+# Internal DNS groups [{domains: [...], servers: [...]}]: a domain covers its subdomains, servers are IPs inside
+# xvpn_node_lan_cidrs on port 53. Names under these domains, *.local included, are resolved only by these servers
+# (D-06); all other client names are resolved by the nameservers of the node's /etc/resolv.conf.
+xvpn_node_lan_dns: []
+
 # Internal squads that receive the node inbound (union only: inbounds of other profiles stay members, squads are never
 # deleted). Default-Squad is seeded by the Panel; any other listed squad is created when missing. Empty list: no squad.
 xvpn_node_squads:

@@ -3,12 +3,57 @@
   remnawave_config_profile generates them once through the Panel x25519 tool and preserves them afterwards.
   settings.clients stays empty: the Panel injects the users itself.
   Own addresses of the node (LAN-03, user decision): blocked on EVERY node, with or without a LAN. The list is computed
-  on the node host by roles/node/tasks/lan.yml. It is the first routing rule and the first DIRECT finalRule; finalRules
-  is the authoritative second layer (explicit freedom finalRules keep the built-in private-range fallback after them).
+  on the node host by roles/node/tasks/lan.yml. It is the first client-matchable routing rule and the first DIRECT
+  finalRule; finalRules is the authoritative second layer (explicit freedom finalRules keep the built-in private-range
+  fallback after them).
+  LAN mode (xvpn_node_lan_cidrs non-empty, LAN-01..03): same single inbound on 443; the LAN DIRECT rule sits between the
+  own BLOCK and the blocked-CIDR BLOCK, DIRECT resolves names with UseIP and allows only the LAN after blocking own.
+  Declared LAN-DNS (D-06): the dns block has NO "localhost" (Xray attaches its local-TLD matchers, *.local among them,
+  to the built-in localhost server, which would hand internal names to the node resolver when the LAN server is silent).
+  Names under a declared domain go only to the declared servers (skipFallback + disableFallbackIfMatch); every other
+  name goes to the node's resolv.conf nameservers (plain entries without domains).
+  D-04 order deviation: with LAN-DNS the dns-tag rule is routing rule 0, BEFORE the own BLOCK. Xray routes its own DNS
+  queries through routing (inbound tag xvpn-dns) and the node resolver often sits on a loopback or private address that
+  the own and blocked rules would otherwise block. Client connections never carry that inbound tag. The residual is
+  pinned: DNS-DIRECT carries finalRules [allow exactly the DNS server set on port 53 tcp+udp, block everything else], so
+  the only path that bypasses the own BLOCK reaches the declared DNS servers on :53 and nothing else.
+  The LAN branch renders only after roles/node/tasks/lan.yml validated the LAN inputs in the same run.
 #}
 {%- set own = xvpn_node_own_cidrs | mandatory('xvpn_node_own_cidrs is computed by roles/node/tasks/lan.yml on the node host (included by tasks/main.yml for xvpn_node_state present and by tasks/register.yml); render this template only through the role') | to_json %}
+{%- set lan = xvpn_node_lan_cidrs | length > 0 -%}
+{%- set dnson = lan and (xvpn_node_lan_dns | length > 0) -%}
+{%- if lan -%}
+  {#- an if condition forces the evaluation: a bare set of an undefined value is lazy in ansible-core 2.21 and would never fail -#}
+  {%- if (xvpn_node_lan_validated | mandatory('xvpn_node_lan_cidrs: the LAN inputs are validated by roles/node/tasks/lan.yml before the LAN branch renders; render this template only through the role')) is none -%}{%- endif -%}
+{%- endif -%}
+{%- if dnson -%}
+  {%- if xvpn_node_dns_upstreams_resolved | mandatory('xvpn_node_dns_upstreams_resolved: the node has no nameservers in /etc/resolv.conf') | length == 0 -%}
+    {%- if (xvpn_node_dns_upstreams_none | mandatory('xvpn_node_dns_upstreams_resolved: the node has no nameservers in /etc/resolv.conf')) is none -%}{%- endif -%}
+  {%- endif -%}
+  {%- set dnsset = [] -%}
+  {%- set dnsservers = [] -%}
+  {%- for group in xvpn_node_lan_dns -%}
+    {%- set prefixed = [] -%}
+    {%- for domain in group.domains -%}
+      {%- set _ = prefixed.append('domain:' ~ domain) -%}
+    {%- endfor -%}
+    {%- for server in group.servers -%}
+      {%- set cidr = server ~ ('/128' if ':' in server else '/32') -%}
+      {%- if cidr not in dnsset -%}{%- set _ = dnsset.append(cidr) -%}{%- endif -%}
+      {%- set _ = dnsservers.append({'address': server, 'port': 53, 'domains': prefixed, 'skipFallback': true}) -%}
+    {%- endfor -%}
+  {%- endfor -%}
+  {%- for upstream in xvpn_node_dns_upstreams_resolved -%}
+    {%- set cidr = upstream ~ ('/128' if ':' in upstream else '/32') -%}
+    {%- if cidr not in dnsset -%}{%- set _ = dnsset.append(cidr) -%}{%- endif -%}
+    {%- set _ = dnsservers.append({'address': upstream, 'port': 53}) -%}
+  {%- endfor -%}
+{%- endif -%}
 {
   "log": {"loglevel": "warning"},
+{%- if dnson %}
+  "dns": {"tag": "xvpn-dns", "disableFallbackIfMatch": true, "servers": {{ dnsservers | to_json }}},
+{%- endif %}
   "inbounds": [
     {
       "tag": {{ xvpn_node_inbound_tag | to_json }},
@@ -29,13 +74,27 @@
     }
   ],
   "outbounds": [
+{%- if lan %}
+    {"tag": "DIRECT", "protocol": "freedom", "settings": {"domainStrategy": "UseIP", "finalRules": [{"action": "block", "ip": {{ own }}}, {"action": "allow", "ip": {{ xvpn_node_lan_cidrs | to_json }}}]}},
+{%- else %}
     {"tag": "DIRECT", "protocol": "freedom", "settings": {"finalRules": [{"action": "block", "ip": {{ own }}}]}},
+{%- endif %}
+{%- if dnson %}
+    {"tag": "DNS-DIRECT", "protocol": "freedom", "settings": {"finalRules": [{"action": "allow", "network": "tcp,udp", "port": "53", "ip": {{ dnsset | to_json }}}, {"action": "block", "ip": ["0.0.0.0/0", "::/0"]}]}},
+{%- endif %}
     {"tag": "BLOCK", "protocol": "blackhole"}
   ],
   "routing": {
     "domainStrategy": "IPIfNonMatch",
     "rules": [
+{%- if dnson %}
+{#- D-04 order deviation: this dns-tag rule precedes the own BLOCK on purpose (Xray's own DNS queries; client connections never carry xvpn-dns). DNS-DIRECT is pinned to the DNS set on :53, so do not "fix" the order. #}
+      {"type": "field", "inboundTag": ["xvpn-dns"], "outboundTag": "DNS-DIRECT"},
+{%- endif %}
       {"type": "field", "ip": {{ own }}, "outboundTag": "BLOCK"},
+{%- if lan %}
+      {"type": "field", "ip": {{ xvpn_node_lan_cidrs | to_json }}, "outboundTag": "DIRECT"},
+{%- endif %}
       {"type": "field", "ip": {{ xvpn_node_blocked_cidrs | to_json }}, "outboundTag": "BLOCK"}
     ]
   }

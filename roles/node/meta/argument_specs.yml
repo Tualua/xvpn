@@ -97,6 +97,35 @@ argument_specs:
           managed Reality target and serverNames must survive, otherwise the run fails.
         type: dict
         default: {}
+      xvpn_node_lan_cidrs:
+        description: >-
+          Private IPv4 CIDRs behind the node that EVERY client of the node may reach (LAN access, D-02/D-03; IPv6 LAN
+          subnets are not supported in v1). Empty (default) means no LAN. Access goes through the single 443 inbound,
+          no second inbound or port is ever opened. The own addresses of the node stay blocked either way.
+        type: list
+        elements: str
+        default: []
+      xvpn_node_lan_dns:
+        description: >-
+          Internal DNS groups, each a dict with domains (list of str, a domain covers its subdomains) and servers
+          (list of IPs inside xvpn_node_lan_cidrs, port 53). A name under a declared domain, *.local included, is
+          resolved only by these servers and never by another resolver (D-06). Every other name is resolved by the
+          nameservers of the node's /etc/resolv.conf. Only effective together with xvpn_node_lan_cidrs. The 443-only
+          rule of xvpn_node_lan_cidrs applies.
+        type: list
+        elements: dict
+        default: []
+        options:
+          domains:
+            description: Domains served by these servers (subdomains included).
+            type: list
+            elements: str
+            required: true
+          servers:
+            description: IP addresses of the internal DNS servers, inside xvpn_node_lan_cidrs.
+            type: list
+            elements: str
+            required: true
       xvpn_node_squads:
         description: >-
           Internal squads that receive the node inbound (union only, other members stay, squads are never deleted).
