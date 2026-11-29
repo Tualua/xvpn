@@ -202,6 +202,8 @@ See Finding 4. The correct trio: per-server `skipFallback: true` (keeps internal
 ### Pitfall 3: `.local` zones always get a system-resolver attempt
 The built-in `localhost` server is in the matched list for `.local` suffixes (log: `domain fileserver.corp.local will use DNS in order: [UDP:127.9.0.99:5353 localhost]` even with `disableFallbackIfMatch`), while for `corp.example` the order was `[localhost]`-only-after-no-match and the matched name failed hard. Active Directory deployments often use `corp.local`. **Handling:** document it as a known residual (only the name is sent to the node's resolver; any returned IP still passes rules 1-3 and finalRules); add a negative-test note rather than a test; do not claim "no fallback" for `.local` in the README. [VERIFIED: executed]
 
+**Superseded (USER DECISION 2026-11-29, plan-check iteration 2):** the residual is NOT accepted. Plan 04-02 removes the built-in `localhost` server from the LAN-mode dns block (Xray attaches its local-TLD matchers to it) and resolves non-LAN names through explicit upstream servers (`xvpn_node_dns_upstreams`, default: the node's resolv.conf nameservers) reached through a dns-tag route (`inboundTag: [xvpn-dns]` -> `DNS-DIRECT`); Task 1 of Plan 04-02 spikes this on Xray 26.11.9 first and stops at a decision checkpoint (accept residual / reject `.local`) if no configuration closes it.
+
 ### Pitfall 4: blackholed connections hang, they do not reset
 finalRules blocks use a 30-90 s `blockDelay` (`blackholing connection for 1m20s`); routing BLOCK returns an empty reply immediately. Negative tests that go through finalRules time out instead of failing fast. Use `curl --max-time` and assert `rc != 0` plus no marker in the body; do not assert on `Empty reply`. A lower `blockDelay` is an untested option (A4); keep the default and bound the test timeout. [VERIFIED: executed; blockDelay option from docs, value 0 not tested]
 
@@ -290,6 +292,8 @@ listeners (python http.server) in the netns on :18090 with the marker, per addre
    - **RESOLVED (Plans 04-01, 04-03):** `roles/node/tasks/lan.yml` runs on the node host (from `main.yml` and at the top of `register.yml`) and sets `xvpn_node_own_cidrs` for EVERY node. USER DECISION 2026-11-29: the own-address block is rendered on every node, LAN or not (no-LAN profile = Phase 3 + own BLOCK; one PATCH + one Xray restart on upgrade); the byte-identical no-LAN recommendation above is superseded.
 4. **Fate of the Phase 3 loopback sink in node-vm.** Recommendation: retire it in node-vm (client-sink becomes `client-lan-ip`), keep it in the Tier-1 gate (no-LAN). The plan must state this, since NODE-03 evidence is currently the loopback sink.
    - **RESOLVED (Plans 04-03, 04-04):** the test-sink override is removed from node-vm in Plan 04-03 (the own block covers loopback); node-vm positives become `client-public` and later `client-lan-ip`/`client-lan-name`; the sink unit stays as a negative target; the Tier-1 gate keeps the override for its sink matrix.
+5. **`*.local` LAN-DNS names reaching the node resolver when the LAN server does not answer (Pitfall 3).**
+   - **RESOLVED (USER DECISION 2026-11-29, Plans 04-02/04-03/04-04):** close through configuration — no `localhost` in the LAN-mode dns block, explicit upstreams without domains, `disableFallbackIfMatch`, a dns-tag route to `DNS-DIRECT`; gate cases `lan-local-name` / `lan-local-down` prove it on Xray 26.11.9; spike first, decision checkpoint on failure; the README describes the closed behaviour, no residual text.
 
 ## Environment Availability
 
@@ -326,7 +330,7 @@ Skipped: `workflow.nyquist_validation` is `false` in `.planning/config.json` [VE
 | Domain resolving to own/private address (rebinding, attacker DNS) | Tampering | `IPIfNonMatch` + finalRules checking every resolved IP and the actual peer |
 | Sniffed Host/SNI spoof to steer routing | Tampering | `routeOnly: true`; executed: Host spoof against loopback/own/undeclared stayed blocked |
 | Operator override drops the guards | Tampering | Module enforcement of ordering, finalRules, dns flags |
-| Internal name leak to the node resolver after LAN-DNS failure | Information Disclosure | `disableFallbackIfMatch`; documented `.local` residual |
+| Internal name leak to the node resolver after LAN-DNS failure | Information Disclosure | `disableFallbackIfMatch`, no `localhost` in the LAN dns block, explicit upstreams (user decision 2026-11-29: `.local` closed, Plan 04-02 spike) |
 | LAN-DNS server abused as resolver for public names | Information Disclosure | per-server `skipFallback: true` (executed: internal server saw only its own domains) |
 | Panel host inside the declared LAN becomes reachable by clients | Elevation of Privilege | Document: any host in `xvpn_node_lan_cidrs` is reachable by every client of the node (D-02) |
 
