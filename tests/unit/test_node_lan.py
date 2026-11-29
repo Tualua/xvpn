@@ -14,6 +14,7 @@ _spec.loader.exec_module(node_lan)
 from ansible.errors import AnsibleFilterError  # noqa: E402
 
 own = node_lan.node_own_cidrs
+lan_errors = node_lan.node_lan_errors
 
 
 def facts(**changes):
@@ -119,6 +120,147 @@ class OwnCidrsTest(unittest.TestCase):
     def test_ipv6_disabled_host(self):
         got = own({"all_ipv4_addresses": ["10.0.0.5"], "interfaces": ["eth0"], "eth0": {}})
         self.assertEqual(got, ["10.0.0.5/32", "127.0.0.0/8", "::1/128"])
+
+
+BLOCKED = [
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16",
+    "0.0.0.0/8", "::1/128", "::/128", "fc00::/7", "fe80::/10",
+]
+OWN = ["127.0.0.0/8", "10.0.0.5/32", "10.77.0.5/32", "203.0.113.20/32", "::1/128"]
+V6_MSG = "IPv6 LAN subnets are not supported in v1"
+
+
+def group(domains=("corp.test",), servers=("10.77.0.2",)):
+    return {"domains": list(domains), "servers": list(servers)}
+
+
+def errs(lan, dns=None, upstreams=("10.0.0.53",), own_cidrs=OWN):
+    return lan_errors(lan, [] if dns is None else dns, BLOCKED, own_cidrs, list(upstreams))
+
+
+class LanErrorsTest(unittest.TestCase):
+    def one(self, errors, variable, text=None):
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith(variable), errors)
+        if text:
+            self.assertIn(text, errors[0])
+
+    def test_valid_single_lan(self):
+        self.assertEqual(errs(["10.77.0.0/24"]), [])
+
+    def test_empty_lists_mean_no_lan(self):
+        self.assertEqual(errs([], []), [])
+
+    def test_none_lan_names_the_variable(self):
+        self.one(errs(None), "xvpn_node_lan_cidrs")
+
+    def test_adjacent_cidrs_are_kept(self):
+        self.assertEqual(errs(["10.0.0.0/25", "10.0.0.128/25"]), [])
+
+    def test_duplicate_cidr(self):
+        self.one(errs(["10.77.0.0/24", "10.77.0.0/24"]), "xvpn_node_lan_cidrs", "duplicate")
+
+    def test_overlapping_cidrs_name_both(self):
+        errors = errs(["10.0.0.0/8", "10.1.0.0/16"])
+        self.one(errors, "xvpn_node_lan_cidrs", "10.0.0.0/8")
+        self.assertIn("10.1.0.0/16", errors[0])
+
+    def test_host_bits(self):
+        self.one(errs(["10.77.0.1/24"]), "xvpn_node_lan_cidrs", "10.77.0.1/24")
+
+    def test_public_range(self):
+        self.one(errs(["8.8.8.0/24"]), "xvpn_node_lan_cidrs", "8.8.8.0/24")
+
+    def test_supernet(self):
+        self.one(errs(["0.0.0.0/0"]), "xvpn_node_lan_cidrs", "0.0.0.0/0")
+
+    def test_loopback_overlap(self):
+        self.one(errs(["127.9.0.0/24"]), "xvpn_node_lan_cidrs", "127.9.0.0/24")
+
+    def test_unspecified_overlap(self):
+        self.one(errs(["0.0.0.0/8"]), "xvpn_node_lan_cidrs", "0.0.0.0/8")
+
+    def test_ipv6_ula_cidr(self):
+        self.one(errs(["fd00:77::/64"]), "xvpn_node_lan_cidrs", V6_MSG)
+
+    def test_ipv6_link_local_cidr(self):
+        self.one(errs(["fe80::/64"]), "xvpn_node_lan_cidrs", V6_MSG)
+
+    def test_ipv6_documentation_cidr(self):
+        self.one(errs(["2001:db8::/32"]), "xvpn_node_lan_cidrs", V6_MSG)
+
+    def test_dns_without_lan(self):
+        self.one(errs([], [group()]), "xvpn_node_lan_dns", "xvpn_node_lan_cidrs")
+
+    def test_empty_dns_with_empty_lan(self):
+        self.assertEqual(errs([], []), [])
+
+    def test_group_with_empty_domains(self):
+        self.one(errs(["10.77.0.0/24"], [group(domains=())]), "xvpn_node_lan_dns")
+
+    def test_group_with_empty_servers(self):
+        self.one(errs(["10.77.0.0/24"], [group(servers=())]), "xvpn_node_lan_dns")
+
+    def _bad_domain(self, domain):
+        self.one(errs(["10.77.0.0/24"], [group(domains=(domain,))]), "xvpn_node_lan_dns", domain)
+
+    def test_domain_uppercase(self):
+        self._bad_domain("Corp.test")
+
+    def test_domain_trailing_dot(self):
+        self._bad_domain("corp.test.")
+
+    def test_domain_matcher_prefix(self):
+        self._bad_domain("domain:corp.test")
+
+    def test_domain_regexp_matcher(self):
+        self._bad_domain("regexp:.*")
+
+    def test_domain_geosite_matcher(self):
+        self._bad_domain("geosite:cn")
+
+    def test_domain_punycode_passes(self):
+        self.assertEqual(errs(["10.77.0.0/24"], [group(domains=("xn--80ak6aa92e.test",))]), [])
+
+    def test_single_label_domain_passes(self):
+        self.assertEqual(errs(["10.77.0.0/24"], [group(domains=("corp",))]), [])
+
+    def test_duplicate_domain_across_groups(self):
+        dns = [group(("corp.test",), ("10.77.0.2",)), group(("corp.test",), ("10.77.0.3",))]
+        self.one(errs(["10.77.0.0/24"], dns), "xvpn_node_lan_dns", "corp.test")
+
+    def test_nested_domains_name_both(self):
+        dns = [group(("corp.test",), ("10.77.0.2",)), group(("a.corp.test",), ("10.77.0.3",))]
+        errors = errs(["10.77.0.0/24"], dns)
+        self.one(errors, "xvpn_node_lan_dns", "a.corp.test")
+        self.assertIn("corp.test", errors[0])
+
+    def test_no_upstreams_name_resolv_conf(self):
+        self.one(errs(["10.77.0.0/24"], [group()], upstreams=()), "xvpn_node_lan_dns", "/etc/resolv.conf")
+
+    def test_non_ip_upstream_is_named(self):
+        self.one(errs(["10.77.0.0/24"], [group()], upstreams=("resolver1",)), "xvpn_node_lan_dns", "resolver1")
+
+    def test_ipv4_and_ipv6_upstreams_pass(self):
+        self.assertEqual(errs(["10.77.0.0/24"], [group()], upstreams=("10.0.0.53", "fd00::53")), [])
+
+    def test_loopback_upstream_passes(self):
+        self.assertEqual(errs(["10.77.0.0/24"], [group()], upstreams=("127.0.0.53",)), [])
+
+    def test_server_outside_lan(self):
+        self.one(errs(["10.77.0.0/24"], [group(servers=("10.99.0.53",))]), "xvpn_node_lan_dns", "10.99.0.53")
+
+    def test_server_is_own_address(self):
+        self.one(errs(["10.77.0.0/24"], [group(servers=("10.77.0.5",))]), "xvpn_node_lan_dns", "10.77.0.5")
+
+    def test_server_is_not_an_ip(self):
+        self.one(errs(["10.77.0.0/24"], [group(servers=("dns1",))]), "xvpn_node_lan_dns", "dns1")
+
+    def test_ipv6_server(self):
+        self.one(errs(["10.77.0.0/24"], [group(servers=("fd00:77::53",))]), "xvpn_node_lan_dns", V6_MSG)
+
+    def test_local_domain_passes(self):
+        self.assertEqual(errs(["10.77.0.0/24"], [group(domains=("corp.local",))]), [])
 
 
 if __name__ == "__main__":
