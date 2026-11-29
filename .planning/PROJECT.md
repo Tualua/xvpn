@@ -22,11 +22,11 @@
 - ✓ Авто-регистрация ноды через Panel API без UI: модули `remnawave_config_profile`/`remnawave_node`/`remnawave_internal_squad`/`remnawave_host`, ожидание connected, decommission с флагом подтверждения — Phase 3
 - ✓ Self-steal: Reality target = Traefik на 127.0.0.1:8443 с настоящим сертификатом домена ноды, заглушка (выбор шаблона по домену) и настоящий 404; проверено на production-ноде — Phase 3
 - ✓ Сертификат ноды через HTTP-01 на 80; 443 открывается только после проверки сертификата — Phase 3
+- ✓ Доступ в LAN: клиенты ноды через единственный инбаунд на 443 маршрутизируются в объявленные приватные подсети (с LAN-DNS для внутренних доменов); сама нода и всё приватное вне подсетей недоступны, что доказано e2e на VM (alma10/rocky10/oracle10) — Phase 4
 
 ### Active
 
 - [ ] Бэкапы Postgres панели по расписанию с ротацией
-- [ ] Доступ в LAN: клиенты ноды через единственный инбаунд на 443 маршрутизируются в объявленные приватные подсети (с LAN-DNS для внутренних доменов); сама нода и всё приватное вне подсетей недоступны
 - [ ] Firewalld и SELinux настраиваются ролями (порты, контексты, правила), SELinux остаётся enforcing
 - [ ] Hardening хоста: SSH, fail2ban, автоматические обновления безопасности
 - [ ] Идемпотентность: повторный прогон даёт `changed=0`
@@ -71,7 +71,7 @@
 | Traefik как reverse proxy | Привычен пользователю | ✓ Good — Phase 2 (Panel: гейт, LE, sub-page); Phase 3: self-steal terminator на loopback 127.0.0.1:8443, selfsteal-гейт и production-нода |
 | HTTP-01 для сертификатов | Не нужны ключи DNS-провайдера | ✓ Good — Phase 2: production LE на реальном хосте, Pebble в CI |
 | Авто-регистрация нод через Panel API | Минимум ручных шагов | ✓ Good — Phase 3: собственные модули `remnawave_*` (stdlib unittest + fake Panel), вызовы через delegate_to на Panel-хост, токен не покидает его; production-нода зарегистрирована без UI |
-| Доступ в LAN на единственном инбаунде 443, один набор подсетей на ноду (Phase 4 D-01/D-02); подсети по группам — отдельная фаза (правила по user + синхронизация с AD) | Корпоративный доступ сотрудников/контракторов, порт ровно один (решение пользователя 2026-11-29) | — Pending |
+| Доступ в LAN на единственном инбаунде 443, один набор подсетей на ноду (Phase 4 D-01/D-02); подсети по группам — отдельная фаза (правила по user + синхронизация с AD) | Корпоративный доступ сотрудников/контракторов, порт ровно один (решение пользователя 2026-11-29) | ✓ Good — Phase 4: own BLOCK всегда первым правилом, LAN DIRECT после него, LAN-DNS без `localhost` со `skipFallback` и DNS-DIRECT на объявленные серверы :53 (spike shape B на Xray 26.11.9); 16 негативов e2e |
 | Panel на отдельном хосте | Типичная топология пользователя | ✓ Good — Phase 2: playbooks/panel.yml разворачивает Panel-хост одной командой |
 | Имя коллекции `xvpn.remnawave` (временное) | Сменить перед публикацией | — Pending |
 | Отдельный файл ACME-хранилища на каждый CA (acme-production/staging/custom-<hash>.json) | Traefik не перевыпускает сертификат при смене caServer, пока старый не близок к истечению (UAT G1); legacy acme.json не мигрируется | ✓ Good — Phase 2, план 02-12 |
@@ -102,4 +102,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-29 after Phase 3*
+*Last updated: 2026-11-29 after Phase 4*

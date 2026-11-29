@@ -24,7 +24,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-29)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** Phase 04 — Доступ в LAN для доверенного squad'а
+**Current focus:** Phase 5 — Эксплуатация, hardening и готовность к публикации
 
 ## Current Position
 
@@ -175,7 +175,8 @@ None yet.
 - [Phase 2] Deferred UAT follow-up: automated test for scripts/ci_watch.sh cancelled-run and dispatch branches (02-UAT.md, test 9).
 - [Phase 3] Open info findings in 03-REVIEW-DISPOSITION.md: IN-01 (DNS rebinding between routing lookup and freedom dial; optional freedom finalRules), IN-02 (`/api/keygen` skips the version guard), IN-03 (loose Panel source regex, strict mtime `>` in restart_stale.yml).
 - [Phase 3] `--check` on a never-deployed node cannot complete (no service users/dirs/cert yet); documented in examples/gitlab-deploy; only the home-root probe was fixed (d102b09).
-- [Phase 4] The client-egress BLOCK rule over private CIDRs (T-03-25, CR-01) is what the LAN squad must selectively bypass: keep the domainStrategy/routeOnly invariant and the negative cases for non-LAN users.
+- [Phase 4] Open findings in 04-REVIEW-DISPOSITION.md (all `open`): WR-01 (resolv.conf nameserver equal to a declared LAN DNS server fails registration late), WR-02 (`xvpn_node_inbound_tag` equal to the DNS tag is not refused), WR-03 (validator accepts link-local/CGNAT ranges such as 169.254.0.0/16 as a LAN), WR-04 (container-tier negatives match only the variable name), IN-01, IN-02. Verifier: hardening follow-ups, not goal gaps; close WR-02/WR-03 first.
+- [Phase 4] `/gsd:secure-phase 04` has not run (no 04-SECURITY.md); security enforcement is enabled.
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
 
 ### Quick Tasks Completed
