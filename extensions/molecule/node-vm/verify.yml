@@ -310,7 +310,9 @@
 
 # LAN on: cursors before the client matrix (Plan 04-04). The listener journal window proves that the undeclared, link-local
 # and ULA negatives never reached the LAN host; the sshd window proves that nothing reached the node's own sshd through
-# [fd00:77::1]:22. OpenSSH logs "Connection from" only at VERBOSE (prepare.yml), so a positive control from inside the
+# [fd00:77::1]:22 (read by syslog identifier sshd/sshd-session, not by unit, so the window does not depend on whether
+# sshd.service or a socket-activated instance accepted the connection). OpenSSH logs "Connection from" only at VERBOSE
+# (prepare.yml), so a positive control from inside the
 # namespace over the allowed path (not through Xray) must show up before the zero count means anything.
 - name: LAN on, take the journal cursors before the client matrix
   hosts: remnawave_nodes
@@ -361,7 +363,7 @@
 
     - name: LAN on | sshd control, wait until the connection is logged
       ansible.builtin.command:
-        argv: [journalctl, --no-pager, -u, sshd.service, --after-cursor, "{{ xvpn_lanv_ssh_cursor_a }}", -o, cat]
+        argv: [journalctl, --no-pager, -t, sshd, -t, sshd-session, --after-cursor, "{{ xvpn_lanv_ssh_cursor_a }}", -o, cat]
       register: xvpn_lanv_ssh_ctl
       until: xvpn_lanv_ssh_ctl.stdout is search('Connection from fd00:77::2')
       retries: 10
@@ -369,10 +371,20 @@
       changed_when: false
       failed_when: false
 
+    - name: LAN on | read the effective sshd log level
+      ansible.builtin.command:
+        argv: [/usr/sbin/sshd, -T]
+      register: xvpn_lanv_ssh_effective
+      changed_when: false
+      failed_when: false
+
     - name: LAN on | assert the sshd control was logged
       ansible.builtin.assert:
         that: xvpn_lanv_ssh_ctl.stdout is search('Connection from fd00:77::2')
-        fail_msg: "sshd control: VERBOSE connection logging is not active, the sshd zero count would be vacuous"
+        fail_msg: >-
+          sshd control: VERBOSE connection logging is not active, the sshd zero count would be vacuous
+          (effective {{ xvpn_lanv_ssh_effective.stdout_lines | select('match', '^loglevel') | list }}, journal lines
+          after cursor A: {{ xvpn_lanv_ssh_ctl.stdout_lines | length }}, last: {{ xvpn_lanv_ssh_ctl.stdout_lines | last | default('') }})
         quiet: true
 
     - name: LAN on | read cursor B of the sshd window
@@ -427,7 +439,7 @@
 
     - name: LAN on | read the sshd journal after cursor B
       ansible.builtin.command:
-        argv: [journalctl, --no-pager, -u, sshd.service, --after-cursor, "{{ xvpn_lanv_ssh_cursor_b }}", -o, cat]
+        argv: [journalctl, --no-pager, -t, sshd, -t, sshd-session, --after-cursor, "{{ xvpn_lanv_ssh_cursor_b }}", -o, cat]
       register: xvpn_lanv_ssh_log
       changed_when: false
 
