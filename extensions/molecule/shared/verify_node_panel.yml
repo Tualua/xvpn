@@ -83,45 +83,50 @@
     quiet: true
   no_log: true
 
-- name: Verify node panel | assert the stored LAN-on shape
-  ansible.builtin.assert:
-    that:
-      - "'10.77.0.1/32' in xvpn_vnp_own.ip"
-      - xvpn_vnp_rules | length == 4
-      - xvpn_vnp_rules[0].inboundTag == ['xvpn-dns']
-      - xvpn_vnp_rules[0].outboundTag == 'DNS-DIRECT'
-      - xvpn_vnp_rules[1] == xvpn_vnp_own
-      - xvpn_vnp_rules[2].outboundTag == 'DIRECT'
-      - xvpn_vnp_rules[2].ip == ['10.77.0.0/24']
-      - xvpn_vnp_direct.settings.domainStrategy == 'UseIP'
-      - xvpn_vnp_direct.settings.finalRules | length == 2
-      - xvpn_vnp_direct.settings.finalRules[1].action == 'allow'
-      - xvpn_vnp_direct.settings.finalRules[1].ip == ['10.77.0.0/24']
-      - xvpn_np_config.dns.tag == 'xvpn-dns'
-      - xvpn_np_config.dns.disableFallbackIfMatch | bool
-      - xvpn_np_config.dns.servers[0].address == '10.77.0.2'
-      - xvpn_np_config.dns.servers[0].domains == ['domain:corp.test']
-      - xvpn_np_config.dns.servers[0].skipFallback | bool
-      - xvpn_np_config.dns.servers[1:] | map(attribute='address') | list == xvpn_vnp_nameservers
-      - xvpn_np_config.dns.servers | map(attribute='address') | select('equalto', 'localhost') | list | length == 0
-      - xvpn_vnp_dnsdirect.settings.keys() | list == ['finalRules']
-      - xvpn_vnp_dnsdirect.settings.finalRules | length == 2
-      - xvpn_vnp_dnsdirect.settings.finalRules[0].action == 'allow'
-      - xvpn_vnp_dnsdirect.settings.finalRules[0].port | string == '53'
-      - xvpn_vnp_dnsdirect.settings.finalRules[0].ip | sort == xvpn_vnp_dnsset | sort
-      - xvpn_vnp_dnsdirect.settings.finalRules[1].action == 'block'
-      - xvpn_vnp_dnsdirect.settings.finalRules[1].ip | sort == ['0.0.0.0/0', '::/0']
-    fail_msg: >-
-      the stored LAN-on profile is not as declared: rules in the order dns-tag rule (xvpn-dns to DNS-DIRECT), own BLOCK
-      with 10.77.0.1/32, LAN DIRECT [10.77.0.0/24], blocked BLOCK; DIRECT with UseIP and finalRules [block own, allow LAN];
-      dns tag xvpn-dns with the corp.test server first, then the resolv.conf nameservers and no localhost; DNS-DIRECT
-      settings only finalRules [allow the DNS server set on port 53, block 0.0.0.0/0 and ::/0]
-    quiet: true
+# Each check is evaluated separately so a failure names the checks that failed (names only, never the config).
+- name: Verify node panel | evaluate the stored LAN-on shape
+  ansible.builtin.set_fact:
+    xvpn_vnp_lan_checks:
+      own-has-node-lan-ip: "{{ '10.77.0.1/32' in xvpn_vnp_own.ip }}"
+      four-rules: "{{ xvpn_vnp_rules | length == 4 }}"
+      dns-rule-first: "{{ xvpn_vnp_rules[0].inboundTag == ['xvpn-dns'] and xvpn_vnp_rules[0].outboundTag == 'DNS-DIRECT' }}"
+      own-rule-second: "{{ xvpn_vnp_rules[1] == xvpn_vnp_own }}"
+      lan-rule-third: "{{ xvpn_vnp_rules[2].outboundTag == 'DIRECT' and xvpn_vnp_rules[2].ip == ['10.77.0.0/24'] }}"
+      direct-use-ip: "{{ xvpn_vnp_direct.settings.domainStrategy == 'UseIP' }}"
+      direct-final-rules: >-
+        {{ xvpn_vnp_direct.settings.finalRules | length == 2 and xvpn_vnp_direct.settings.finalRules[1].action == 'allow'
+           and xvpn_vnp_direct.settings.finalRules[1].ip == ['10.77.0.0/24'] }}
+      dns-tag: "{{ xvpn_np_config.dns.tag == 'xvpn-dns' and (xvpn_np_config.dns.disableFallbackIfMatch | bool) }}"
+      dns-lan-server: >-
+        {{ xvpn_np_config.dns.servers[0].address == '10.77.0.2' and xvpn_np_config.dns.servers[0].domains == ['domain:corp.test']
+           and (xvpn_np_config.dns.servers[0].skipFallback | bool) }}
+      dns-upstreams: "{{ xvpn_np_config.dns.servers[1:] | map(attribute='address') | list == xvpn_vnp_nameservers }}"
+      dns-no-localhost: "{{ xvpn_np_config.dns.servers | map(attribute='address') | select('equalto', 'localhost') | list | length == 0 }}"
+      dnsdirect-settings-only-final-rules: "{{ xvpn_vnp_dnsdirect.settings.keys() | list == ['finalRules'] }}"
+      dnsdirect-allow: >-
+        {{ xvpn_vnp_dnsdirect.settings.finalRules | length == 2 and xvpn_vnp_dnsdirect.settings.finalRules[0].action == 'allow'
+           and (xvpn_vnp_dnsdirect.settings.finalRules[0].port | string) == '53' }}
+      dnsdirect-allow-set: "{{ xvpn_vnp_dnsdirect.settings.finalRules[0].ip | sort == xvpn_vnp_dnsset | sort }}"
+      dnsdirect-block-all: >-
+        {{ xvpn_vnp_dnsdirect.settings.finalRules[1].action == 'block'
+           and xvpn_vnp_dnsdirect.settings.finalRules[1].ip | sort == ['0.0.0.0/0', '::/0'] }}
   vars:
     xvpn_vnp_dnsset: >-
       {{ (['10.77.0.2/32'] + (xvpn_vnp_nameservers | map('regex_replace', '^(.*:.*)$', '\\1/128')
          | map('regex_replace', '^([0-9.]+)$', '\\1/32') | list)) | unique | list }}
-  no_log: true
+  # No no_log on purpose: only booleans are stored, and an expression error names an attribute, never a value.
+  when: xvpn_vnp_lan
+
+- name: Verify node panel | assert the stored LAN-on shape
+  ansible.builtin.assert:
+    that: (xvpn_vnp_lan_checks | dict2items | rejectattr('value', 'equalto', true) | list | length) == 0
+    fail_msg: >-
+      the stored LAN-on profile is not as declared: rules in the order dns-tag rule (xvpn-dns to DNS-DIRECT), own BLOCK
+      with 10.77.0.1/32, LAN DIRECT [10.77.0.0/24], blocked BLOCK; DIRECT with UseIP and finalRules [block own, allow LAN];
+      dns tag xvpn-dns with the corp.test server first, then the resolv.conf nameservers and no localhost; DNS-DIRECT
+      settings only finalRules [allow the DNS server set on port 53, block 0.0.0.0/0 and ::/0]. Failed checks:
+      {{ xvpn_vnp_lan_checks | dict2items | rejectattr('value', 'equalto', true) | map(attribute='key') | list }}
+    quiet: true
   when: xvpn_vnp_lan
 
 - name: Verify node panel | assert the stored no-LAN shape
