@@ -63,6 +63,8 @@ xvpn_node_squads:
 
 ### `roles/node/tasks/main.yml` / новый `lan.yml` (валидация и own-адреса, utility, transform)
 
+> **Ревизия (решения пользователя 2026-11-29):** `lan.yml` выполняется для КАЖДОЙ ноды (own-адреса считаются всегда, Plan 04-01), а не только при непустом `xvpn_node_lan_cidrs`; LAN-валидация добавляется в Plan 04-03; LAN только IPv4 в v1.
+
 **Analog:** `roles/node/tasks/main.yml` стр. 3-94 (блок `assert` с `fail_msg` + `quiet: true`) и стр. 109-159 (`set_fact` из фактов, regex без обратных слешей).
 
 **Assert-образец** (стр. 16-22):
@@ -116,7 +118,7 @@ xvpn_node_squads:
         reality_inbounds: [...]
         required_block_cidrs: "{{ xvpn_node_blocked_cidrs }}"
 ```
-Добавить рядом `required_own_cidrs`, `required_lan_cidrs`, `required_dns_domains` (последний — плоский список доменов из `xvpn_node_lan_dns`). Значения вычислять до блока, т.к. задача делегируется на Panel (`delegate_to`). Обновить комментарий стр. 11-12. Важно: `side_effect.yml` вызывает `tasks_from: register` напрямую, поэтому `xvpn_node_own_cidrs` должен быть доступен и там (вынести вычисление в отдельный `tasks_from`-файл либо считать в самом register.yml на node-хосте до delegated-блока).
+Добавить рядом `required_own_cidrs`, `required_lan_cidrs`, `required_dns` и `required_dns_upstreams` (ревизия планов: вместо `required_dns_domains`; исходное предложение — (плоский список доменов из `xvpn_node_lan_dns`). Значения вычислять до блока, т.к. задача делегируется на Panel (`delegate_to`). Обновить комментарий стр. 11-12. Важно: `side_effect.yml` вызывает `tasks_from: register` напрямую, поэтому `xvpn_node_own_cidrs` должен быть доступен и там (вынести вычисление в отдельный `tasks_from`-файл либо считать в самом register.yml на node-хосте до delegated-блока).
 
 ---
 
