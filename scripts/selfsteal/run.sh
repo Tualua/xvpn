@@ -321,6 +321,24 @@ else
   echo "got: $got"; tail -n 20 "$WORK/xs.log"
 fi
 
+# Domain and IPv4-mapped destinations that resolve to a private address must hit the BLOCK rule too (routing
+# domainStrategy IPIfNonMatch). Only log lines written after the request count, and the sink must not answer.
+blocked_dest() { # <case> <url> <log-regex>
+  local name="$1" url="$2" re="$3" before got
+  CASES=$((CASES + 1))
+  before="$(wc -l <"$WORK/xs.log")"
+  got="$(via_client "$url")"
+  sleep 1
+  if ! grep -q 'xvpn-selfsteal-sink-forbidden' <<<"$got" && tail -n "+$((before + 1))" "$WORK/xs.log" | grep -Eq "$re"; then
+    echo "ok $name"
+  else
+    fail "$name"
+    echo "got: $got"; tail -n 20 "$WORK/xs.log"
+  fi
+}
+blocked_dest client-private-domain http://localhost:18091/marker 'tcp:localhost:18091 \[[^]]*-> BLOCK\]'
+blocked_dest client-private-mapped http://[::ffff:127.0.0.1]:18091/marker 'tcp:[^ ]*18091 \[[^]]*-> BLOCK\]'
+
 CASES=$((CASES + 1))
 podman stop -t 2 "$TRAEFIK_C" >/dev/null
 down_ok=0

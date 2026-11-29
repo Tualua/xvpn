@@ -64,7 +64,9 @@ options:
   required_block_cidrs:
     description:
       - When not empty, the config must contain a routing rule with C(outboundTag) O(block_outbound_tag) whose C(ip)
-        list covers every entry. Guards against an override that replaces C(routing.rules).
+        list covers every entry. Guards against an override that replaces C(routing.rules). It also requires
+        C(routing.domainStrategy) C(IPIfNonMatch) or C(IPOnDemand) and C(sniffing.routeOnly) on enabled sniffing of
+        managed inbounds, so the rule covers domain destinations.
     type: list
     elements: str
     default: []
@@ -184,6 +186,21 @@ def enforce_declared(module, desired, managed, required_cidrs, block_tag):
                     "(xvpn_edge_https_address / xvpn_node_domain); remove it from %s" % (entry["tag"], OVERRIDE)
                 )
     if required_cidrs:
+        # An IP rule matches a domain destination only when routing resolves it (AsIs, the Xray default, never does),
+        # and a sniffed domain replaces an IP destination unless sniffing is routeOnly: both reopen the private ranges.
+        strategy = (desired.get("routing") or {}).get("domainStrategy")
+        if strategy not in ("IPIfNonMatch", "IPOnDemand"):
+            module.fail_json(
+                msg="routing.domainStrategy must be IPIfNonMatch or IPOnDemand, otherwise the %s rule does not apply to "
+                "domain destinations; %s must not change it" % (block_tag, OVERRIDE)
+            )
+        for entry in managed:
+            sniffing = (_find_inbound(desired, entry["tag"]) or {}).get("sniffing") or {}
+            if sniffing.get("enabled") and not sniffing.get("routeOnly"):
+                module.fail_json(
+                    msg="sniffing of managed inbound %s must set routeOnly: true, otherwise a sniffed domain replaces "
+                    "the destination and bypasses the %s rule; %s must keep it" % (entry["tag"], block_tag, OVERRIDE)
+                )
         rules = (desired.get("routing") or {}).get("rules") or []
         ok = any(
             isinstance(r, dict)

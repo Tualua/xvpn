@@ -39,7 +39,7 @@ def base_config(**changes):
             {"tag": "DIRECT", "protocol": "freedom", "settings": {}},
             {"tag": "BLOCK", "protocol": "blackhole"},
         ],
-        "routing": {"rules": [{"type": "field", "ip": list(BLOCK), "outboundTag": "BLOCK"}]},
+        "routing": {"domainStrategy": "IPIfNonMatch", "rules": [{"type": "field", "ip": list(BLOCK), "outboundTag": "BLOCK"}]},
     }
     cfg.update(changes)
     return cfg
@@ -316,6 +316,40 @@ class ConfigProfileTest(unittest.TestCase):
             self.assertIn("xvpn_node_profile_override", res["msg"])
             self.assertIn("BLOCK", res["msg"])
             self.assertEqual(self.writes(fake), [])
+
+    def test_override_domain_strategy_asis_fails(self):
+        cfg = base_config()
+        cfg["routing"]["domainStrategy"] = "AsIs"
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, config=cfg))
+            self.assertTrue(res.get("failed"))
+            self.assertIn("domainStrategy", res["msg"])
+            self.assertEqual(self.writes(fake), [])
+
+    def test_missing_domain_strategy_fails(self):
+        cfg = base_config()
+        del cfg["routing"]["domainStrategy"]
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, config=cfg))
+            self.assertTrue(res.get("failed"))
+            self.assertIn("domainStrategy", res["msg"])
+            self.assertEqual(self.writes(fake), [])
+
+    def test_sniffing_without_route_only_fails(self):
+        cfg = base_config()
+        cfg["inbounds"][0]["sniffing"] = {"enabled": True, "destOverride": ["http", "tls"]}
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, config=cfg))
+            self.assertTrue(res.get("failed"))
+            self.assertIn("routeOnly", res["msg"])
+            self.assertEqual(self.writes(fake), [])
+
+    def test_sniffing_with_route_only_passes(self):
+        cfg = base_config()
+        cfg["inbounds"][0]["sniffing"] = {"enabled": True, "destOverride": ["http", "tls"], "routeOnly": True}
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, config=cfg))
+            self.assertFalse(res.get("failed"), res)
 
     def test_override_changing_server_names_fails(self):
         cfg = base_config()

@@ -21,7 +21,7 @@
           "serverNames": [{{ xvpn_node_domain | to_json }}]
         }
       },
-      "sniffing": {"enabled": true, "destOverride": ["http", "tls", "quic"]}
+      "sniffing": {"enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": true}
     }
   ],
   "outbounds": [
@@ -29,6 +29,7 @@
     {"tag": "BLOCK", "protocol": "blackhole"}
   ],
   "routing": {
+    "domainStrategy": "IPIfNonMatch",
     "rules": [
       {"type": "field", "ip": {{ xvpn_node_blocked_cidrs | to_json }}, "outboundTag": "BLOCK"}
     ]

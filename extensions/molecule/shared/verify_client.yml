@@ -4,7 +4,7 @@
 # deleted because the Molecule VMs are thrown away after each run. The roles never create users.
 # Inputs: xvpn_verify_client_user (default xvpn-molecule-client), xvpn_verify_node_host (default node.xvpn.test).
 # Needs the Xray client under /opt/xray (node-vm/prepare.yml) and the loopback sink on the node VM (port 18090).
-# Cases: client-public, client-sink, client-private-node, client-private-lan, client-private-mapped.
+# Cases: client-public, client-sink, client-private-node, client-private-lan, client-private-mapped, client-private-domain.
 # Every task that touches the token, the user uuid or the link has no_log.
 - name: Verify client | resolve the inputs
   ansible.builtin.set_fact:
@@ -228,6 +228,7 @@
     # xvpn_negative_case: client-private-node
     # xvpn_negative_case: client-private-lan
     # xvpn_negative_case: client-private-mapped
+    # xvpn_negative_case: client-private-domain
     - name: Verify client | private destinations through the client
       ansible.builtin.command:
         argv:
@@ -246,6 +247,8 @@
         - {case: client-private-node, url: "http://127.0.0.1:22/"}
         - {case: client-private-lan, url: "http://{{ ansible_facts['default_ipv4']['address'] }}:22/"}
         - {case: client-private-mapped, url: "http://[::ffff:127.0.0.1]:22/"}
+        # a DOMAIN that resolves to loopback: only routing domainStrategy IPIfNonMatch makes the BLOCK rule see it
+        - {case: client-private-domain, url: "http://localhost:22/"}
       loop_control:
         label: "{{ item.case }}"
 

@@ -18,6 +18,7 @@
     {"tag": "BLOCK", "protocol": "blackhole"}
   ],
   "routing": {
+    "domainStrategy": "IPIfNonMatch",
     "rules": [
       {"type": "field", "ip": ["127.0.0.1/32"], "port": "18090", "outboundTag": "DIRECT"},
       {"type": "field", "ip": {{ xvpn_node_blocked_cidrs | to_json }}, "outboundTag": "BLOCK"}

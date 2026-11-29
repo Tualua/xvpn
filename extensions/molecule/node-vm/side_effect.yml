@@ -148,7 +148,7 @@
                   serverNames: [node.xvpn.test]
                   privateKey: "{{ xvpn_se_foreign_key }}"
                   shortIds: [aaaaaaaaaaaaaaaa]
-              sniffing: {enabled: true, destOverride: [http, tls, quic]}
+              sniffing: {enabled: true, destOverride: [http, tls, quic], routeOnly: true}
       no_log: true
 
     # xvpn_negative_case: profile-override-drops-block
