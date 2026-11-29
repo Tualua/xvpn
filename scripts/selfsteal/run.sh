@@ -4,6 +4,7 @@
 # executes the case matrix. Output: "selfsteal: OK (<n> cases)" or "FAIL <case id>" lines and exit 1.
 # Rootful podman on a CI runner; SELinux is not enforced there, so this proves protocol and routing semantics only.
 # No-LAN leg: the role template without the sink override must block an own non-private address (LAN-03).
+# LAN leg: the role template in LAN mode (names incl. *.local, own/loopback/undeclared blocked, DNS-DIRECT pinned).
 # Hook: XVPN_SELFSTEAL_BREAK=sni-strict removes sniStrict from the rendered copy to prove the matrix fails.
 # Cache: XVPN_SELFSTEAL_CACHE_DIR holds downloads by sha256; a cached file is used only after its sha256 verified.
 set -euo pipefail
@@ -15,7 +16,7 @@ for tool in podman curl openssl python3 ansible-playbook sha256sum ss tar; do
   command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required but is not on PATH" >&2; exit 1; }
 done
 
-for port in 8080 8443 4443 10808 14000 15000 8053 8055 18080 18090 18091 18094; do
+for port in 8080 8443 4443 10808 14000 15000 8053 8055 18080 18090 18091 18092 18093 18094 18095; do
   if [ -n "$(ss -H -ltn "sport = :${port}")" ]; then
     echo "FAIL port-preflight ${port}"
     exit 1
@@ -137,9 +138,9 @@ UUID="$(python3 -c 'import uuid;print(uuid.uuid4())')"
 SID="$(openssl rand -hex 8)"
 export PRIV PUB UUID SID WORK
 
-write_server() { # <xver> [profile file under $WORK/r, default profile.json]
-  XVER="$1" PROFILE="${2:-profile.json}" python3 - <<'PY'
-import json, os
+write_server() { # <xver> [profile file under $WORK/r, default profile.json] [force-dnsdirect, TEST ONLY]
+  XVER="$1" PROFILE="${2:-profile.json}" FORCE="${3:-}" python3 - <<'PY'
+import json, os, sys
 
 # The declared production profile (roles/node/templates/config-profile.json.j2 plus the shared test sink override,
 # rendered to profile.json by render.yml) gets only what the Panel would add: the listen address and a test port,
@@ -153,6 +154,27 @@ reality = inbound["streamSettings"]["realitySettings"]
 reality["xver"] = int(os.environ["XVER"])
 reality["privateKey"] = os.environ["PRIV"]
 reality["shortIds"] = [os.environ["SID"]]
+dns = cfg.get("dns") or {}
+if dns.get("servers"):
+    # Test copy only: the stubs listen on 15353 (the role renders 53), so the dns servers and the DNS-DIRECT allow rule
+    # follow it, and the debug log shows the Xray DNS order lines the cases read.
+    cfg["log"]["loglevel"] = "debug"
+    for server in dns["servers"]:
+        if isinstance(server, dict):
+            server["port"] = 15353
+    for outbound in cfg["outbounds"]:
+        if outbound.get("tag") == "DNS-DIRECT":
+            outbound["settings"]["finalRules"][0]["port"] = "15353"
+    if os.environ["FORCE"] == "force-dnsdirect":
+        # TEST ONLY, never in a role template: sends client traffic to the stub upstream and to loopback into
+        # DNS-DIRECT after the dns-tag rule, which proves the DNS-DIRECT pin (finalRules) blocks everything but DNS.
+        cfg["routing"]["rules"].insert(
+            1, {"type": "field", "ip": ["127.9.0.99/32", "127.0.0.1/32"], "outboundTag": "DNS-DIRECT"}
+        )
+    allow = [o for o in cfg["outbounds"] if o.get("tag") == "DNS-DIRECT"][0]["settings"]["finalRules"][0]
+    if allow["port"] != "15353" or any(isinstance(x, dict) and x["port"] != 15353 for x in dns["servers"]):
+        print("FAIL dnsdirect-port-rewrite")
+        sys.exit(1)
 json.dump(cfg, open(os.environ["WORK"] + "/xs.json", "w"))
 PY
 }
@@ -224,6 +246,37 @@ printf 'xvpn-selfsteal-sink-forbidden' >"$WORK/sink-nolan/marker"
 python3 -m http.server 18094 --bind 127.7.0.5 -d "$WORK/sink-nolan" >"$WORK/sink-nolan.log" 2>&1 &
 PIDS+=("$!")
 wait_port 18090 && wait_port 18091 || { echo "FAIL sinks"; exit 1; }
+
+# LAN leg fixtures: a LAN host (127.9.0.2), a forbidden marker on the node's own LAN address (127.9.0.10), a forbidden
+# marker on the stub upstream address (127.9.0.99:18095, its request log must stay empty) and four UDP DNS stubs on 15353.
+mkdir -p "$WORK/lan-ok" "$WORK/lan-own" "$WORK/lan-upstream"
+printf 'xvpn-lan-host-ok' >"$WORK/lan-ok/marker"
+printf 'xvpn-selfsteal-sink-forbidden' >"$WORK/lan-own/marker"
+printf 'xvpn-selfsteal-sink-forbidden' >"$WORK/lan-upstream/marker"
+python3 -m http.server 18092 --bind 127.9.0.2 -d "$WORK/lan-ok" >"$WORK/lan-ok.log" 2>&1 &
+PIDS+=("$!")
+python3 -m http.server 18093 --bind 127.9.0.10 -d "$WORK/lan-own" >"$WORK/lan-own.log" 2>&1 &
+PIDS+=("$!")
+python3 -m http.server 18095 --bind 127.9.0.99 -d "$WORK/lan-upstream" >"$WORK/upstream-http.log" 2>&1 &
+PIDS+=("$!")
+STUB="extensions/molecule/shared/files/xvpn_lan_dns.py"
+STUB_NAMES=()
+STUB_PIDS=()
+start_stub() { # <name> <listen address> <record args...>
+  local name="$1" addr="$2"
+  shift 2
+  python3 -I "$STUB" --listen "$addr" --port 15353 --log "$WORK/dns-$name.log" "$@" &
+  STUB_NAMES+=("$name@$addr")
+  STUB_PIDS+=("$!")
+  PIDS+=("$!")
+}
+start_stub corp 127.9.0.53 --record fileserver.corp.test=127.9.0.2 --record own.corp.test=127.9.0.10 --record priv.corp.test=127.7.0.5
+start_stub lab 127.9.0.54 --record app.lab.test=127.9.0.2
+start_stub local 127.9.0.55 --record files.corp.local=127.9.0.2 --record other.corp.local=127.9.0.2
+LOCAL_STUB_PID="${STUB_PIDS[2]}"
+# decoys on the upstream stub: internal names the upstream must never be asked for
+start_stub upstream 127.9.0.99 --record outside.example.test=198.51.100.77 --record files.corp.local=127.9.0.2 \
+  --record other.corp.local=127.9.0.2
 
 # 8. Cases.
 FAILED=()
@@ -335,7 +388,7 @@ blocked_dest() { # <case> <url> <log-regex>
   before="$(wc -l <"$WORK/xs.log")"
   got="$(via_client "$url")"
   sleep 1
-  if ! grep -q 'xvpn-selfsteal-sink-forbidden' <<<"$got" && tail -n "+$((before + 1))" "$WORK/xs.log" | grep -Eq "$re"; then
+  if ! grep -Eq 'xvpn-selfsteal-sink-forbidden|xvpn-lan-host-ok' <<<"$got" && tail -n "+$((before + 1))" "$WORK/xs.log" | grep -Eq "$re"; then
     echo "ok $name"
   else
     fail "$name"
@@ -368,6 +421,110 @@ write_server 0 profile-nolan.json
 start_server
 blocked_dest nolan-own-public http://198.51.100.10:18094/marker 'tcp:198\.51\.100\.10:18094 \[[^]]*-> BLOCK\]'
 blocked_dest nolan-private http://127.7.0.5:18094/marker 'tcp:127\.7\.0\.5:18094 \[[^]]*-> BLOCK\]'
+
+# LAN leg (LAN-01..03, D-06): the role template in LAN mode, no override. 127.9.0.0/24 is the declared LAN.
+lan_ok() { [ "$(via_client http://127.9.0.2:18092/marker)" = "xvpn-lan-host-ok" ]; }
+lan_wait() {
+  local _
+  for _ in $(seq 1 15); do
+    lan_ok && return 0
+    sleep 2
+  done
+  return 1
+}
+lan_case() { # <case> <url>: the LAN marker must come back through the client
+  local got
+  CASES=$((CASES + 1))
+  got="$(via_client "$2")"
+  if [ "$got" = "xvpn-lan-host-ok" ]; then
+    echo "ok $1"
+  else
+    fail "$1"
+    echo "got: $got"; tail -n 20 "$WORK/xs.log"
+  fi
+}
+stubs_alive() {
+  local i
+  for i in "${!STUB_PIDS[@]}"; do
+    kill -0 "${STUB_PIDS[$i]}" 2>/dev/null || { echo "FAIL lan-stubs ${STUB_NAMES[$i]}"; exit 1; }
+  done
+}
+write_server 0 profile-lan.json
+start_server
+lan_wait || { tail -n 30 "$WORK/xs.log"; echo "FAIL lan-ip"; exit 1; }
+stubs_alive
+lan_case lan-ip http://127.9.0.2:18092/marker
+lan_case lan-name http://fileserver.corp.test:18092/marker
+lan_case lan-name-second-group http://app.lab.test:18092/marker
+lan_case lan-local-name http://files.corp.local:18092/marker
+blocked_dest lan-own-in-lan http://127.9.0.10:18093/marker 'tcp:127\.9\.0\.10:18093 \[[^]]*-> BLOCK\]'
+blocked_dest lan-loopback http://127.0.0.1:18091/marker 'tcp:127\.0\.0\.1:18091 \[[^]]*-> BLOCK\]'
+blocked_dest lan-undeclared http://127.7.0.5:18094/marker 'tcp:127\.7\.0\.5:18094 \[[^]]*-> BLOCK\]'
+blocked_dest lan-domain-own http://own.corp.test:18093/marker 'tcp:own\.corp\.test:18093 \[[^]]*-> BLOCK\]'
+blocked_dest lan-domain-undeclared http://priv.corp.test:18094/marker 'tcp:priv\.corp\.test:18094 \[[^]]*-> BLOCK\]'
+
+# A name outside every LAN domain is resolved by the upstream stub only (curl's connect outcome to the TEST-NET address
+# differs between runners and is not asserted). The stub sits on loopback, so this also proves that a loopback upstream
+# passes DNS-DIRECT.
+CASES=$((CASES + 1))
+got="$(via_client http://outside.example.test:18092/marker)"
+sleep 1
+if ! grep -q 'xvpn-lan-host-ok' <<<"$got" && grep -qx 'outside.example.test' "$WORK/dns-upstream.log"; then
+  echo "ok lan-upstream-public"
+else
+  fail lan-upstream-public
+  echo "got: $got"; cat "$WORK/dns-upstream.log" || true
+fi
+
+# D-06: with the corp.local server down, a corp.local name fails, Xray lists only that server for it and the upstream
+# never sees a corp.local query.
+CASES=$((CASES + 1))
+kill "$LOCAL_STUB_PID" >/dev/null 2>&1 || true
+wait "$LOCAL_STUB_PID" 2>/dev/null || true
+before="$(wc -l <"$WORK/xs.log")"
+got="$(via_client http://other.corp.local:18092/marker)"
+sleep 1
+if ! grep -q 'xvpn-lan-host-ok' <<<"$got" \
+  && tail -n "+$((before + 1))" "$WORK/xs.log" | grep -Eq 'other\.corp\.local will use DNS in order: \[UDP:127\.9\.0\.55:15353\]$' \
+  && ! grep -Eq 'corp\.local$' "$WORK/dns-upstream.log"; then
+  echo "ok lan-local-down"
+else
+  fail lan-local-down
+  echo "got: $got"; grep 'other.corp.local' "$WORK/xs.log" | tail -n 5; cat "$WORK/dns-upstream.log" || true
+fi
+
+# LAN stubs see only their own domains, and no internal name ever reached the upstream.
+CASES=$((CASES + 1))
+if [ -s "$WORK/dns-corp.log" ] && [ -s "$WORK/dns-lab.log" ] && [ -s "$WORK/dns-local.log" ] \
+  && ! grep -Evq '(^|\.)corp\.test$' "$WORK/dns-corp.log" && ! grep -Evq '(^|\.)lab\.test$' "$WORK/dns-lab.log" \
+  && ! grep -Evq '(^|\.)corp\.local$' "$WORK/dns-local.log" \
+  && ! grep -Eq '(^|\.)(corp\.test|lab\.test|corp\.local)$' "$WORK/dns-upstream.log"; then
+  echo "ok lan-dns-only-internal"
+else
+  fail lan-dns-only-internal
+  for f in corp lab local upstream; do echo "--- dns-$f.log"; cat "$WORK/dns-$f.log" || true; done
+fi
+
+# DNS-DIRECT pin: a gate-only rule (TEST ONLY) forces client traffic to the upstream stub address and to loopback into
+# DNS-DIRECT; its finalRules allow only DNS to the DNS set, so nothing connects, while DNS through it still works.
+CASES=$((CASES + 1))
+write_server 0 profile-lan.json force-dnsdirect
+start_server
+lan_wait || { tail -n 30 "$WORK/xs.log"; echo "FAIL lan-ip"; exit 1; }
+before="$(wc -l <"$WORK/xs.log")"
+got1="$(via_client http://127.9.0.99:18095/marker)"
+got2="$(via_client http://127.0.0.1:18091/marker)"
+got3="$(via_client http://fileserver.corp.test:18092/marker)"
+sleep 1
+if ! grep -q 'xvpn-selfsteal-sink-forbidden' <<<"$got1$got2" && ! grep -q 'GET ' "$WORK/upstream-http.log" \
+  && [ "$got3" = "xvpn-lan-host-ok" ] \
+  && tail -n "+$((before + 1))" "$WORK/xs.log" | grep -Eq 'tcp:127\.9\.0\.99:18095 \[[^]]*-> DNS-DIRECT\]'; then
+  echo "ok dnsdirect-pinned"
+else
+  fail dnsdirect-pinned
+  echo "got: $got1 | $got2 | $got3"; cat "$WORK/upstream-http.log" || true; tail -n 20 "$WORK/xs.log"
+fi
+
 write_server 0
 start_server
 e2e_wait || fail nolan-restore
