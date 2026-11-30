@@ -80,8 +80,10 @@ options:
         with O(wait_applied) and removes it only after that re-sync was confirmed; then C(changed) is true, because
         the module completed a pending apply (it removed the marker and the start may have restarted Xray). Without a
         marker an unchanged node sends no restart and reports C(changed=false).
-      - With O(wait_connected) false or in check mode the marker is kept (check mode reports C(changed) when it
-        exists). V(absent) removes it. Empty disables the marker.
+      - In check mode the marker is kept and its presence reports C(changed) (the apply would be completed), whatever
+        O(wait_connected) is. With O(wait_connected) false outside check mode the module completes nothing: it keeps
+        the marker, sends no re-sync, and the marker alone does not set C(changed). V(absent) removes it. Empty
+        disables the marker.
     type: path
   wait_retries:
     description:
@@ -121,7 +123,7 @@ is_connected:
 changed:
   description: >-
     True exactly when a create, update or delete was sent (or would be, in check mode), or when a pending apply of an
-    earlier run (O(apply_pending_file)) was completed (or would be, in check mode).
+    earlier run (O(apply_pending_file)) was completed (only with O(wait_connected)) or would be, in check mode.
   returned: always
   type: bool
 diff:
@@ -388,7 +390,9 @@ def main():
             # only a confirmed re-sync clears the marker; a failed wait above kept it for the next run
             _clear(module)
     # A pending apply of an earlier run that this run completed (or would complete, in check mode) is a change.
-    module.exit_json(changed=changed or pending, uuid=node.get("uuid", ""), is_connected=connected, diff=diff)
+    # Without wait_connected outside check mode nothing is completed: the marker stays and does not set changed.
+    completes = pending and (module.check_mode or p["wait_connected"])
+    module.exit_json(changed=changed or completes, uuid=node.get("uuid", ""), is_connected=connected, diff=diff)
 
 
 if __name__ == "__main__":

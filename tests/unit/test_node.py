@@ -335,6 +335,24 @@ class NodeTest(unittest.TestCase):
             self.assertEqual(self.writes(fake), [])
             self.assertTrue(os.path.exists(self.marker()))
 
+    def test_pending_marker_without_wait_completes_nothing_and_is_not_a_change(self):
+        # WR-07: outside check mode, wait_connected false sends no re-sync and keeps the marker, so the marker alone
+        # must not report changed (it would on every run while the marker exists).
+        with FakePanel() as fake:
+            self.connected_node(fake)
+            self.write_marker()
+            for _ in range(2):
+                res = run_module(self.args(fake, apply_pending_file=self.marker()))
+                self.assertFalse(res.get("failed"), res)
+                self.assertFalse(res["changed"], res)
+                self.assertEqual(self.writes(fake), [])
+                self.assertEqual(fake.restart_requests, [])
+                self.assertTrue(os.path.exists(self.marker()))
+            # check mode with wait_connected false (what the role passes in check mode) still reports the pending apply
+            res = run_module(self.args(fake, apply_pending_file=self.marker()), check_mode=True)
+            self.assertTrue(res["changed"], res)
+            self.assertTrue(os.path.exists(self.marker()))
+
     def test_absent_removes_the_marker(self):
         with FakePanel() as fake:
             self.connected_node(fake)
