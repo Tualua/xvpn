@@ -681,6 +681,16 @@ class ConfigProfileTest(unittest.TestCase):
 
         self.lan_refused(self.lan_cfg(mutate))
 
+    def test_inbound_with_dns_tag_fails(self):
+        def mutate(cfg):
+            cfg["inbounds"].append({"tag": "xvpn-dns", "port": 8444, "protocol": "vless", "settings": {"clients": [], "decryption": "none"}})
+
+        with FakePanel() as fake:
+            res = run_module(self.lan_args(fake, self.lan_cfg(mutate)))
+            self.assertTrue(res.get("failed"), res)
+            self.assertIn("no inbound may carry the dns tag", res["msg"])
+            self.assertEqual(self.writes(fake), [])
+
     def test_dns_localhost_string_fails(self):
         def mutate(cfg):
             cfg["dns"]["servers"].append("localhost")

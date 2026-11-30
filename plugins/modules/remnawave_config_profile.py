@@ -364,6 +364,12 @@ def enforce_dns(module, desired, dns_groups, upstreams, block_tag, dns_tag, dns_
             "the dns block must carry tag %s and disableFallbackIfMatch true, otherwise names of a declared domain "
             "may be resolved by another server (D-06)" % dns_tag,
         )
+    if any(isinstance(i, dict) and i.get("tag") == dns_tag for i in desired.get("inbounds") or []):
+        _fail_override(
+            module,
+            "no inbound may carry the dns tag %s: client connections would match the dns rule that precedes the own "
+            "block (D-04)" % dns_tag,
+        )
     servers = dns.get("servers")
     if not isinstance(servers, list) or not servers:
         _fail_override(module, "the dns block lists no servers (D-06)")
