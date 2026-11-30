@@ -98,6 +98,15 @@ def lan_config(upstreams=(UPSTREAM,), own=None):
     return cfg
 
 
+def lan_nodns_config():
+    """LAN without DNS (xvpn_node_lan_cidrs set, xvpn_node_lan_dns empty): lan_config() minus every DNS artefact."""
+    cfg = lan_config()
+    cfg["outbounds"] = [o for o in cfg["outbounds"] if o["tag"] != "DNS-DIRECT"]
+    cfg["routing"]["rules"] = [r for r in cfg["routing"]["rules"] if r.get("inboundTag") != ["xvpn-dns"]]
+    del cfg["dns"]
+    return cfg
+
+
 def managed(**extra):
     entry = {"tag": TAG, "target": "127.0.0.1:8443", "server_names": ["n1.test"]}
     entry.update(extra)
@@ -841,6 +850,65 @@ class ConfigProfileTest(unittest.TestCase):
 
     def test_nodns_auditor_bypass_fails(self):
         self.own_refused(self.nodns_bypass_config())
+
+    def lan_nodns_args(self, fake, cfg, **extra):
+        return self.own_args(fake, cfg, required_lan_cidrs=list(LAN), **extra)
+
+    def test_nodns_inbound_with_dns_tag_fails(self):
+        cfg = own_config()
+        cfg["inbounds"].append(self.dns_inbound())
+        self.own_refused(cfg)
+
+    def test_nodns_rule_matching_dns_tag_fails(self):
+        cfg = own_config()
+        cfg["routing"]["rules"].append({"type": "field", "inboundTag": ["other", "xvpn-dns"], "outboundTag": "DIRECT"})
+        self.own_refused(cfg)
+
+    def test_nodns_rule_matching_dns_tag_string_fails(self):
+        cfg = own_config()
+        cfg["routing"]["rules"].append({"type": "field", "inboundTag": "xvpn-dns", "outboundTag": "DIRECT"})
+        self.own_refused(cfg)
+
+    def test_nodns_rule_targeting_dns_direct_fails(self):
+        cfg = own_config()
+        cfg["routing"]["rules"].append({"type": "field", "ip": ["10.77.0.2/32"], "outboundTag": "DNS-DIRECT"})
+        self.own_refused(cfg)
+
+    def test_nodns_dns_direct_outbound_fails(self):
+        cfg = own_config()
+        cfg["outbounds"].append(self.dns_direct_outbound())
+        self.own_refused(cfg)
+
+    def test_nodns_lan_without_dns_bypass_fails(self):
+        self.assert_refused(self.lan_nodns_args, self.nodns_bypass_config(lan_nodns_config()))
+
+    def test_nodns_phase3_profile_with_dns_inbound_fails(self):
+        cfg = base_config()
+        cfg["inbounds"].append(self.dns_inbound())
+        self.assert_refused(self.args_cfg, cfg)
+
+    def args_cfg(self, fake, cfg):
+        return self.args(fake, config=cfg)
+
+    def test_nodns_golden_nolan_profile_passes(self):
+        with open(ROOT / "scripts" / "selfsteal" / "profile-nolan.golden.json") as handle:
+            cfg = json.load(handle)
+        kwargs = {
+            "reality_inbounds": [{"tag": "vless-reality-gate", "target": "127.0.0.1:8443", "server_names": ["node.test"]}],
+            "required_block_cidrs": cfg["routing"]["rules"][1]["ip"],
+            "required_own_cidrs": cfg["routing"]["rules"][0]["ip"],
+        }
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, config=cfg, **kwargs))
+            self.assertFalse(res.get("failed"), res)
+            fake.requests.clear()
+            again = run_module(self.args(fake, config=cfg, **kwargs))
+            self.assertFalse(again.get("failed"), again)
+            self.assertFalse(again["changed"], again)
+            self.assertEqual(self.writes(fake), [])
+
+    def test_nodns_lan_without_dns_passes(self):
+        self.assert_accepted(self.lan_nodns_args, lan_nodns_config())
 
 
 if __name__ == "__main__":
