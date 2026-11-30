@@ -68,6 +68,9 @@ argument_specs:
           marker is written before a change of the node profile or the node, and removed once the node confirmed a
           start that read the change; a run that failed or was interrupted in between leaves it, and the next run
           re-syncs the node and reports changed. Panel 3.4.11 has no field that proves which profile a node runs.
+          Must be an absolute path other than / without '.' or '..' components; the role refuses anything else,
+          including an empty value: the role always keeps the marker (only a direct user of the modules can disable
+          it with an empty apply_pending_file).
         type: path
         default: /var/lib/xvpn-node-sync
       xvpn_node_api_port:

@@ -88,6 +88,23 @@
         quiet: true
       when: xvpn_node_register | bool
 
+    # The role always keeps the pending-apply marker; an empty directory would put <node>.pending into / of the Panel
+    # host instead of disabling it, so empty, relative, root and '..' values are refused (the module's "empty
+    # disables" is for direct module users only).
+    - name: Node | validate the pending-apply marker directory
+      ansible.builtin.assert:
+        that:
+          - xvpn_node_panel_pending_dir | string | length > 0
+          - xvpn_node_panel_pending_dir | string is ansible.builtin.abs
+          - xvpn_node_panel_pending_dir | string | regex_replace('/+$', '') | length > 0
+          - ('/' ~ xvpn_node_panel_pending_dir ~ '/') is not search('/[.][.]?/')
+        fail_msg: >-
+          xvpn_node_panel_pending_dir must be an absolute directory other than / without '.' or '..' components (the
+          role always writes the pending-apply marker there; it cannot be disabled), got
+          '{{ xvpn_node_panel_pending_dir }}'
+        quiet: true
+      when: xvpn_node_register | bool
+
     - name: Node | require the decommission confirmation
       ansible.builtin.assert:
         that:
