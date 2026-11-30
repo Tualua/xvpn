@@ -822,5 +822,26 @@ class ConfigProfileTest(unittest.TestCase):
                 self.assertEqual(fake.requests, [])
 
 
+    # --- no LAN DNS: the profile carries no DNS path (04-SECURITY auditor observation 1, LAN-03, D-04) ---
+
+    @staticmethod
+    def dns_inbound():
+        return {"tag": "xvpn-dns", "port": 8444, "protocol": "vless", "settings": {"clients": [], "decryption": "none"}}
+
+    @staticmethod
+    def dns_direct_outbound():
+        return {"tag": "DNS-DIRECT", "protocol": "freedom", "settings": {}}
+
+    def nodns_bypass_config(self, cfg=None):
+        cfg = cfg if cfg is not None else own_config()
+        cfg["inbounds"].append(self.dns_inbound())
+        cfg["routing"]["rules"].insert(0, {"type": "field", "inboundTag": ["xvpn-dns"], "outboundTag": "DNS-DIRECT"})
+        cfg["outbounds"].append(self.dns_direct_outbound())
+        return cfg
+
+    def test_nodns_auditor_bypass_fails(self):
+        self.own_refused(self.nodns_bypass_config())
+
+
 if __name__ == "__main__":
     unittest.main()
