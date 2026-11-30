@@ -97,6 +97,8 @@ options:
         C(disableFallbackIfMatch) true, no C(localhost), one C(skipFallback) entry per (domain, server) on port 53,
         and only servers of the DNS set; the dns-tag rule precedes the own BLOCK and sends to O(dns_outbound_tag),
         which is pinned to C(finalRules) [allow exactly the DNS set on port 53 tcp and udp, block all].
+        When empty, the profile must contain no inbound tagged O(dns_tag), no rule matching or targeting the DNS path
+        and no outbound O(dns_outbound_tag).
     type: list
     elements: dict
     default: []
@@ -363,6 +365,33 @@ def enforce_own_and_lan(module, desired, own, lan, required_cidrs, block_tag, di
         )
 
 
+def enforce_no_dns_path(module, desired, dns_tag, dns_outbound_tag):
+    """Without LAN DNS the profile carries no DNS path, so the _is_dns_rule exemption is unreachable (D-04)."""
+    for inbound in desired.get("inbounds") or []:
+        if isinstance(inbound, dict) and inbound.get("tag") == dns_tag:
+            _fail_override(
+                module,
+                "without xvpn_node_lan_dns no inbound may carry the dns tag %s (it would skip the own BLOCK, D-04)" % dns_tag,
+            )
+    for rule in (desired.get("routing") or {}).get("rules") or []:
+        if not isinstance(rule, dict):
+            continue
+        tags = rule.get("inboundTag")
+        if isinstance(tags, str):
+            tags = [tags]
+        if isinstance(tags, list) and dns_tag in tags:
+            _fail_override(module, "without xvpn_node_lan_dns no routing rule may match inboundTag %s" % dns_tag)
+        if rule.get("outboundTag") == dns_outbound_tag:
+            _fail_override(module, "without xvpn_node_lan_dns no routing rule may target outbound %s" % dns_outbound_tag)
+    for outbound in desired.get("outbounds") or []:
+        if isinstance(outbound, dict) and outbound.get("tag") == dns_outbound_tag:
+            _fail_override(
+                module,
+                "without xvpn_node_lan_dns the profile must not define outbound %s (it is pinned only by required_dns)"
+                % dns_outbound_tag,
+            )
+
+
 def enforce_dns(module, desired, dns_groups, upstreams, block_tag, dns_tag, dns_outbound_tag):
     declared = []
     for group in dns_groups:
@@ -559,6 +588,8 @@ def enforce_declared(
         enforce_own_and_lan(module, desired, own, lan, required_cidrs, block_tag, direct_tag, dns_tag, dns_outbound_tag)
     if dns_groups:
         enforce_dns(module, desired, dns_groups, upstreams, block_tag, dns_tag, dns_outbound_tag)
+    else:
+        enforce_no_dns_path(module, desired, dns_tag, dns_outbound_tag)
 
 
 class Keys(object):
