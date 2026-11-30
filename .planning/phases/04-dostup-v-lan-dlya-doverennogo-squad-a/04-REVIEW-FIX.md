@@ -24,7 +24,7 @@ status: all_fixed
 
 ## Fixed Issues
 
-### WR-01: resolv.conf nameserver equal to a declared LAN DNS server breaks registration
+### WR-01: resolv.conf nameserver, совпадающий с объявленным LAN DNS-сервером, ломает регистрацию
 
 **Files modified:** `plugins/filter/node_lan.py`, `tests/unit/test_node_lan.py`
 **Commit:** 51506de
@@ -32,7 +32,7 @@ status: all_fixed
 **Verified locally:** unit tests and `scripts/check.sh`.
 **Status:** fixed: requires human verification (logic change in validation).
 
-### WR-02: no protection against `xvpn_node_inbound_tag == dns_tag`
+### WR-02: Нет защиты от `xvpn_node_inbound_tag == dns_tag` (клиентский трафик попадает в правило DNS-DIRECT выше own BLOCK)
 
 **Files modified:** `plugins/modules/remnawave_config_profile.py`, `roles/node/tasks/main.yml`, `tests/unit/test_config_profile.py`
 **Commit:** 031baaf
@@ -40,7 +40,7 @@ status: all_fixed
 **Verified locally:** the `test_config_profile` module tests (69 pass) and `scripts/check.sh`. The golden profile and gate cases did not change because the rendered profile is the same.
 **Status:** fixed: requires human verification.
 
-### WR-03: validator accepts the link-local LAN range 169.254.0.0/16
+### WR-03: Валидатор допускает LAN-диапазоны link-local и CGNAT (169.254.0.0/16, 100.64.0.0/10), включая metadata-эндпоинты облака
 
 **Files modified:** `plugins/filter/node_lan.py`, `tests/unit/test_node_lan.py`
 **Commit:** 048ba9c
@@ -48,7 +48,7 @@ status: all_fixed
 **Verified locally:** unit tests and `scripts/check.sh`. No molecule case uses 169.254 as a LAN CIDR (node-vm uses 169.254.77.0/16 only as a non-LAN client case), and `blocked_cidrs` and the golden profile did not change.
 **Status:** fixed: requires human verification.
 
-### WR-04: negative molecule cases can pass for the wrong reason
+### WR-04: Отрицательные molecule-кейсы проверяют только имя переменной в сообщении, поэтому могут проходить по постороннему отказу
 
 **Files modified:** `extensions/molecule/node/verify.yml`
 **Commit:** 86fc5ff
