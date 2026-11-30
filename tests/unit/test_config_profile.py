@@ -464,6 +464,43 @@ class ConfigProfileTest(unittest.TestCase):
             self.assertTrue(res["changed"])
             self.assertEqual(self.writes(fake), [])
 
+    # --- WR-05: the pending-apply marker of the node is written before a profile write, never otherwise ---
+
+    def test_apply_pending_marker_is_written_before_the_patch_only(self):
+        marker = os.path.join(self.tmp.name, "node-sync", "node-1.pending")
+        with FakePanel() as fake:
+            run_module(self.args(fake))
+            # unchanged profile: no marker
+            res = run_module(self.args(fake, apply_pending_file=marker))
+            self.assertFalse(res["changed"], res)
+            self.assertFalse(os.path.exists(marker))
+            # check mode on drift: no marker
+            drift = base_config(log={"loglevel": "debug"})
+            res = run_module(self.args(fake, config=drift, apply_pending_file=marker), check_mode=True)
+            self.assertTrue(res["changed"], res)
+            self.assertFalse(os.path.exists(marker))
+            # the PATCH is refused by the Panel: the marker already exists (written before the write)
+            orig = fake._profiles_request
+            seen = []
+
+            def refuse_patch(command, path, body, _orig=orig):
+                if command == "PATCH":
+                    seen.append(os.path.exists(marker))
+                    return 500, {"errorCode": "A061", "message": "Config validation error"}
+                return _orig(command, path, body)
+            fake._profiles_request = refuse_patch
+            res = run_module(self.args(fake, config=drift, apply_pending_file=marker))
+            self.assertTrue(res.get("failed"), res)
+            self.assertEqual(seen, [True])
+            self.assertTrue(os.path.exists(marker))
+            fake._profiles_request = orig
+            os.remove(marker)
+            res = run_module(self.args(fake, config=drift, apply_pending_file=marker))
+            self.assertTrue(res["changed"], res)
+            self.assertEqual(os.stat(marker).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(os.path.dirname(marker)).st_mode & 0o777, 0o700)
+            self.assertEqual(json.loads(pathlib.Path(marker).read_text())["profile"], "node-1")
+
     def test_state_absent_deletes_once(self):
         with FakePanel() as fake:
             run_module(self.args(fake))

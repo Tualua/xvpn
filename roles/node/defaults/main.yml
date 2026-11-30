@@ -50,6 +50,10 @@ xvpn_node_decommission_confirm: false
 xvpn_node_panel_host: "{{ (groups[xvpn_panel_hosts_group | default('remnawave_panel')] | default([]))[0] | default('') }}"
 xvpn_node_panel_api_url: http://127.0.0.1:3000
 xvpn_node_panel_api_token_file: /var/lib/xvpn/rw-panel/secrets/api-token
+# Directory on the Panel host (root, 0700) for the pending-apply marker of each node: written before a profile or node
+# change, removed after the node confirmed a start that read it; a run interrupted in between re-syncs the node next time.
+# Kept outside /var/lib/xvpn, whose file context is made equivalent to /home (it holds the service user homes).
+xvpn_node_panel_pending_dir: /var/lib/xvpn-node-sync
 # Port of the node API (NODE_PORT of remnanode); the Panel connects here.
 xvpn_node_api_port: 2222
 # Directory of the 0600 env files of remnanode.

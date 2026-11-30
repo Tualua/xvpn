@@ -61,6 +61,14 @@ argument_specs:
         description: Path of the Panel API token file on the Panel host.
         type: path
         default: /var/lib/xvpn/rw-panel/secrets/api-token
+      xvpn_node_panel_pending_dir:
+        description: >-
+          Directory on the Panel host (created by root, mode 0700) for the pending-apply marker <node>.pending. The
+          marker is written before a change of the node profile or the node, and removed once the node confirmed a
+          start that read the change; a run that failed or was interrupted in between leaves it, and the next run
+          re-syncs the node and reports changed. Panel 3.4.11 has no field that proves which profile a node runs.
+        type: path
+        default: /var/lib/xvpn-node-sync
       xvpn_node_api_port:
         description: Port of the node API (NODE_PORT), 1024..65535.
         type: int

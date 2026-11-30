@@ -8,8 +8,10 @@ __metaclass__ = type
 
 import copy
 import json
+import os
 import re
 import socket
+import tempfile
 
 from ansible.module_utils.common.text.converters import to_text
 from ansible.module_utils.six.moves.urllib.error import HTTPError
@@ -259,6 +261,46 @@ def diff_paths(a, b, _prefix=""):
                 paths.extend(diff_paths(a[idx], b[idx], sub))
         return paths
     return [] if a == b else [_prefix or "$"]
+
+
+def mark_apply_pending(path, payload):
+    """Create the pending-apply marker of a node atomically (file 0600, a missing parent directory 0700).
+
+    Written BEFORE a Panel write that the node has to re-sync (a profile or node change), removed by
+    remnawave_node only after it confirmed a start job that read the current state. Panel 3.4.11 has no field
+    that proves which profile revision a node runs, so a run interrupted between the write and the confirmation
+    is detectable only through this marker. Raises OSError.
+    """
+    directory = os.path.dirname(path) or "."
+    if not os.path.isdir(directory):
+        os.makedirs(directory, 0o700)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".pending-")
+    try:
+        with os.fdopen(fd, "w") as handle:
+            handle.write(json.dumps(payload, sort_keys=True) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
+def apply_pending(path):
+    """True when the pending-apply marker exists."""
+    return bool(path) and os.path.exists(path)
+
+
+def clear_apply_pending(path):
+    """Remove the pending-apply marker; True when a marker was removed. Raises OSError except for a missing file."""
+    try:
+        os.remove(path)
+    except OSError as exc:
+        if os.path.exists(path):
+            raise exc
+        return False
+    return True
 
 
 def resolve_profile(client, name):

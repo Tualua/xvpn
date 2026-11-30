@@ -193,6 +193,85 @@ class NodeTest(unittest.TestCase):
             self.assertTrue(res["changed"], res)
             self.assertEqual(fake.restart_requests, [{"forceRestart": False}])
 
+    # --- WR-05: an unconfirmed apply of an earlier run is carried by the pending-apply marker ---
+
+    def marker(self):
+        return os.path.join(self.tmp.name, "node-sync", "node-1.pending")
+
+    def write_marker(self):
+        os.makedirs(os.path.dirname(self.marker()), exist_ok=True)
+        with open(self.marker(), "w") as handle:
+            handle.write('{"profile": "node-1"}\n')
+
+    def test_failed_confirmation_keeps_the_marker_and_the_next_run_re_syncs(self):
+        # Run 1 changed the profile (marker written by remnawave_config_profile) and timed out confirming it.
+        with FakePanel() as fake:
+            node = self.connected_node(fake)
+            self.write_marker()
+            fake.restart_polls = 100
+            res = run_module(self.args(fake, wait_connected=True, wait_applied=True, wait_retries=4,
+                                       apply_pending_file=self.marker()))
+            self.assertTrue(res.get("failed"), res)
+            self.assertTrue(os.path.exists(self.marker()))
+            # Run 2: the profile is unchanged now (wait_applied false), but the marker forces the re-sync.
+            fake._jobs.clear()
+            node["isConnecting"] = False
+            fake.restart_polls = 1
+            fake.restart_requests.clear()
+            res = run_module(self.args(fake, wait_connected=True, wait_retries=6, apply_pending_file=self.marker()))
+            self.assertFalse(res.get("failed"), res)
+            self.assertTrue(res["changed"], res)
+            self.assertEqual(fake.restart_requests, [{"forceRestart": False}])
+            self.assertEqual(self.writes(fake)[-1]["path"], "/api/nodes/%s/actions/restart" % node["uuid"])
+            self.assertFalse(os.path.exists(self.marker()))
+            # Run 3: nothing pending, nothing sent, changed=0.
+            fake.requests.clear()
+            res = run_module(self.args(fake, wait_connected=True, apply_pending_file=self.marker()))
+            self.assertFalse(res["changed"], res)
+            self.assertEqual(self.writes(fake), [])
+
+    def test_node_write_leaves_the_marker_until_confirmed(self):
+        with FakePanel() as fake:
+            self.connected_node(fake)
+            orig = fake._nodes_request
+            seen = []
+
+            def watch(command, path, body, _orig=orig):
+                if command == "PATCH" and path == "/api/nodes":
+                    seen.append(os.path.exists(self.marker()))
+                return _orig(command, path, body)
+            fake._nodes_request = watch
+            # PATCH without waiting (interrupted before the confirmation): the marker stays
+            res = run_module(self.args(fake, address="n2.test", apply_pending_file=self.marker()))
+            self.assertTrue(res["changed"], res)
+            self.assertEqual(seen, [True])
+            self.assertEqual(fake.restart_requests, [])
+            self.assertTrue(os.path.exists(self.marker()))
+            res = run_module(self.args(fake, address="n2.test", wait_connected=True, wait_retries=6,
+                                       apply_pending_file=self.marker()))
+            self.assertTrue(res["changed"], res)
+            self.assertEqual(fake.restart_requests, [{"forceRestart": False}])
+            self.assertFalse(os.path.exists(self.marker()))
+
+    def test_pending_marker_in_check_mode_reports_changed_and_keeps_it(self):
+        with FakePanel() as fake:
+            self.connected_node(fake)
+            self.write_marker()
+            res = run_module(self.args(fake, wait_connected=True, apply_pending_file=self.marker()), check_mode=True)
+            self.assertTrue(res["changed"], res)
+            self.assertEqual(self.writes(fake), [])
+            self.assertTrue(os.path.exists(self.marker()))
+
+    def test_absent_removes_the_marker(self):
+        with FakePanel() as fake:
+            self.connected_node(fake)
+            self.write_marker()
+            res = run_module(self.args(fake, state="absent", apply_pending_file=self.marker()))
+            self.assertTrue(res["changed"], res)
+            self.assertFalse(os.path.exists(self.marker()))
+            res = run_module(self.args(fake, state="absent", apply_pending_file=self.marker()))
+            self.assertFalse(res["changed"], res)
+
     def test_wait_applied_is_ignored_in_check_mode(self):
         with FakePanel() as fake:
             self.connected_node(fake)

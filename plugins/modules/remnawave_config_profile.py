@@ -128,6 +128,15 @@ options:
     description: Outbound tag that carries the Xray DNS queries (pinned to the DNS set on port 53).
     type: str
     default: DNS-DIRECT
+  apply_pending_file:
+    description:
+      - Pending-apply marker of the node that runs this profile, on the host that runs the module. When set, the
+        module creates it (mode 0600, a missing parent directory 0700) BEFORE it creates or patches the profile;
+        M(xvpn.remnawave.remnawave_node) with the same O(xvpn.remnawave.remnawave_node#module:apply_pending_file)
+        re-syncs the node and removes it only after the node confirmed a start that read the current profile, so a
+        run interrupted after the write re-syncs the node on the next run. Never written in check mode or for
+        V(absent). Empty disables the marker.
+    type: path
 notes:
   - "Check mode sends no write and no x25519 call. Key material (C(privateKey), C(shortIds)) is redacted in the diff."
 author:
@@ -184,6 +193,7 @@ from ansible_collections.xvpn.remnawave.plugins.module_utils.remnawave import (
     common_argument_spec,
     diff_paths,
     find_by,
+    mark_apply_pending,
     normalize,
     redact,
 )
@@ -641,6 +651,7 @@ def main():
         direct_outbound_tag=dict(type="str", default="DIRECT"),
         dns_tag=dict(type="str", default="xvpn-dns"),
         dns_outbound_tag=dict(type="str", default="DNS-DIRECT"),
+        apply_pending_file=dict(type="path"),
     )
     module = AnsibleModule(
         argument_spec=spec,
@@ -724,6 +735,12 @@ def main():
             diff=diff,
         )
 
+    # The marker goes first: once the Panel accepted the write, an interrupted run must still leave it behind.
+    if p["apply_pending_file"]:
+        try:
+            mark_apply_pending(p["apply_pending_file"], {"profile": name, "reason": "config profile write"})
+        except OSError as exc:
+            module.fail_json(msg="cannot write the pending-apply marker %s: %s" % (p["apply_pending_file"], exc))
     if stored is None:
         client.post("/api/config-profiles", {"name": name, "config": desired})
     else:

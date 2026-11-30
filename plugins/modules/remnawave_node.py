@@ -19,7 +19,12 @@ description:
     O(wait_retries) times O(wait_delay) seconds. Waiting never sets C(changed).
   - C(isConnected) does not prove that the node runs the current profile: the Panel pushes a changed profile or
     node binding to the node asynchronously and leaves C(isConnected) as it was. When the module changed the node,
-    or with O(wait_applied), it therefore re-syncs the node after the connected wait (see O(wait_applied)).
+    with O(wait_applied), or while the O(apply_pending_file) marker exists, it therefore re-syncs the node after the
+    connected wait (see O(wait_applied)).
+  - Panel 3.4.11 exposes no field that proves which profile revision a node runs (C(lastStatusChange) is written
+    when a start job ends, after it read the profile, so a job that read the old profile and ended after the
+    profile change carries a newer stamp than the profile's C(updatedAt)). A re-sync that an interrupted run left
+    unconfirmed is therefore tracked by the O(apply_pending_file) marker on the host that runs the module.
 extends_documentation_fragment:
   - xvpn.remnawave.remnawave
 options:
@@ -63,10 +68,21 @@ options:
         C(POST /api/nodes/{uuid}/actions/restart) with C(forceRestart=false) and waits until a start job finished
         after that request (C(lastStatusChange) moved, C(isConnecting) false) with the node connected. The start job
         reads the profile after the request, and the node restarts Xray only when the config hash differs.
-      - Implied when the module itself created or updated the node. Only used together with O(wait_connected);
-        ignored in check mode. Never sets C(changed).
+      - Implied when the module itself created or updated the node and while the O(apply_pending_file) marker exists.
+        Only used together with O(wait_connected); ignored in check mode. Never sets C(changed) by itself.
     type: bool
     default: false
+  apply_pending_file:
+    description:
+      - Pending-apply marker of this node on the host that runs the module (the same path is given to
+        M(xvpn.remnawave.remnawave_config_profile), which creates it before it writes the profile).
+      - The module creates it before it creates or patches the node. While it exists the module re-syncs the node as
+        with O(wait_applied) and removes it only after that re-sync was confirmed; then C(changed) is true, because
+        the module completed a pending apply (it removed the marker and the start may have restarted Xray). Without a
+        marker an unchanged node sends no restart and reports C(changed=false).
+      - With O(wait_connected) false or in check mode the marker is kept (check mode reports C(changed) when it
+        exists). V(absent) removes it. Empty disables the marker.
+    type: path
   wait_retries:
     description: Maximum number of status polls (per wait phase).
     type: int
@@ -100,7 +116,9 @@ is_connected:
   returned: always
   type: bool
 changed:
-  description: True exactly when a create, update or delete was sent (or would be, in check mode).
+  description: >-
+    True exactly when a create, update or delete was sent (or would be, in check mode), or when a pending apply of an
+    earlier run (O(apply_pending_file)) was completed (or would be, in check mode).
   returned: always
   type: bool
 diff:
@@ -115,8 +133,11 @@ import time
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.xvpn.remnawave.plugins.module_utils.remnawave import (
     RemnawaveClient,
+    apply_pending,
+    clear_apply_pending,
     common_argument_spec,
     find_by,
+    mark_apply_pending,
     resolve_profile,
 )
 
@@ -208,6 +229,25 @@ def wait_applied(module, client, node):
     )
 
 
+def _mark(module):
+    path = module.params["apply_pending_file"]
+    if path:
+        try:
+            mark_apply_pending(path, {"node": module.params["name"], "reason": "node write"})
+        except OSError as exc:
+            module.fail_json(msg="cannot write the pending-apply marker %s: %s" % (path, exc))
+
+
+def _clear(module):
+    path = module.params["apply_pending_file"]
+    if not path:
+        return False
+    try:
+        return clear_apply_pending(path)
+    except OSError as exc:
+        module.fail_json(msg="cannot remove the pending-apply marker %s: %s" % (path, exc))
+
+
 def wait_gone(module, client, uuid):
     p = module.params
     retries, delay = max(p["wait_retries"], 1), max(p["wait_delay"], 0)
@@ -236,6 +276,7 @@ def main():
         state=dict(type="str", default="present", choices=["present", "absent"]),
         wait_connected=dict(type="bool", default=False),
         wait_applied=dict(type="bool", default=False),
+        apply_pending_file=dict(type="path"),
         wait_retries=dict(type="int", default=30),
         wait_delay=dict(type="int", default=5),
     )
@@ -249,13 +290,17 @@ def main():
     nodes = client.get("/api/nodes") or []
     node = find_by(nodes, "name", p["name"])
 
+    pending = apply_pending(p["apply_pending_file"])
+
     if p["state"] == "absent":
         if node is None:
-            module.exit_json(changed=False, uuid="", is_connected=False, diff={"before": "", "after": ""})
+            removed = pending and (module.check_mode or _clear(module))
+            module.exit_json(changed=bool(removed), uuid="", is_connected=False, diff={"before": "", "after": ""})
         diff = {"before": _text(_managed(node)), "after": ""}
         if not module.check_mode:
             client.delete("/api/nodes/%s" % node["uuid"])
             wait_gone(module, client, node["uuid"])
+            _clear(module)
         module.exit_json(changed=True, uuid=node["uuid"], is_connected=False, diff=diff)
 
     profile_uuid, tag_map = resolve_profile(client, p["config_profile"])
@@ -289,6 +334,7 @@ def main():
     if node is None:
         if module.check_mode:
             module.exit_json(changed=True, uuid="", is_connected=False, diff=diff)
+        _mark(module)
         body = {
             "name": p["name"],
             "address": desired["address"],
@@ -317,15 +363,19 @@ def main():
                     "activeConfigProfileUuid": profile_uuid,
                     "activeInbounds": desired["activeInbounds"],
                 }
+            _mark(module)
             client.patch("/api/nodes", body)
 
     connected = bool(node.get("isConnected"))
     if p["wait_connected"] and not module.check_mode:
         node = wait_connected(module, client, node)
         connected = True
-        if p["wait_applied"] or changed:
+        if p["wait_applied"] or changed or pending:
             node = wait_applied(module, client, node)
-    module.exit_json(changed=changed, uuid=node.get("uuid", ""), is_connected=connected, diff=diff)
+            # only a confirmed re-sync clears the marker; a failed wait above kept it for the next run
+            _clear(module)
+    # A pending apply of an earlier run that this run completed (or would complete, in check mode) is a change.
+    module.exit_json(changed=changed or pending, uuid=node.get("uuid", ""), is_connected=connected, diff=diff)
 
 
 if __name__ == "__main__":

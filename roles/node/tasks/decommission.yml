@@ -23,6 +23,7 @@
       xvpn.remnawave.remnawave_node:
         name: "{{ xvpn_node_name }}"
         state: absent
+        apply_pending_file: "{{ xvpn_node_apply_pending_file }}"
 
     - name: Node decommission | delete the config profile
       xvpn.remnawave.remnawave_config_profile:

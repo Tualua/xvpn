@@ -34,6 +34,8 @@
         required_lan_cidrs: "{{ xvpn_node_lan_cidrs }}"
         required_dns: "{{ xvpn_node_lan_dns }}"
         required_dns_upstreams: "{{ xvpn_node_dns_upstreams_resolved }}"
+        # Written on the Panel host before the PATCH, removed by the node task below after a confirmed re-sync.
+        apply_pending_file: "{{ xvpn_node_apply_pending_file }}"
       register: xvpn_node_profile
 
     # Union-only membership: inbounds of other profiles stay, a missing non-default squad is created.
@@ -49,6 +51,9 @@
     # isConnected survives a profile change (the Panel pushes it asynchronously and a start job that read the old
     # profile can finish last), so a changed profile is confirmed by a re-sync of the node (wait_applied); an
     # unchanged run sends no restart. A change of the node itself implies the re-sync in the module.
+    # The Panel cannot tell which profile revision a node runs, so the pending-apply marker carries an unconfirmed
+    # change to the next run: a run that failed or was interrupted after the PATCH leaves it, the next run re-syncs
+    # the node, removes the marker and reports changed. An unchanged run finds no marker and stays changed=0.
     - name: Node register | register the node and wait until it is connected
       xvpn.remnawave.remnawave_node:
         name: "{{ xvpn_node_name }}"
@@ -59,6 +64,7 @@
         inbound_tags: ["{{ xvpn_node_inbound_tag }}"]
         wait_connected: "{{ not ansible_check_mode }}"
         wait_applied: "{{ xvpn_node_profile is changed }}"
+        apply_pending_file: "{{ xvpn_node_apply_pending_file }}"
         wait_retries: "{{ xvpn_node_connect_retries }}"
         wait_delay: "{{ xvpn_node_connect_delay }}"
       register: xvpn_node_registration

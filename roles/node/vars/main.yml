@@ -4,6 +4,8 @@
 xvpn_node_name_sanitized: "{{ xvpn_node_name | regex_replace('[^A-Za-z0-9_ -]', '-') }}"
 # The inbound tag validator admits no space either.
 xvpn_node_tag_sanitized: "{{ xvpn_node_name | regex_replace('[^A-Za-z0-9_-]', '-') }}"
+# Pending-apply marker of the node on the Panel host (remnawave_config_profile / remnawave_node apply_pending_file).
+xvpn_node_apply_pending_file: "{{ xvpn_node_panel_pending_dir }}/{{ xvpn_node_tag_sanitized }}.pending"
 
 # Proxy-protocol version Xray sends to the Reality target (0 = off, Traefik has no proxyProtocol trust configured).
 xvpn_node_reality_xver: 0
