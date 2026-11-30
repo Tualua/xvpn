@@ -5,19 +5,19 @@ titles: json
 findings:
   - id: WR-06
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Concurrent first runs of several nodes race on creating the marker directory"
   - id: WR-07
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "`changed` reports a completed pending apply when nothing was completed (`wait_connected: false`, not check mode)"
   - id: IN-07
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Marker file is keyed by the sanitized tag, not by the Panel-unique node name"
   - id: IN-08
     severity: info
-    disposition: open
+    disposition: fixed
     title: "An empty `xvpn_node_panel_pending_dir` puts markers into `/` instead of disabling them"
   - id: WR-05
     severity: warning
@@ -63,19 +63,19 @@ findings:
     severity: warning
     disposition: fixed
     title: "Отрицательные molecule-кейсы проверяют только имя переменной в сообщении, поэтому могут проходить по постороннему отказу"
-open: 4
+open: 0
 total: 15
-recorded: 2026-11-30T10:14:45.912Z
+recorded: 2026-11-30T10:46:20.244Z
 ---
 
 # Phase 04: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| WR-06 | warning | open | - |
-| WR-07 | warning | open | - |
-| IN-07 | info | open | - |
-| IN-08 | info | open | - |
+| WR-06 | warning | fixed | 04-REVIEW-FIX.md |
+| WR-07 | warning | fixed | 04-REVIEW-FIX.md |
+| IN-07 | info | fixed | 04-REVIEW-FIX.md |
+| IN-08 | info | fixed | 04-REVIEW-FIX.md |
 | WR-05 | warning | fixed | 04-REVIEW-FIX.md (not in the current review) |
 | IN-05 | info | fixed | 04-REVIEW-FIX.md (not in the current review) |
 | IN-06 | info | fixed | 04-REVIEW-FIX.md (not in the current review) |
