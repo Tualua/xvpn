@@ -29,6 +29,15 @@ class FakePanel(object):
         self.node_status_message = "connection refused"
         self.node_gets = {}
         self.delete_polls = 1
+        # Start jobs of POST /api/nodes/{uuid}/actions/restart (start-node.processor.ts 3.4.11): a job keeps
+        # isConnecting true for restart_polls status GETs, then writes isConnected (next of restart_results,
+        # default True), a fresh lastStatusChange and isConnecting=false. The applied profile is recorded.
+        self.restart_polls = 1
+        self.restart_results = []
+        self.restart_requests = []
+        self.applied = {}
+        self._jobs = {}
+        self._stamp = 0
         self._delete_seen = {}
         # Server-side transformations of config profiles, switchable per test. Faithful to 3.4.11: create only
         # sorts (config-profile.service.ts:146), update additionally cleans clients, splits serverNames and
@@ -116,6 +125,7 @@ class FakePanel(object):
         node = {
             "uuid": str(uuid.uuid4()), "name": name, "address": address, "port": port, "countryCode": country,
             "isConnected": False, "isConnecting": False, "isDisabled": False, "lastStatusMessage": None,
+            "lastStatusChange": None,
             "configProfile": {"activeConfigProfileUuid": profile_uuid, "activeInbounds": [{"uuid": u} for u in inbound_uuids]},
         }
         self.resources["nodes"].append(node)
@@ -220,6 +230,15 @@ class FakePanel(object):
                     "activeInbounds": [{"uuid": u} for u in cp["activeInbounds"]],
                 }
             return 200, {"response": copy.deepcopy(node)}
+        if path.startswith("/api/nodes/") and path.endswith("/actions/restart") and command == "POST":
+            key = path.split("/")[3]
+            node = next((n for n in nodes if n["uuid"] == key), None)
+            if node is None:
+                return 404, {"errorCode": "A011", "message": "Node not found"}
+            self.restart_requests.append(copy.deepcopy(body))
+            if key not in self._jobs:  # jobId START_NODE-<uuid>: a second request while one is queued is merged
+                self._jobs[key] = self.restart_polls
+            return 200, {"response": {"eventSent": True}}
         if path.startswith("/api/nodes/"):
             key = path.rsplit("/", 1)[1]
             node = next((n for n in nodes if n["uuid"] == key), None)
@@ -231,6 +250,22 @@ class FakePanel(object):
             if command == "GET":
                 count = self.node_gets.get(key, 0) + 1
                 self.node_gets[key] = count
+                if key in self._jobs:
+                    if self._jobs[key] > 0:
+                        self._jobs[key] -= 1
+                        node["isConnecting"] = True
+                        return 200, {"response": copy.deepcopy(node)}
+                    del self._jobs[key]
+                    started = self.restart_results.pop(0) if self.restart_results else True
+                    self._stamp += 1
+                    node.update(isConnecting=False, isConnected=started,
+                                lastStatusChange="2026-11-30T04:20:%02d.000Z" % self._stamp,
+                                lastStatusMessage=None if started else "Request already in progress")
+                    if started:
+                        cp = node["configProfile"]["activeConfigProfileUuid"]
+                        profile = next((x for x in self.resources["config_profiles"] if x["uuid"] == cp), None)
+                        self.applied[key] = copy.deepcopy(profile["config"]) if profile else None
+                    return 200, {"response": copy.deepcopy(node)}
                 if self.connect_after is not None and count >= self.connect_after:
                     node["isConnected"] = True
                 else:

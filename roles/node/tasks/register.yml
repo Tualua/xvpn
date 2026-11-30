@@ -46,6 +46,9 @@
       register: xvpn_node_squad_results
 
     # Fails with diagnostics when the Panel does not see the node connected within retries x delay.
+    # isConnected survives a profile change (the Panel pushes it asynchronously and a start job that read the old
+    # profile can finish last), so a changed profile is confirmed by a re-sync of the node (wait_applied); an
+    # unchanged run sends no restart. A change of the node itself implies the re-sync in the module.
     - name: Node register | register the node and wait until it is connected
       xvpn.remnawave.remnawave_node:
         name: "{{ xvpn_node_name }}"
@@ -55,6 +58,7 @@
         config_profile: "{{ xvpn_node_profile_name }}"
         inbound_tags: ["{{ xvpn_node_inbound_tag }}"]
         wait_connected: "{{ not ansible_check_mode }}"
+        wait_applied: "{{ xvpn_node_profile is changed }}"
         wait_retries: "{{ xvpn_node_connect_retries }}"
         wait_delay: "{{ xvpn_node_connect_delay }}"
       register: xvpn_node_registration

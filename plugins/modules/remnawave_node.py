@@ -17,6 +17,9 @@ description:
     (stripped, case-insensitive); DNS is never resolved.
   - With O(wait_connected) the module polls the node until the Panel reports it connected, bounded by
     O(wait_retries) times O(wait_delay) seconds. Waiting never sets C(changed).
+  - C(isConnected) does not prove that the node runs the current profile: the Panel pushes a changed profile or
+    node binding to the node asynchronously and leaves C(isConnected) as it was. When the module changed the node,
+    or with O(wait_applied), it therefore re-syncs the node after the connected wait (see O(wait_applied)).
 extends_documentation_fragment:
   - xvpn.remnawave.remnawave
 options:
@@ -52,8 +55,20 @@ options:
     description: Wait until the node is connected. Ignored in check mode.
     type: bool
     default: false
+  wait_applied:
+    description:
+      - The config profile of the node was changed by an earlier task (or the caller wants the node re-synced).
+        After the connected wait the module waits until no start job of the node is in flight
+        (C(isConnecting) false, C(isConnected) true), records C(lastStatusChange), requests
+        C(POST /api/nodes/{uuid}/actions/restart) with C(forceRestart=false) and waits until a start job finished
+        after that request (C(lastStatusChange) moved, C(isConnecting) false) with the node connected. The start job
+        reads the profile after the request, and the node restarts Xray only when the config hash differs.
+      - Implied when the module itself created or updated the node. Only used together with O(wait_connected);
+        ignored in check mode. Never sets C(changed).
+    type: bool
+    default: false
   wait_retries:
-    description: Maximum number of status polls.
+    description: Maximum number of status polls (per wait phase).
     type: int
     default: 30
   wait_delay:
@@ -146,6 +161,53 @@ def wait_connected(module, client, node):
     )
 
 
+_UNSET = object()
+
+
+def wait_applied(module, client, node):
+    """Re-sync the node and wait until a start job that read the current profile has finished.
+
+    Panel 3.4.11 (config-profile.service.ts updateConfigProfile, nodes.service.ts updateNode) only enqueues the
+    start jobs; each job sets isConnecting, reads the profile, calls startXray on the node and then writes
+    isConnected, lastStatusChange and isConnecting=false. A job that read the profile before the change can still
+    finish last and leave the old config running, so the module waits for in-flight jobs to settle and then asks
+    for one more start whose completion it observes through lastStatusChange.
+    """
+    p = module.params
+    retries, delay = max(p["wait_retries"], 1), max(p["wait_delay"], 0)
+    path = "/api/nodes/%s" % node["uuid"]
+    baseline = _UNSET
+    last = node
+    for attempt in range(retries):
+        last = client.get(path) or {}
+        connecting, connected, stamp = last.get("isConnecting"), last.get("isConnected"), last.get("lastStatusChange")
+        if baseline is _UNSET:
+            if connected and not connecting:
+                baseline = stamp
+                client.post(path + "/actions/restart", {"forceRestart": False})
+        elif not connecting:
+            if stamp != baseline:
+                if connected:
+                    return last
+                # the start job finished without a running node (e.g. the node answered 'Request already in
+                # progress' to an overlapping job): settle again and ask once more
+                baseline = _UNSET
+            else:
+                # not picked up yet or merged into a queued start job of the node (same jobId): asking again is harmless
+                client.post(path + "/actions/restart", {"forceRestart": False})
+        if attempt < retries - 1:
+            time.sleep(delay)
+    module.fail_json(
+        msg="node %s did not confirm the current config profile after %s x %s s (restart requested=%s, isConnected=%s, "
+        "isConnecting=%s, lastStatusChange=%s, lastStatusMessage=%s): the Panel did not finish a start of the node after "
+        "the change; check remnanode.service on the node and the Panel logs (StartNodeProcessor)"
+        % (p["name"], retries, delay, baseline is not _UNSET, last.get("isConnected"), last.get("isConnecting"),
+           last.get("lastStatusChange"), last.get("lastStatusMessage")),
+        uuid=node["uuid"],
+        is_connected=bool(last.get("isConnected")),
+    )
+
+
 def wait_gone(module, client, uuid):
     p = module.params
     retries, delay = max(p["wait_retries"], 1), max(p["wait_delay"], 0)
@@ -173,6 +235,7 @@ def main():
         inbound_tags=dict(type="list", elements="str", default=[]),
         state=dict(type="str", default="present", choices=["present", "absent"]),
         wait_connected=dict(type="bool", default=False),
+        wait_applied=dict(type="bool", default=False),
         wait_retries=dict(type="int", default=30),
         wait_delay=dict(type="int", default=5),
     )
@@ -260,6 +323,8 @@ def main():
     if p["wait_connected"] and not module.check_mode:
         node = wait_connected(module, client, node)
         connected = True
+        if p["wait_applied"] or changed:
+            node = wait_applied(module, client, node)
     module.exit_json(changed=changed, uuid=node.get("uuid", ""), is_connected=connected, diff=diff)
 
 

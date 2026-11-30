@@ -494,7 +494,9 @@
         XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['rw-node'][1] }}"
       changed_when: true
 
-    # The registration module waits until the Panel sees the node connected (wait_connected).
+    # The registration module waits until the Panel sees the node connected (wait_connected) and, because the
+    # profile changes here, until a re-sync of the node finished after the change (wait_applied): isConnected alone
+    # stays true from the LAN-on profile.
     - name: LAN off | register the node without a LAN
       ansible.builtin.include_role:
         name: xvpn.remnawave.node

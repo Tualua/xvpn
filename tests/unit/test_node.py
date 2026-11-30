@@ -60,8 +60,10 @@ class NodeTest(unittest.TestCase):
             res = run_module(self.args(fake, wait_connected=True))
             self.assertTrue(res["changed"], res)
             self.assertTrue(res["is_connected"], res)
-            posts = [r for r in self.writes(fake) if r["method"] == "POST"]
+            posts = [r for r in self.writes(fake) if r["method"] == "POST" and r["path"] == "/api/nodes"]
             self.assertEqual(len(posts), 1)
+            # a created node is re-synced once it is connected
+            self.assertEqual(fake.restart_requests, [{"forceRestart": False}])
             self.assertEqual(posts[0]["json"], {
                 "name": "node-1", "address": "n1.test", "port": 2222, "countryCode": "XX",
                 "configProfile": {"activeConfigProfileUuid": puuid, "activeInbounds": [inb]}})
@@ -89,7 +91,10 @@ class NodeTest(unittest.TestCase):
             fake.connect_after = 3
             res = run_module(self.args(fake, wait_connected=True, wait_retries=5))
             self.assertFalse(res.get("failed"), res)
-            self.assertEqual(len(self.status_gets(fake)), 3)
+            first_restart = next(i for i, r in enumerate(fake.requests) if r["path"].endswith("/actions/restart"))
+            before = [r for r in fake.requests[:first_restart] if r["method"] == "GET" and r["path"].startswith("/api/nodes/")]
+            # 3 polls of the connected wait, then 1 settle poll before the restart request
+            self.assertEqual(len(before), 4)
 
     def test_wait_timeout_message_pins_diagnostics(self):
         with FakePanel() as fake:
@@ -103,6 +108,98 @@ class NodeTest(unittest.TestCase):
                 self.assertIn(needle, res["msg"], needle)
             self.assertNotIn("delete", res["msg"])
             self.assertIn("connection refused", res["msg"])
+
+    def connected_node(self, fake, stamp="2026-11-30T04:00:00.000Z"):
+        puuid, inb = self.profile(fake)
+        node = fake.seed_node("node-1", "n1.test", puuid, [inb])
+        node.update(isConnected=True, lastStatusChange=stamp)
+        return node
+
+    def restart_posts(self, fake):
+        return [r for r in fake.requests if r["method"] == "POST" and r["path"].endswith("/actions/restart")]
+
+    def test_unchanged_node_without_wait_applied_never_restarts(self):
+        with FakePanel() as fake:
+            self.connected_node(fake)
+            res = run_module(self.args(fake, wait_connected=True))
+            self.assertFalse(res["changed"], res)
+            self.assertEqual(self.writes(fake), [])
+            self.assertEqual(fake.restart_requests, [])
+
+    def test_wait_applied_does_not_trust_a_stale_is_connected(self):
+        # The profile changed in an earlier task; the Panel still reports the node connected from before.
+        with FakePanel() as fake:
+            node = self.connected_node(fake)
+            fake.restart_polls = 2
+            res = run_module(self.args(fake, wait_connected=True, wait_applied=True, wait_retries=6))
+            self.assertFalse(res.get("failed"), res)
+            self.assertFalse(res["changed"], res)
+            self.assertEqual(fake.restart_requests, [{"forceRestart": False}])
+            self.assertEqual(self.restart_posts(fake)[0]["path"], "/api/nodes/%s/actions/restart" % node["uuid"])
+            # returned only after the start job finished: it wrote a new lastStatusChange and the profile was applied
+            self.assertEqual(node["lastStatusChange"], "2026-11-30T04:20:01.000Z")
+            self.assertFalse(node["isConnecting"])
+            self.assertEqual(fake.applied[node["uuid"]], fake.resources["config_profiles"][0]["config"])
+
+    def test_wait_applied_lets_an_in_flight_start_job_settle_first(self):
+        # A start job that may hold the old profile is still running: its completion must not count.
+        with FakePanel() as fake:
+            node = self.connected_node(fake)
+            fake._jobs[node["uuid"]] = 2
+            res = run_module(self.args(fake, wait_connected=True, wait_applied=True, wait_retries=10))
+            self.assertFalse(res.get("failed"), res)
+            # the in-flight job and the requested one both finished
+            self.assertEqual(fake._stamp, 2)
+            first_restart = next(i for i, r in enumerate(fake.requests) if r["path"].endswith("/actions/restart"))
+            self.assertGreater(first_restart, 0)
+            self.assertEqual(len(fake.restart_requests), 1)
+
+    def test_wait_applied_retries_a_start_rejected_by_the_node(self):
+        with FakePanel() as fake:
+            node = self.connected_node(fake)
+            fake.restart_results = [False]
+            fake.connect_after = None
+            # the health check of the Panel marks the node connected again without restarting it
+            fake.restart_polls = 0
+            orig = fake._nodes_request
+
+            def health(command, path, body, _orig=orig):
+                out = _orig(command, path, body)
+                if command == "GET" and node["lastStatusMessage"] == "Request already in progress" and not node["isConnected"]:
+                    node["isConnected"] = True  # next GET sees it connected with the stale stamp of the failed job
+                return out
+            fake._nodes_request = health
+            res = run_module(self.args(fake, wait_connected=True, wait_applied=True, wait_retries=10))
+            self.assertFalse(res.get("failed"), res)
+            self.assertEqual(fake._stamp, 2)
+            self.assertGreaterEqual(len(fake.restart_requests), 2)
+            self.assertTrue(node["isConnected"])
+            self.assertIsNone(node["lastStatusMessage"])
+
+    def test_wait_applied_timeout_pins_diagnostics(self):
+        with FakePanel() as fake:
+            self.connected_node(fake)
+            fake.restart_polls = 100
+            res = run_module(self.args(fake, wait_connected=True, wait_applied=True, wait_retries=4))
+            self.assertTrue(res.get("failed"), res)
+            for needle in ("did not confirm the current config profile", "restart requested=True",
+                           "isConnecting=True", "remnanode.service"):
+                self.assertIn(needle, res["msg"], needle)
+
+    def test_node_patch_implies_the_re_sync(self):
+        with FakePanel() as fake:
+            self.connected_node(fake)
+            res = run_module(self.args(fake, address="n2.test", wait_connected=True, wait_retries=6))
+            self.assertTrue(res["changed"], res)
+            self.assertEqual(fake.restart_requests, [{"forceRestart": False}])
+
+    def test_wait_applied_is_ignored_in_check_mode(self):
+        with FakePanel() as fake:
+            self.connected_node(fake)
+            res = run_module(self.args(fake, wait_connected=True, wait_applied=True), check_mode=True)
+            self.assertFalse(res.get("failed"), res)
+            self.assertEqual(self.writes(fake), [])
+            self.assertEqual(self.status_gets(fake), [])
 
     def test_duplicate_address_fails_before_post(self):
         with FakePanel() as fake:

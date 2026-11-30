@@ -140,7 +140,9 @@ argument_specs:
         type: str
         default: XX
       xvpn_node_connect_retries:
-        description: Number of status polls while waiting for the Panel to report the node connected; skipped in check mode.
+        description: >-
+          Number of status polls while waiting for the Panel to report the node connected and, after a change of the
+          profile or the node, again while waiting for the re-sync of the node to finish; skipped in check mode.
         type: int
         default: 30
       xvpn_node_connect_delay:
