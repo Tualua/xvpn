@@ -180,6 +180,13 @@ class LanErrorsTest(unittest.TestCase):
     def test_unspecified_overlap(self):
         self.one(errs(["0.0.0.0/8"]), "xvpn_node_lan_cidrs", "0.0.0.0/8")
 
+    def test_link_local_metadata_overlap(self):
+        self.one(errs(["169.254.169.254/32"]), "xvpn_node_lan_cidrs", "metadata")
+        self.one(errs(["169.254.0.0/16"]), "xvpn_node_lan_cidrs", "metadata")
+
+    def test_cgnat_stays_allowed(self):
+        self.assertEqual(errs(["100.64.0.0/10"]), [])
+
     def test_ipv6_ula_cidr(self):
         self.one(errs(["fd00:77::/64"]), "xvpn_node_lan_cidrs", V6_MSG)
 

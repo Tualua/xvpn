@@ -110,7 +110,11 @@ def _parse_ip(text):
 
 _DOMAIN = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")
 _V6_MSG = "IPv6 LAN subnets are not supported in v1"
-_NO_LAN_V4 = (ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("0.0.0.0/8"))
+_NO_LAN_V4 = (
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+)
 
 
 def _lan_cidr_errors(lan_cidrs, blocked):
@@ -131,7 +135,7 @@ def _lan_cidr_errors(lan_cidrs, blocked):
             )
             continue
         if any(net.overlaps(n) for n in _NO_LAN_V4):
-            errors.append("xvpn_node_lan_cidrs: %s overlaps the loopback or the unspecified range" % net)
+            errors.append("xvpn_node_lan_cidrs: %s overlaps the loopback, the unspecified or the link-local range (169.254.0.0/16 holds the cloud metadata service)" % net)
             continue
         if net in lan_nets:
             errors.append("xvpn_node_lan_cidrs: duplicate entry %s" % net)
