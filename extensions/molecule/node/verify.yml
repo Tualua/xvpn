@@ -705,6 +705,7 @@
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_node_lan_cidrs' in (ansible_failed_result.msg | string)"
+            - "'is not inside a private' in (ansible_failed_result.msg | string)"
 
     # xvpn_negative_case: node-lan-cidr-supernet
     - name: Negative case node-lan-cidr-supernet
@@ -726,6 +727,7 @@
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_node_lan_cidrs' in (ansible_failed_result.msg | string)"
+            - "'is not inside a private' in (ansible_failed_result.msg | string)"
 
     # xvpn_negative_case: node-lan-cidr-host-bits
     - name: Negative case node-lan-cidr-host-bits
@@ -747,6 +749,7 @@
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_node_lan_cidrs' in (ansible_failed_result.msg | string)"
+            - "'host bits must be zero' in (ansible_failed_result.msg | string)"
 
     # xvpn_negative_case: node-lan-cidr-loopback
     - name: Negative case node-lan-cidr-loopback
@@ -768,6 +771,7 @@
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_node_lan_cidrs' in (ansible_failed_result.msg | string)"
+            - "'overlaps the loopback' in (ansible_failed_result.msg | string)"
 
     # xvpn_negative_case: node-lan-cidr-ipv6
     - name: Negative case node-lan-cidr-ipv6
@@ -811,6 +815,7 @@
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_node_lan_cidrs' in (ansible_failed_result.msg | string)"
+            - "' overlaps 10.' in (ansible_failed_result.msg | string)"
 
     # xvpn_negative_case: node-lan-dns-outside-lan
     - name: Negative case node-lan-dns-outside-lan
@@ -821,6 +826,7 @@
           vars:
             xvpn_node_lan_cidrs: ["10.255.0.0/24"]
             xvpn_node_lan_dns: [{"domains": ["corp.test"], "servers": ["10.99.0.53"]}]
+            xvpn_node_dns_upstreams_resolved: ["192.0.2.53"]
             xvpn_node_activate: false
             xvpn_node_register: false
         - name: Fail when the invalid input was accepted
@@ -833,6 +839,7 @@
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_node_lan_dns' in (ansible_failed_result.msg | string)"
+            - "'is outside every' in (ansible_failed_result.msg | string)"
 
     # xvpn_negative_case: node-lan-dns-own-address
     - name: Negative case node-lan-dns-own-address
@@ -843,6 +850,7 @@
           vars:
             xvpn_node_lan_cidrs: "{{ [ansible_facts['default_ipv4']['network'] ~ '/' ~ ansible_facts['default_ipv4']['prefix']] }}"
             xvpn_node_lan_dns: "{{ [{'domains': ['corp.test'], 'servers': [ansible_facts['default_ipv4']['address']]}] }}"
+            xvpn_node_dns_upstreams_resolved: ["192.0.2.53"]
             xvpn_node_activate: false
             xvpn_node_register: false
         - name: Fail when the invalid input was accepted
@@ -855,6 +863,7 @@
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_node_lan_dns' in (ansible_failed_result.msg | string)"
+            - "'is an own address' in (ansible_failed_result.msg | string)"
 
     # xvpn_negative_case: node-lan-dns-domain-matcher
     - name: Negative case node-lan-dns-domain-matcher
@@ -865,6 +874,7 @@
           vars:
             xvpn_node_lan_cidrs: ["10.255.0.0/24"]
             xvpn_node_lan_dns: [{"domains": ["regexp:.*"], "servers": ["10.255.0.53"]}]
+            xvpn_node_dns_upstreams_resolved: ["192.0.2.53"]
             xvpn_node_activate: false
             xvpn_node_register: false
         - name: Fail when the invalid input was accepted
@@ -877,6 +887,7 @@
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_node_lan_dns' in (ansible_failed_result.msg | string)"
+            - "'bare lowercase name' in (ansible_failed_result.msg | string)"
 
     # xvpn_negative_case: node-lan-dns-without-lan
     - name: Negative case node-lan-dns-without-lan
@@ -899,6 +910,7 @@
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_node_lan_dns' in (ansible_failed_result.msg | string)"
+            - "'is empty: declare the LAN subnets first' in (ansible_failed_result.msg | string)"
 
     # The valid LAN inputs pass the validation and the template guard fact is set (LAN-01, LAN-02). The upstream list is
     # passed as an include_role var (it outranks roles/node/vars/main.yml), so the case does not depend on the resolv.conf
