@@ -102,6 +102,8 @@ argument_specs:
           Private IPv4 CIDRs behind the node that EVERY client of the node may reach (LAN access, D-02/D-03; IPv6 LAN
           subnets are not supported in v1). Empty (default) means no LAN. Access goes through the single 443 inbound,
           no second inbound or port is ever opened. The own addresses of the node stay blocked either way.
+          The CGNAT range 100.64.0.0/10 is accepted, but on some cloud hosts it holds metadata endpoints (for example
+          100.100.100.200), so declare the narrowest prefix of the real LAN, not the whole range.
         type: list
         elements: str
         default: []

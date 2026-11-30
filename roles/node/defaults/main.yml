@@ -71,6 +71,8 @@ xvpn_node_cert_gate_ca_file: ""
 # Private IPv4 CIDRs behind the node that every client of the node reaches through the single 443 inbound (D-02, D-03,
 # LAN-01). IPv6 LAN subnets are not supported in v1. Empty means no LAN. The own addresses of the node are blocked
 # either way, a LAN CIDR can never open them.
+# 100.64.0.0/10 (CGNAT) is accepted, but on some cloud hosts it holds metadata endpoints (for example 100.100.100.200):
+# declare the narrowest prefix of the real LAN, not the whole range.
 xvpn_node_lan_cidrs: []
 # Internal DNS groups [{domains: [...], servers: [...]}]: a domain covers its subdomains, servers are IPs inside
 # xvpn_node_lan_cidrs on port 53. Names under these domains, *.local included, are resolved only by these servers
