@@ -180,6 +180,11 @@ def _lan_dns_errors(lan_dns, lan_nets, own, upstreams):
             elif addr.version != 4:
                 errors.append("xvpn_node_lan_dns: server %s: %s" % (addr, _V6_MSG))
             else:
+                if any(_parse_ip(u) == addr for u in (upstreams if isinstance(upstreams, list) else [])):
+                    errors.append(
+                        "xvpn_node_lan_dns: server %s is also a resolv.conf nameserver of the node: names outside the "
+                        "declared domains would reach it (a declared LAN server may not be a plain upstream)" % addr
+                    )
                 if not any(addr in n for n in lan_nets):
                     errors.append("xvpn_node_lan_dns: server %s is outside every xvpn_node_lan_cidrs entry" % addr)
                 if any(addr.version == n.version and addr in n for n in own):

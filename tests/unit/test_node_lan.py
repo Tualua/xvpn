@@ -247,6 +247,13 @@ class LanErrorsTest(unittest.TestCase):
     def test_loopback_upstream_passes(self):
         self.assertEqual(errs(["10.77.0.0/24"], [group()], upstreams=("127.0.0.53",)), [])
 
+    def test_server_equal_to_resolv_conf_nameserver(self):
+        self.one(
+            errs(["10.77.0.0/24"], [group(servers=("10.77.0.2",))], upstreams=("10.77.0.2",)),
+            "xvpn_node_lan_dns",
+            "also a resolv.conf nameserver",
+        )
+
     def test_server_outside_lan(self):
         self.one(errs(["10.77.0.0/24"], [group(servers=("10.99.0.53",))]), "xvpn_node_lan_dns", "10.99.0.53")
 
