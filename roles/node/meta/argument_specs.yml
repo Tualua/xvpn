@@ -63,7 +63,8 @@ argument_specs:
         default: /var/lib/xvpn/rw-panel/secrets/api-token
       xvpn_node_panel_pending_dir:
         description: >-
-          Directory on the Panel host (created by root, mode 0700) for the pending-apply marker <node>.pending. The
+          Directory on the Panel host (created by root, mode 0700) for the pending-apply marker of each node,
+          node-<sanitized name>-<sha256 of xvpn_node_name>.pending (unique per Panel node name). The
           marker is written before a change of the node profile or the node, and removed once the node confirmed a
           start that read the change; a run that failed or was interrupted in between leaves it, and the next run
           re-syncs the node and reports changed. Panel 3.4.11 has no field that proves which profile a node runs.
