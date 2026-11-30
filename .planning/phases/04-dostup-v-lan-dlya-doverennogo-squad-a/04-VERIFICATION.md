@@ -1,7 +1,7 @@
 ---
 phase: 04-dostup-v-lan-dlya-doverennogo-squad-a
-verified: 2026-11-30T12:00:00Z
-status: human_needed
+verified: 2026-11-30T17:00:00Z
+status: passed
 score: 4/4 must-haves verified
 covered_files:
   - .planning/phases/04-dostup-v-lan-dlya-doverennogo-squad-a/04-01-PLAN.md
@@ -18,40 +18,44 @@ covered_files:
   - extensions/molecule/shared/verify_client.yml
   - extensions/molecule/shared/verify_node_panel.yml
   - plugins/filter/node_lan.py
+  - plugins/module_utils/remnawave.py
   - plugins/modules/remnawave_config_profile.py
+  - plugins/modules/remnawave_node.py
   - roles/node/defaults/main.yml
   - roles/node/meta/argument_specs.yml
+  - roles/node/tasks/decommission.yml
   - roles/node/tasks/lan.yml
   - roles/node/tasks/main.yml
+  - roles/node/tasks/register.yml
   - roles/node/templates/config-profile.json.j2
-covered_digest: "v4:sha256:f66107b0d0e92ae330b7d058ce25b1bab44fe4931ebbe510993ff70170198a61"
+  - roles/node/vars/main.yml
+  - tests/unit/fake_panel.py
+  - tests/unit/test_node.py
+covered_digest: "v4:sha256:2c5043d1f17b082b4b0f7c7502ed35276903267e2d1426102245ab40195805b1"
 behavior_unverified: 0
 overrides_applied: 0
 re_verification:
-  previous_status: passed
+  previous_status: human_needed
   previous_score: 4/4
-  gaps_closed: []
+  gaps_closed:
+    - "CI на текущем дереве (единственный пункт human_verification прошлого отчёта)"
   gaps_remaining: []
   regressions: []
-human_verification:
-  - test: "Запушить 8 локальных коммитов ревью-фиксов (51506de..ee61003) и дождаться CI: molecule-container (сценарий node), molecule-node-vm, selfsteal, lint, gate"
-    expected: "Все прогоны success на текущем дереве; в сценарии node все негативы node-lan-* (включая заузенные подстроки в extensions/molecule/node/verify.yml и добавленный override xvpn_node_dns_upstreams_resolved) попадают в xvpn_negative_rejected"
-    why_human: "Подтверждающие CI-прогоны относятся к 11b6711 (origin/main), а не к текущему дереву. В контейнере разработки нет podman и ВМ, поэтому изменённые molecule-негативы здесь не выполнялись"
 ---
 
 # Фаза 4: Доступ в LAN для доверенного squad'а - отчёт о верификации
 
 **Цель фазы:** Оператор объявляет в inventory приватные подсети за нодой, и клиенты ноды через единственный инбаунд на 443 получают к ним доступ (по IP и внутренним именам); за пределами объявленных подсетей, включая саму ноду, ничего приватного не достижимо, что доказывают e2e-тесты.
-**Проверено:** 2026-11-30
-**Статус:** human_needed
-**Повторная верификация:** да, после восьми ревью-фиксов (предыдущий отчёт: passed, 4/4, устарел по отпечатку)
+**Проверено:** 2026-11-30 (код: 7726442; HEAD 47f40d6 отличается от него только двумя docs-коммитами ревью)
+**Статус:** passed
+**Повторная верификация:** да (прошлый отчёт: human_needed, устарел по отпечатку после гонки применения профиля и ревью-фиксов WR-05..WR-07, IN-05..IN-08)
 
 ## Границы доказательств
 
-- **CI доказывает 11b6711, не текущее дерево.** `gh run view 46305432516`: molecule-node-vm, success, `headSha 11b6711910e6...`. `git rev-parse origin/main` = `11b6711`. Восемь коммитов (51506de, 031baaf, 048ba9c, 86fc5ff, ce529e2, dd334f8, fc528e3, ee61003) локальны и не запушены.
-- **На текущем дереве выполнено:** `bash scripts/check.sh` (ansible-lint, yamllint, юнит-тесты, сборка коллекции): `check.sh: OK` (перезапущен в этой верификации). Предупреждения о дубликатах ключей в `scripts/selfsteal/render.yml` уже были и к фиксам не относятся.
-- **Не выполнялось нигде:** изменённые негативы `extensions/molecule/node/verify.yml` (контейнерный тир) и тир ВМ на текущем дереве. В контейнере нет podman и ВМ.
-- **Что фиксы не трогали:** `roles/node/templates/config-profile.json.j2`, `roles/node/tasks/lan.yml`, `extensions/molecule/node-vm/*`, `extensions/molecule/shared/*` не менялись с 11b6711 (`git diff 11b6711 HEAD` по `plugins roles extensions README.md` затрагивает 9 файлов, ни одного из перечисленных). Отрисованный профиль и e2e VM-тира прежние, поэтому доказательства по истинам 1-4 о поведении Xray и клиента остаются в силе.
+- **CI на текущем коде.** Подтверждено через `gh run view` на headSha 7726442: molecule-node-vm 46403186506 (alma10, oracle10, rocky10: success), lint 46403113835, gate 46403113939, selfsteal 46403113729, molecule-container 46403113829 (container, node, preflight: success). `git diff 7726442 HEAD` затрагивает только `04-REVIEW.md` и `04-REVIEW-DISPOSITION.md`.
+- **Локально:** `bash scripts/check.sh` (ansible-lint, yamllint, юнит-тесты, сборка коллекции) завершился `check.sh: OK`.
+- **Не менялось с 11b6711 (прошлого подтверждённого e2e):** `roles/node/templates/config-profile.json.j2`, `roles/node/tasks/lan.yml`, `extensions/molecule/shared/*`. В `extensions/molecule/node-vm/verify.yml` изменён только комментарий. Профиль Xray и e2e-матрица прежние.
+- **Не выполнялось в этой сессии:** сами molecule-прогоны (нет podman и ВМ); опора на CI-прогоны выше.
 
 ## Достижение цели
 
@@ -59,68 +63,71 @@ human_verification:
 
 | # | Истина | Статус | Доказательства |
 |---|--------|--------|----------------|
-| 1 | Непустой `xvpn_node_lan_cidrs` включает LAN на существующем инбаунде (443); второго инбаунда и новых портов нет | VERIFIED | Шаблон профиля не менялся после 11b6711: один элемент `inbounds`, LAN-ветка меняет только `outbounds`/`routing`/`dns`. `xvpn_node_lan_cidrs: []` по умолчанию. Shape-assert `verify_node_panel.yml` (CI 11b6711). Ревью-фиксы только ужесточают валидацию |
-| 2 | Клиент достигает хоста в объявленной подсети по IP и по имени через LAN-DNS | VERIFIED (CI на 11b6711) | `client-lan-ip`, `client-lan-name` в `verify_client.yml`, молекула node-vm run 46305432516: success x3 платформы. Файлы теста и шаблон не менялись. WR-01 (отказ, если LAN DNS-сервер совпадает с nameserver из resolv.conf) не затрагивает стенд: LAN-хост 10.77.0.x не является upstream ВМ (вывод по чтению диффа, не прогоном) |
-| 3 | Не достижимы own-адреса ноды (LAN-IP, 127.0.0.1:22), link-local, приватное вне подсетей, в т.ч. через домены; нода без LAN блокирует всё приватное | VERIFIED (CI на 11b6711) | Порядок own BLOCK, затем LAN DIRECT, затем blocked закреплён шаблоном и модулем (`enforce_own_and_lan`, `enforce_dns`). Фиксы усилили: WR-02 запрещает инбаунд с тегом `xvpn-dns` (assert в `tasks/main.yml:54` и проверка в модуле `remnawave_config_profile.py:367`), WR-03 отвергает LAN 169.254.0.0/16 (`node_lan.py` `_NO_LAN_V4`). Ослабления нет: проверки только добавлены |
-| 4 | Позитивные и негативные e2e входят в Molecule VM-тир и проходят | VERIFIED (CI на 11b6711), оговорка | VM-тир на 11b6711 прошёл на 3 платформах. Негативы валидации контейнерного тира (`node`) изменены в 86fc5ff/ce529e2 и на текущем дереве не запускались, см. ниже |
+| 1 | Непустой `xvpn_node_lan_cidrs` включает LAN на существующем инбаунде (443); второго инбаунда и новых портов нет | VERIFIED | Шаблон профиля не менялся: один элемент `inbounds`, LAN-ветка меняет `outbounds`/`routing`/`dns`. `xvpn_node_lan_cidrs: []` по умолчанию. Shape-assert в `verify_node_panel.yml`, node-vm 46403186506 success |
+| 2 | Клиент достигает хоста в объявленной подсети по IP и по внутреннему имени через LAN-DNS | VERIFIED | Кейсы `client-lan-ip`, `client-lan-name` в `shared/verify_client.yml`; node-vm success на 3 платформах (HEAD-код) |
+| 3 | Не достижимы own-адреса ноды (LAN-IP, 127.0.0.1:22), link-local, приватное вне подсетей, в т.ч. через домены; нода без LAN блокирует всё приватное | VERIFIED | Порядок own BLOCK, LAN DIRECT, blocked закреплён шаблоном и модулем (`enforce_own_and_lan`, `enforce_dns`); негативы VM-тира и selfsteal-gate (реальный Xray) success. WR-02/WR-03 лишь добавили запреты |
+| 4 | Позитивные и негативные e2e входят в Molecule VM-тир и проходят | VERIFIED | node-vm 46403186506 и пять предшествующих зелёных прогонов (46361630754, 46366010990, 46370088053, 46390940377, 46396515309): 18 платформенных прогонов подряд success; контейнерный сценарий `node` с изменёнными негативами тоже success (46403113829) |
 
-**Счёт:** 4/4 истин проверено (поведение Xray и клиента доказано CI на 11b6711 и не изменено правками). Поведенческих истин без теста: 0.
+**Счёт:** 4/4. Поведенческих истин без теста: 0.
 
-### Проверка, что ревью-фиксы не сломали must-have
+### Гонка применения профиля (11b6711 -> 4564c50 и далее)
 
-| Фикс | Что изменено | Проверка на текущем дереве | Риск |
-|------|--------------|----------------------------|------|
-| WR-01 51506de | ранний отказ при совпадении LAN DNS-сервера с nameserver resolv.conf | юнит-тест `test_server_equal_to_resolv_conf_nameserver`; check.sh OK. В негативах `node-lan-dns-*` добавлен `xvpn_node_dns_upstreams_resolved: ["192.0.2.53"]`, чтобы отказ шёл по заявленной причине | низкий; сам CI не запускался |
-| WR-02 031baaf | запрет тега `xvpn-dns` для инбаунда | юнит-тест `test_inbound_with_dns_tag_fails`; assert в `main.yml` | низкий |
-| WR-03 048ba9c | LAN 169.254.0.0/16 отвергается | юнит-тесты; README описывает правило | низкий |
-| WR-04 86fc5ff | негативы привязаны к причине отказа | все 8 подстрок найдены статически в сообщениях `node_lan.py`: `is not inside a private`, `host bits must be zero`, `is outside every`, `is an own address`, `bare lowercase name`, `is empty: declare the LAN subnets first`, ` overlaps %s`, `overlaps the loopback range 127.0.0.0/8` | средний: поведение в molecule не доказано |
-| IN-01 fc528e3, IN-02 ee61003 | сообщения об ошибках (zone id, битые факты) | юнит-тесты, check.sh OK | низкий |
-| IN-03 dd334f8, IN-04 ce529e2 | документация CGNAT, имя перекрытого диапазона в ошибке | check.sh OK, подстроки совпадают с сообщением | низкий |
+Ночной прогон 46349308992 (oracle10): LAN оставался достижимым после переключения профиля на no-LAN, так как роль возвращалась раньше, чем нода применила профиль (`isConnected` не меняется при пуше профиля).
+
+| Элемент | Проверка в коде | Статус |
+|---------|-----------------|--------|
+| `wait_applied` в `plugins/modules/remnawave_node.py` | Читал реализацию: ждёт, пока нет летящего start-job (`isConnecting` false, `isConnected` true), запоминает `lastStatusChange`, шлёт `POST /actions/restart` с `forceRestart=false`, ждёт завершения job после запроса. Не оставшийся без подтверждения job приводит к `fail_json` с диагностикой | VERIFIED |
+| Включение при изменениях | `if p["wait_applied"] or changed or pending` внутри `wait_connected`; роль передаёт `wait_applied: xvpn_node_profile is changed` (`register.yml`) | VERIFIED |
+| Маркер pending-apply (WR-05) | `mark_apply_pending` до PATCH профиля и узла, `_clear` только после подтверждённого re-sync; повторный запуск подхватывает маркер и сообщает `changed` | VERIFIED |
+| WR-06 | `os.makedirs(..., exist_ok=True)`, проверка, что каталог не symlink, запись через `mkstemp` + `os.replace` | VERIFIED |
+| WR-07 | `completes = pending and (check_mode or wait_connected)`: без завершения применения маркер остаётся и `changed` не ставится | VERIFIED |
+| IN-06 | модуль отказывает при `wait_retries < 3` с `wait_connected`; роль проверяет `xvpn_node_connect_retries >= 3` | VERIFIED |
+| IN-07 | файл маркера `node-<tag[:64]>-<sha256(name)>.pending` (`roles/node/vars/main.yml`) | VERIFIED |
+| IN-08 | assert: каталог непустой, абсолютный, не `/`, без компонент `.`/`..` (`tasks/main.yml`) | VERIFIED |
+| IN-05 / юнит-тесты | `fake_panel.py` моделирует устаревший start-job; `tests/unit/test_node.py` (+271 строка) входит в `check.sh` (OK). Фиксер проверил мутациями | VERIFIED |
+| Статистика | 6 подряд зелёных node-vm, 18 платформенных прогонов; исходный сбой был редким (~1 из 6) | достаточно, остаточный риск низкий |
 
 ### Обязательные артефакты
 
 | Артефакт | Статус | Детали |
 |----------|--------|--------|
-| `roles/node/templates/config-profile.json.j2` | VERIFIED | не менялся после 11b6711 |
+| `roles/node/templates/config-profile.json.j2` | VERIFIED | не менялся после 11b6711, wired через `register.yml` |
 | `roles/node/tasks/lan.yml` | VERIFIED | не менялся |
-| `plugins/filter/node_lan.py` | VERIFIED | валидация ужесточена, юнит-тесты и check.sh проходят |
-| `plugins/modules/remnawave_config_profile.py` | VERIFIED | добавлена проверка тега `xvpn-dns` в `enforce_dns` |
-| `extensions/molecule/node-vm/*`, `shared/*` | VERIFIED | не менялись |
-| `extensions/molecule/node/verify.yml` | VERIFIED статически, не прогнан | синтаксис проходит lint; поведение ждёт CI |
-| `README.md`, `argument_specs.yml`, `defaults/main.yml` | VERIFIED | добавлена заметка о CGNAT |
+| `plugins/filter/node_lan.py` | VERIFIED | валидация ужесточена (WR-01/03, IN-01/02/04), юнит-тесты проходят |
+| `plugins/modules/remnawave_config_profile.py` | VERIFIED | enforce-проверки, маркер |
+| `plugins/modules/remnawave_node.py`, `module_utils/remnawave.py` | VERIFIED | substantive, подключены ролью (`register.yml`, `decommission.yml`) |
+| `extensions/molecule/node-vm/*`, `shared/*`, `node/verify.yml` | VERIFIED | прогнаны в CI на 7726442 |
+| `README.md`, `argument_specs.yml`, `defaults/main.yml` | VERIFIED | добавлены CGNAT-заметка и `xvpn_node_panel_pending_dir` |
 
 ### Покрытие требований
 
-| Требование | Статус | Доказательства |
-|-----------|--------|----------------|
-| LAN-01 | SATISFIED | один инбаунд 443, список из `xvpn_node_lan_cidrs` |
-| LAN-02 | SATISFIED | `client-lan-ip`, `client-lan-name` (CI 11b6711) |
-| LAN-03 | SATISFIED | own BLOCK, 16 негативов VM-тира (CI 11b6711), новые валидации WR-02/WR-03 |
-| LAN-04 | SATISFIED | e2e в node-vm на 3 платформах (CI 11b6711) |
+| Требование | Источник (PLAN) | Статус | Доказательства |
+|-----------|-----------------|--------|----------------|
+| LAN-01 | 04-02, 04-03, 04-04 | SATISFIED | один инбаунд 443, список из `xvpn_node_lan_cidrs` |
+| LAN-02 | 04-02, 04-03, 04-04 | SATISFIED | `client-lan-ip`, `client-lan-name`, node-vm success |
+| LAN-03 | 04-01, 04-02, 04-03, 04-04 | SATISFIED | own BLOCK, негативы VM-тира и selfsteal, валидации WR-02/WR-03 |
+| LAN-04 | 04-04 | SATISFIED | e2e в node-vm на 3 платформах |
 
-Все четыре ID (LAN-01..04) заявлены в PLAN и значатся в REQUIREMENTS.md как Complete. Осиротевших требований Фазы 4 нет.
-
-### Решение по замечаниям ревью
-
-04-REVIEW-DISPOSITION.md: 0 из 8 открыты, 04-REVIEW.md чистый. Расхождений с кодом нет: все восемь фиксов присутствуют в дифе 11b6711..HEAD.
-
-### Безопасность (04-SECURITY.md)
-
-22/22 угроз закрыты. Остаётся одно неблокирующее наблюдение аудитора: проверки тега `xvpn-dns` и закрепления DNS-DIRECT в модуле выполняются только при непустом `required_dns`. Фикс WR-02 частично закрывает вектор (assert в роли отвергает тег независимо от `required_dns`), а без LAN DNS правило DNS-DIRECT не создаётся. Остаточный риск: вручную подсунутый override с dns-правилом при пустом `required_dns` модуль не проверит. Цель фазы не нарушает.
+Все четыре ID заявлены в PLAN-frontmatter и отмечены Complete в REQUIREMENTS.md. Осиротевших требований Фазы 4 нет.
 
 ### Антипаттерны
 
-TBD/FIXME/XXX в изменённых коммитами файлах не добавлялись (дифф прочитан целиком). Заглушек нет.
+TBD/FIXME/XXX в изменённых коммитами файлах нет. Заглушек нет: новые функции содержательны и покрыты юнит-тестами.
+
+### Ревью, UAT, безопасность
+
+- 04-REVIEW.md (инкрементальное ревью фиксов 2614c68, 023be9a, c9d107c, e9e5228): `status: clean`, 0 замечаний. 04-REVIEW-DISPOSITION.md: 15 найденных, 0 открыто.
+- 04-UAT.md: 14/14 (пункт 14, CI после ревью-фиксов, подтверждён пользователем).
+- 04-SECURITY.md: 22/22 угроз закрыто.
+- **T-04-05 (принятый риск: один PATCH + рестарт на ноду при апгрейде).** Суть сохраняется. Изменение: после PATCH измененной ноды роль шлёт один `POST /actions/restart` с `forceRestart=false`; нода перезапускает Xray только при отличии хэша конфига, то есть дополнительного разрыва сессий для неизменного конфига нет. Маркер добавляет повторный re-sync лишь после прерванного запуска; неизменённый прогон маркера не находит и остаётся `changed=0`. Риск не расширился. Заметка о маркере и файле на Panel-хосте (`/var/lib/xvpn-node-sync`, 0700) относится к новой поверхности: она локальна для root и защищена проверкой symlink.
 
 ### Требуется проверка человеком
 
-1. **CI на текущем дереве.** Запушить восемь локальных коммитов и убедиться, что молекульные прогоны (`molecule-container` сценарий node, `molecule-node-vm`, `selfsteal`, `lint`, `gate`) зелёные. Ожидание: все негативы `node-lan-*` рассматриваются как отвергнутые по заявленной причине. Почему не автоматически: в контейнере разработки нет podman и ВМ. Цель фазы по сути достигнута (поведение на VM-стенде не менялось), но изменённые негативы без CI-прогона остаются недоказанными.
-
-UAT (04-UAT.md): 13/13, из них проверка README пройдена пользователем.
+Нет. Прошлый пункт (CI на текущем дереве) закрыт зелёными прогонами на 7726442.
 
 ### Итог
 
-Цель достигнута по кодовой базе: шаблон профиля, роль LAN и e2e VM-тира с 11b6711 не менялись, ревью-фиксы только ужесточают валидацию и не ослабляют ни одно ограничение, локальный `scripts/check.sh` проходит. Статус `human_needed` выставлен только потому, что подтверждающие CI-прогоны относятся к 11b6711, а изменённые molecule-негативы на текущем дереве не запускались. Блокеров и пробелов нет; после зелёного CI статус становится `passed`.
+Цель достигнута: профиль и LAN-ветка не изменились и доказаны e2e на трёх платформах, гонка применения профиля закрыта подтверждением применения (`wait_applied`) и маркером, юнит-тесты воспроизводят гонку, `check.sh` и все пять CI-воркфлоу зелёные на текущем коде. Блокеров и пробелов нет.
 
 ---
 
