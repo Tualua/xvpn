@@ -96,6 +96,7 @@ and defaults; review finding IN-03).
    an unpinned outbound would pass the module and bypass the own BLOCK. The source is the trusted
    operator, so T-04-03 and T-04-17 stay closed. Backlog candidate: check the inbound tag and
    refuse a dns rule when `required_dns` is empty.
+   **Closed 2026-11-30 by quick task 261130-fwi** (`fcd8061`): with `required_dns` empty the module refuses any inbound tagged `xvpn-dns`, any rule whose inboundTag contains it, any rule targeting `DNS-DIRECT` and any `DNS-DIRECT` outbound, before any Panel write; unit tests `test_nodns_*` (mutation-checked).
 2. **Fixes without CI.** WR-02, WR-03, WR-04 and IN-01..IN-04 exist in code and pass local unit
    tests only. The changed molecule cases `node-lan-*` (WR-04, IN-04) can be confirmed only by a
    `molecule-container` run after a push.

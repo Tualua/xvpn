@@ -5,10 +5,10 @@ current_phase: 5
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: planning
 stopped_at: Phase 04 complete, ready to plan Phase 5
-last_updated: "2026-11-29T21:01:38.361Z"
+last_updated: "2026-11-30T11:46:46.760Z"
 last_activity: 2026-11-29
 last_activity_desc: Phase 04 complete, transitioned to Phase 5
-state_head: 930cd063fa181424230198ea3301e14aa2af988a
+state_head: 42d55ba0cd66a1ce2b06265ea24431d62b498f5a
 progress:
   total_phases: 5
   completed_phases: 4
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 Phase: 5 — Эксплуатация, hardening и готовность к публикации
 Plan: Not started
 Status: Ready to plan
-Last activity: 2026-11-29 — Phase 04 complete, transitioned to Phase 5
+Last activity: 2026-11-30 - Completed quick task 261130-fwi: refuse any DNS path in a profile override when no LAN DNS is declared
 
 Progress: [████████░░] 80%
 
@@ -177,7 +177,7 @@ None yet.
 - [Phase 3] Open info findings in 03-REVIEW-DISPOSITION.md: IN-01 (DNS rebinding between routing lookup and freedom dial; optional freedom finalRules), IN-02 (`/api/keygen` skips the version guard), IN-03 (loose Panel source regex, strict mtime `>` in restart_stale.yml).
 - [Phase 3] `--check` on a never-deployed node cannot complete (no service users/dirs/cert yet); documented in examples/gitlab-deploy; only the home-root probe was fixed (d102b09).
 - [Phase 4] Closed 2026-11-30: UAT 14/14, VERIFICATION passed, SECURITY 22/22, all 15 review findings fixed, CI green on 7726442 (incl. molecule-node-vm 46403186506).
-- [Phase 4] 04-SECURITY.md: 22/22 threats closed (ASVS L1). Auditor observation for the backlog: on a node without LAN DNS the module skips the dns-tag inbound check and the DNS-DIRECT pin (`required_dns` empty), so a deliberate operator override could route around the own BLOCK (remnawave_config_profile.py:284,367,446).
+- [Phase 4] 04-SECURITY.md: 22/22 threats closed (ASVS L1); the auditor observation (DNS path in an override on a node without LAN DNS) is closed by quick task 261130-fwi.
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
 
 ### Quick Tasks Completed
@@ -196,6 +196,7 @@ None yet.
 | 10 | VM prepare installs tar (Oracle Linux 10 box lacks it; Pebble unarchive failed) | 2026-11-27 | 2d08b00 | — |
 | 11 | Preflight argument_specs default lists OracleLinux (review WR-02) | 2026-11-27 | a7d502a | — |
 | 12 | ci(gate): run gate/gitleaks on every push, lint and Molecule keep the skip (WR-01) | 2026-11-28 | f6f6786 | — |
+| 261130-fwi | Refuse any DNS path in a profile override when no LAN DNS is declared (phase 04 auditor observation) | 2026-11-30 | 42d55ba | [261130-fwi-close-security-auditor-observation-confi](./quick/261130-fwi-close-security-auditor-observation-confi/) |
 
 ## Deferred Items
 
