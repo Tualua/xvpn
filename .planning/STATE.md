@@ -162,6 +162,7 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-03: node_lan_errors validates IPv4-only LAN, one message per bad input, each starting with the variable name
 - [Phase 04]: 04-04: LAN stand listeners join the namespace through NetworkNamespacePath units (ip netns exec keeps ifconfig_t, bind fails with EACCES; Rocky denies the /sys mount of ip -n)
 - [Phase 04]: 04-04: verify files avoid regex backslashes (Jinja does not decode escapes in folded scalars): character classes and backreference-free replacements
+- [Phase 04]: Post-phase fix: remnawave_node never trusts isConnected after a change (Panel 3.4.11 applies profiles through async start jobs); wait_applied re-syncs with a non-forced restart and waits for a new start job; a pending-apply marker on the Panel host (xvpn_node_panel_pending_dir) carries an unconfirmed apply to the next run
 
 ### Pending Todos
 
@@ -175,7 +176,7 @@ None yet.
 - [Phase 2] Deferred UAT follow-up: automated test for scripts/ci_watch.sh cancelled-run and dispatch branches (02-UAT.md, test 9).
 - [Phase 3] Open info findings in 03-REVIEW-DISPOSITION.md: IN-01 (DNS rebinding between routing lookup and freedom dial; optional freedom finalRules), IN-02 (`/api/keygen` skips the version guard), IN-03 (loose Panel source regex, strict mtime `>` in restart_stale.yml).
 - [Phase 3] `--check` on a never-deployed node cannot complete (no service users/dirs/cert yet); documented in examples/gitlab-deploy; only the home-root probe was fixed (d102b09).
-- [Phase 4] All review findings fixed locally (WR-01..WR-04, IN-01..IN-04; 04-REVIEW-FIX.md, 04-REVIEW-DISPOSITION.md: 0 open). Not pushed: the changed molecule `node` negatives (extensions/molecule/node/verify.yml) are confirmed only by CI. 04-VERIFICATION.md predates these fixes. CGNAT 100.64.0.0/10 stays an allowed LAN range by decision, risk documented in README and argument_specs.
+- [Phase 4] Closed 2026-11-30: UAT 14/14, VERIFICATION passed, SECURITY 22/22, all 15 review findings fixed, CI green on 7726442 (incl. molecule-node-vm 46403186506).
 - [Phase 4] 04-SECURITY.md: 22/22 threats closed (ASVS L1). Auditor observation for the backlog: on a node without LAN DNS the module skips the dns-tag inbound check and the DNS-DIRECT pin (`required_dns` empty), so a deliberate operator override could route around the own BLOCK (remnawave_config_profile.py:284,367,446).
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
 
