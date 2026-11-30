@@ -1,97 +1,110 @@
 ---
 phase: 04-dostup-v-lan-dlya-doverennogo-squad-a
-fixed_at: 2026-11-30T09:21:43Z
+fixed_at: 2026-11-30T15:30:00Z
 review_path: /workspaces/xvpn/.planning/phases/04-dostup-v-lan-dlya-doverennogo-squad-a/04-REVIEW.md
 iteration: 1
-findings_in_scope: 3
-fixed: 3
+findings_in_scope: 4
+fixed: 4
 skipped: 0
 status: all_fixed
 ---
 
 # Phase 4: Code Review Fix Report
 
-**Fixed at:** 2026-11-30T09:21:43Z
-**Source review:** /workspaces/xvpn/.planning/phases/04-dostup-v-lan-dlya-doverennogo-squad-a/04-REVIEW.md (incremental review of fix 4564c50)
+**Fixed at:** 2026-11-30T15:30:00Z
+**Source review:** /workspaces/xvpn/.planning/phases/04-dostup-v-lan-dlya-doverennogo-squad-a/04-REVIEW.md (incremental review of fixes 655a3fc, 79bb3aa, ec45671)
 **Iteration:** 1
 
 **Summary:**
-- Findings in scope: 3 (WR-05, IN-05, IN-06; fix_scope all)
-- Fixed: 3
+- Findings in scope: 4 (WR-06, WR-07, IN-07, IN-08; fix_scope all)
+- Fixed: 4
 - Skipped: 0
 
-The counts above cover this pass only. Entries marked "(earlier pass)" under Fixed Issues (WR-01..WR-04, IN-01..IN-04) were fixed and committed before this pass and are carried forward so the per-finding ledger keeps them.
+The counts above cover this pass only. Entries marked "(earlier pass)" under Fixed Issues (WR-01..WR-05, IN-01..IN-06) were fixed and committed in earlier passes. They are carried forward so that the per-finding ledger keeps them.
 
-**Verification location:** all edits and commits were made in the main checkout, on `main`. No worktree was used: the orchestrator asked for the main working tree. The local gate `bash scripts/check.sh` (ansible-lint, yamllint, argument_specs, check_no_log, unit tests against the fake Panel, syntax-check, collection build) passed (rc=0, `unit: OK`, `check.sh: OK`) after each of the three commits. Its only lint output is the two existing `jinja[spacing]` warnings in `roles/edge/tasks/decoy.yml`, which do not fail the gate. gitleaks is not installed locally; CI enforces it. Molecule cannot run in this container (no podman, no VMs). Nothing was pushed and no CI run was dispatched.
+**Marker guarantees kept:** the marker is still created before any Panel write (profile POST/PATCH, node create/PATCH). It is still removed only after a confirmed re-sync (`wait_applied` returned). Nothing is written or removed in check mode. An unchanged run without a marker still sends no restart and stays changed=0. The existing WR-05/IN-05 marker tests pass unchanged.
+
+**Verification location:** all edits and commits were made in the main checkout, on `main`. No worktree was used, because the orchestrator asked for the main working tree. The local gate `bash scripts/check.sh` (ansible-lint, yamllint, argument_specs, check_no_log, unit tests against the fake Panel, syntax-check, collection build) passed after each of the four commits (rc=0, `unit: OK`, `check.sh: OK`). Its only lint output is the two existing `jinja[spacing]` warnings in `roles/edge/tasks/decoy.yml`, which do not fail the gate. gitleaks is not installed locally; CI enforces it. Molecule cannot run in this container (no podman, no VMs). Nothing was pushed and no CI run was dispatched.
+
+**Verified locally:**
+- WR-06: the new unit tests fail on the old code (FileExistsError from the simulated race, 16 parallel threads, a symlink accepted) and pass on the fix.
+- WR-07: the new unit test fails on the old code and passes on the fix.
+- IN-07: the rendered paths for `de.1`, `de-1`, `de 1`, `-x`, `..`, `a/b` and `node-1` were checked with a throwaway playbook. All are distinct and contain only `[A-Za-z0-9_-]` after the `node-` prefix.
+- IN-08: the new assert was run against `''`, `/`, `///`, `relative/dir`, `/var/lib/../etc`, `/var/./lib` and null (all refused) and against `/var/lib/xvpn-node-sync`, `/var/lib/xvpn-node-sync/` and `/srv/..x/a` (all accepted).
 
 **Needs the VM run (molecule-node-vm, orchestrator):**
-- The marker on a real Panel host: the root-owned directory `/var/lib/xvpn-node-sync` (0700) and the `<node>.pending` file are created under SELinux enforcing on the delegated Panel task. The LAN-off and "LAN on again" legs must still block the LAN after the profile change.
-- The idempotence converge still reports changed=0. The side_effect assertions `not xvpn_node_registration.changed` still hold for unchanged runs.
-- The new `Node | validate the Panel wait budget` assert passes with the scenario values (default 30, and 3 in side_effect).
-- Behavior change to watch: in a run that changes the profile, the registration task now reports `changed` (it completes the pending apply). No current molecule assertion expects it to be unchanged in such a run (checked by grep).
+- The marker on a real Panel host under SELinux enforcing, with the new file name `node-<tag>-<sha256>.pending` in `/var/lib/xvpn-node-sync`.
+- A multi-node first install (several nodes delegating to one Panel host in parallel) completes without a marker-directory error. The unit tests model this race; only the VM exercises it for real.
+- The new `Node | validate the pending-apply marker directory` assert passes with the scenario values (default directory).
+- Idempotence converge stays changed=0. The side_effect assertions `not xvpn_node_registration.changed` hold.
 
 ## Fixed Issues
 
+### WR-06: Concurrent first runs of several nodes race on creating the marker directory
+
+**Files modified:** `plugins/module_utils/remnawave.py`, `plugins/modules/remnawave_config_profile.py`, `tests/unit/test_client.py`
+**Commit:** 2614c68
+**Status:** fixed
+**Applied fix:** `mark_apply_pending` drops the `isdir` check before `makedirs`. It now calls `os.makedirs(directory, 0o700, exist_ok=True)`, which is race-free because an existing directory is not an error. After that it refuses (`OSError ENOTDIR`) when the path is a symlink or not a directory, because the module runs as root. The module documentation states both behaviors.
+**Tests:** these were added to `ApplyPendingMarkerTest` in `tests/unit/test_client.py`:
+- `test_directory_created_by_a_concurrent_run_is_not_an_error` deterministically reproduces the race: a wrapped `os.makedirs` lets "another worker" create the directory first.
+- `test_parallel_first_runs_all_write_their_marker` starts 16 threads behind a barrier.
+- `test_symlinked_directory_is_refused` and `test_file_in_place_of_the_directory_is_refused` cover the refusals.
+
+On the old code the first three fail (FileExistsError [Errno 17], an error collected from the threads, and a symlink that was accepted).
+
+### WR-07: `changed` reports a completed pending apply when nothing was completed (`wait_connected: false`, not check mode)
+
+**Files modified:** `plugins/modules/remnawave_node.py`, `tests/unit/test_node.py`
+**Commit:** 023be9a
+**Status:** fixed: requires human verification (logic change in `changed` semantics)
+**Applied fix:** `completes = pending and (module.check_mode or p["wait_connected"])`, followed by `exit_json(changed=changed or completes, ...)`. In check mode a present marker still reports changed whatever `wait_connected` is; the role runs check mode with `wait_connected: false`. With `wait_connected` false outside check mode, the marker is kept and does not set changed. The `apply_pending_file` option text and the `changed` return documentation now state this. Role behavior is unchanged, because outside check mode the role always waits.
+**Tests:** `test_pending_marker_without_wait_completes_nothing_and_is_not_a_change`. With a marker present, no wait and an unchanged node, two runs both return changed=false, send no write and no restart, and keep the marker. Check mode still reports changed. The test fails on the old code.
+
+### IN-07: Marker file is keyed by the sanitized tag, not by the Panel-unique node name
+
+**Files modified:** `roles/node/vars/main.yml`, `roles/node/meta/argument_specs.yml`, `README.md`
+**Commit:** c9d107c
+**Status:** fixed
+**Applied fix (chosen approach: key by an injective encoding of the node name):** `xvpn_node_apply_pending_file` is now `<dir>/node-<xvpn_node_tag_sanitized[:64]>-<xvpn_node_name | hash('sha256')>.pending`:
+- The sha256 of the Panel node name, which is unique in the Panel, separates `de.1`, `de-1` and `de 1`.
+- The sanitized tag stays as a readable prefix, so operators can find the file.
+- The fixed `node-` prefix keeps a leading `-` out, and both parts use only `[A-Za-z0-9_-]`, so the name contains no `/` and no `..`.
+- A trailing `/` of the directory is stripped.
+
+The payload check alternative was not used. The profile module does not know the node name, so a payload match would need a second identity in the marker, while a collision-free file name removes the shared-marker case outright. The choice is documented in vars/main.yml, argument_specs and the README.
+**Note:** a marker left under the old `<tag>.pending` name, written by an unreleased build of this phase, is no longer read. No release ever shipped that name.
+
+### IN-08: An empty `xvpn_node_panel_pending_dir` puts markers into `/` instead of disabling them
+
+**Files modified:** `roles/node/tasks/main.yml`, `roles/node/meta/argument_specs.yml`, `roles/node/defaults/main.yml`, `README.md`
+**Commit:** e9e5228
+**Status:** fixed
+**Applied fix (chosen option: refuse in the role):** a new `Node | validate the pending-apply marker directory` assert runs with `xvpn_node_register`, which also covers decommission because decommission requires `xvpn_node_register`. It requires a non-empty absolute path that is not `/` after stripping trailing slashes and contains no `.` or `..` component (`search('/[.][.]?/')`, with no backslashes, following the role convention). The role always keeps the marker and cannot disable it. The module keeps its documented "empty disables the marker" for direct module users, so the two do not conflict: the role never passes an empty path. The choice is documented in argument_specs, defaults and the README.
+
 ### WR-05: Failed apply confirmation is never retried — a re-run reports success while the node may still run the old profile
 
+(earlier pass)
 **Files modified:** `plugins/module_utils/remnawave.py`, `plugins/modules/remnawave_config_profile.py`, `plugins/modules/remnawave_node.py`, `roles/node/tasks/register.yml`, `roles/node/tasks/decommission.yml`, `roles/node/defaults/main.yml`, `roles/node/vars/main.yml`, `roles/node/meta/argument_specs.yml`, `README.md`, `tests/unit/test_config_profile.py`, `tests/unit/test_node.py`
 **Commit:** 655a3fc
-**Status:** fixed: requires human verification (logic change; VM run needed)
-
-**Panel-side signal: none is sound (checked against upstream `remnawave/backend` tag 3.4.11, fetched from GitHub raw):**
-- `libs/contract/models/config-profile.schema.ts` exposes `updatedAt`. In `prisma/schema.prisma`, `ConfigProfiles.updatedAt` is `@updatedAt`, set by the backend when `updateConfigProfileTransactional` writes the profile. `libs/contract/models/nodes.schema.ts` exposes `isConnected`, `isConnecting`, `lastStatusChange`, `lastStatusMessage`, `updatedAt`, `xrayUptime` and `versions`. None of them is a config hash or a profile revision.
-- In `src/queue/_nodes/processors/start-node.processor.ts`, a job first writes `isConnecting: true`, then reads the profile through `GetPreparedConfigWithUsersQuery`, calls `startXray` and only then writes `lastStatusChange: new Date()` with `isConnecting: false`. `start-all-nodes-by-profile.processor.ts` follows the same order and does not check `isConnecting`.
-- So a job that read the profile before the PATCH and ended after it has `lastStatusChange > updatedAt`. That is exactly the interleaving that leaks: a run that follows an interrupted one would see "applied" and skip the re-sync. Comparing `lastStatusChange` with the profile `updatedAt` is a necessary condition but not a sufficient one. Both sides are Panel clocks, so the clock source is not the problem: the semantics are. `node.updatedAt` changes on every `UpdateNodeCommand`, so it also marks only the end of the last job. `xrayUptime` comes from the node's cache and resets only when Xray restarts, which happens only when the config hash changes. It is wrong both ways: a stale job after a remnanode restart starts Xray anew on the old config, and a change that leaves the hash unchanged never restarts it.
-
-**Chosen alternative (the safest one available):** a pending-apply marker on the Panel host, managed by the modules themselves so that the order of operations holds:
-- `remnawave_config_profile` takes a new `apply_pending_file`. It creates the marker atomically (file 0600, a missing parent directory 0700) before the POST or PATCH of the profile, so an interruption at any point after the Panel accepted the write leaves the marker behind. Nothing is written in check mode, for an unchanged profile or for `absent`. If the marker cannot be written, the module fails before the write.
-- `remnawave_node` takes the same option. It creates the marker before its own create or PATCH. While the marker exists it re-syncs the node exactly like `wait_applied` (settle, non-forced restart, observed job end). It removes the marker only after that confirmation. A failed or interrupted wait keeps it. With `wait_connected` false or in check mode the marker is kept. `absent` removes it.
-- The role adds `xvpn_node_panel_pending_dir` (default `/var/lib/xvpn-node-sync`). The directory is outside `/var/lib/xvpn`, whose file context is made equivalent to `/home`. The internal `xvpn_node_apply_pending_file` is `<dir>/<xvpn_node_tag_sanitized>.pending`. The role passes it to the profile task, the node task and the decommission node task. `wait_applied: xvpn_node_profile is changed` stays as belt and braces.
-
-**`changed` semantics (stated and justified):** the node task reports `changed` when it completed a pending apply. In that case the module removed the marker and requested a start that may restart Xray if the config hash differs, so the run did corrective work. The same holds in the normal run that changes the profile: the marker was written by the profile task in that run, and that run is changed anyway. A run without a marker sends no restart and stays changed=0, so idempotence holds: the run after a completed re-sync finds no marker. In check mode a present marker reports `changed` without any write.
-
-**Residual risk:** the marker lives on the Panel host. A rebuilt Panel host loses it, but such a run reconciles the profile anyway. Two node names that differ only in characters outside `[A-Za-z0-9_-]` share a marker file. Their default inbound tags collide too, so such a pair already conflicts. The blind spot from the debug record (three overlapping jobs) is unchanged.
-
-**Tests:** `test_apply_pending_marker_is_written_before_the_patch_only` (the profile module writes no marker when unchanged or in check mode, the marker exists when a refused PATCH arrives, and its modes are 0600/0700). In `test_node.py`: `test_failed_confirmation_keeps_the_marker_and_the_next_run_re_syncs` (run 1 times out, run 2 with an unchanged profile re-syncs and reports changed, run 3 sends nothing and is changed=0), `test_node_write_leaves_the_marker_until_confirmed`, `test_pending_marker_in_check_mode_reports_changed_and_keeps_it`, `test_absent_removes_the_marker`. Mutation: dropping the marker trigger (`or pending`) fails 3 tests, among them the race test `test_interrupted_run_with_a_stale_job_re_syncs_on_the_next_run` added under IN-05.
+**Applied fix:** a pending-apply marker on the Panel host. It is created atomically before any profile or node write and removed by `remnawave_node` only after a confirmed re-sync. A run interrupted in between re-syncs the node on the next run and reports changed. The role variable is `xvpn_node_panel_pending_dir`. Panel 3.4.11 has no field that proves which profile a node runs (checked against upstream).
+**Status:** fixed: requires human verification (logic change; VM run needed).
 
 ### IN-05: Unit tests do not model the race they claim to pin
 
+(earlier pass)
 **Files modified:** `tests/unit/fake_panel.py`, `tests/unit/test_node.py`
 **Commit:** 79bb3aa
+**Applied fix:** the fake Panel models the 3.4.11 start-job contract. A job reads the profile when it starts. A restart is merged or dropped while a START_NODE job exists. A profile PATCH starts profile jobs that are rejected while another job runs. Every job end clears `isConnecting`. A `job_log` records the order. Three race tests pin the order.
 **Status:** fixed
-
-**Applied fix:** the fake Panel now models the 3.4.11 start-job contract:
-- A START_NODE job reads the profile when it starts. That is the first status GET after it was queued, or `start_job()` for a job that is already in flight. The fake keeps that snapshot in `applied` when the job ends.
-- A restart POST while a START_NODE job of the node exists is a no-op: merged when the job is queued, dropped when it is active. This models the BullMQ jobId `START_NODE-<uuid>` (`nodes-queues.service.ts`).
-- A config PATCH of a profile starts a profile job on every node of that profile. While another job of the node runs, the node rejects it with 'Request already in progress'.
-- Every job end clears `isConnecting`, even while another job of the node still runs.
-- `job_log` records the order of requests, starts and ends.
-
-**Tests:**
-- `test_a_stale_start_job_that_ends_last_is_not_taken_as_the_apply`: a stale job reads the old profile, the PATCH is rejected, the stale job ends last. The test asserts that the new profile is applied and pins the exact order.
-- `test_a_stale_start_job_still_running_after_the_connected_wait_is_not_taken_as_the_apply`: the node still looks connected while the stale job runs. The test asserts that no restart is dropped and that the first restart comes after the stale job ended.
-- `test_interrupted_run_with_a_stale_job_re_syncs_on_the_next_run`: links the race to WR-05.
-- The existing in-flight test now asserts the full `job_log` instead of `assertGreater(first_restart, 0)`.
-
-**Mutation check (tests/unit/test_node.py, 24 tests at that commit):**
-- Removing the re-sync call fails 10 tests and errors 2, among them all three race tests.
-- Dropping the settle condition (restart requested while a job is connecting) fails `test_a_stale_start_job_still_running_after_the_connected_wait_is_not_taken_as_the_apply` and `test_wait_applied_lets_an_in_flight_start_job_settle_first`.
-- Dropping the marker trigger fails 3 tests.
-
-The module was restored after each mutation; `git diff` was empty before the commit.
 
 ### IN-06: Budgets of 1 or 2 retries make a changed run fail by construction
 
+(earlier pass)
 **Files modified:** `plugins/modules/remnawave_node.py`, `roles/node/tasks/main.yml`, `roles/node/meta/argument_specs.yml`, `README.md`, `tests/unit/test_node.py`
 **Commit:** ec45671
+**Applied fix:** with `wait_connected`, `remnawave_node` refuses `wait_retries < 3` and a negative `wait_delay` before any request. The role asserts `xvpn_node_connect_retries >= 3` and `xvpn_node_connect_delay >= 0`.
 **Status:** fixed
-
-**Applied fix:**
-- With `wait_connected`, `remnawave_node` refuses `wait_retries` below 3 before any Panel request. The message is "wait_retries must be at least 3 with wait_connected ... raise xvpn_node_connect_retries". It also refuses a negative `wait_delay`.
-- The role asserts `xvpn_node_connect_retries >= 3` and `xvpn_node_connect_delay >= 0` in its validation block (`Node | validate the Panel wait budget`, only with `xvpn_node_register`).
-- Role argument_specs has no `minimum` key, so the floor is documented in the descriptions and in the README.
-
-**Tests:** `test_wait_budget_below_three_fails_before_any_request` (budgets 1 and 2 fail with the message and send no request; without waiting a budget of 1 still works). Mutation: lowering the floor to 1 fails it. The molecule scenarios use 30 and 3.
 
 ### WR-01: resolv.conf nameserver, совпадающий с объявленным LAN DNS-сервером, ломает регистрацию
 
@@ -159,6 +172,6 @@ The module was restored after each mutation; `git diff` was empty before the com
 
 ---
 
-_Fixed: 2026-11-30T09:21:43Z_
+_Fixed: 2026-11-30T15:30:00Z_
 _Fixer: Claude (gsd-code-fixer)_
 _Iteration: 1_
