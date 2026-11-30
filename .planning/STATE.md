@@ -175,7 +175,7 @@ None yet.
 - [Phase 2] Deferred UAT follow-up: automated test for scripts/ci_watch.sh cancelled-run and dispatch branches (02-UAT.md, test 9).
 - [Phase 3] Open info findings in 03-REVIEW-DISPOSITION.md: IN-01 (DNS rebinding between routing lookup and freedom dial; optional freedom finalRules), IN-02 (`/api/keygen` skips the version guard), IN-03 (loose Panel source regex, strict mtime `>` in restart_stale.yml).
 - [Phase 3] `--check` on a never-deployed node cannot complete (no service users/dirs/cert yet); documented in examples/gitlab-deploy; only the home-root probe was fixed (d102b09).
-- [Phase 4] Review warnings WR-01..WR-04 fixed locally (04-REVIEW-FIX.md); WR-04 (molecule `node` negatives) is confirmed only by CI, not yet pushed. Open info findings in 04-REVIEW-DISPOSITION.md: IN-01 (nameserver with an IPv6 zone id renders an invalid CIDR), IN-02 (`node_own_cidrs` raises a traceback on unusual facts). CGNAT 100.64.0.0/10 stays an allowed LAN range and is undocumented.
+- [Phase 4] All review findings fixed locally (WR-01..WR-04, IN-01..IN-04; 04-REVIEW-FIX.md, 04-REVIEW-DISPOSITION.md: 0 open). Not pushed: the changed molecule `node` negatives (extensions/molecule/node/verify.yml) are confirmed only by CI. 04-VERIFICATION.md predates these fixes. CGNAT 100.64.0.0/10 stays an allowed LAN range by decision, risk documented in README and argument_specs.
 - [Phase 4] `/gsd:secure-phase 04` has not run (no 04-SECURITY.md); security enforcement is enabled.
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
 
