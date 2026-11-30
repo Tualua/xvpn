@@ -131,7 +131,9 @@ options:
   apply_pending_file:
     description:
       - Pending-apply marker of the node that runs this profile, on the host that runs the module. When set, the
-        module creates it (mode 0600, a missing parent directory 0700) BEFORE it creates or patches the profile;
+        module creates it (mode 0600, a missing parent directory 0700; an existing directory is reused, so parallel
+        runs for several nodes do not race, and a symlink in place of the directory is refused) BEFORE it creates or
+        patches the profile;
         M(xvpn.remnawave.remnawave_node) with the same O(xvpn.remnawave.remnawave_node#module:apply_pending_file)
         re-syncs the node and removes it only after the node confirmed a start that read the current profile, so a
         run interrupted after the write re-syncs the node on the next run. Never written in check mode or for

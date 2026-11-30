@@ -5,8 +5,10 @@ import pathlib
 import secrets
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / ".ansible" / "collections"))
@@ -136,6 +138,69 @@ class ClientTest(unittest.TestCase):
             self.assertIn(fake.url, text)
             self.assertIn("2", text)
             self.assertNotIn(self.token, text)
+
+
+class ApplyPendingMarkerTest(unittest.TestCase):
+    """WR-06: the marker directory is created race-free and must be a real directory."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = os.path.join(self.tmp.name, "node-sync")
+
+    def test_directory_created_by_a_concurrent_run_is_not_an_error(self):
+        # Another node's delegated task creates the directory between this run's decision to create it and the
+        # creation itself (the first multi-node install). Before the fix this raised FileExistsError.
+        orig = os.makedirs
+        calls = []
+
+        def racing_makedirs(name, *args, **kwargs):
+            calls.append(name)
+            os.mkdir(name, 0o700)  # the other worker wins
+            return orig(name, *args, **kwargs)
+
+        marker = os.path.join(self.directory, "a.pending")
+        with mock.patch.object(rw.os, "makedirs", racing_makedirs):
+            rw.mark_apply_pending(marker, {"node": "a"})
+        self.assertEqual(calls, [self.directory])
+        self.assertTrue(os.path.isfile(marker))
+        # A second marker in the now existing directory needs no special handling either.
+        rw.mark_apply_pending(os.path.join(self.directory, "b.pending"), {"node": "b"})
+        self.assertEqual(sorted(os.listdir(self.directory)), ["a.pending", "b.pending"])
+
+    def test_parallel_first_runs_all_write_their_marker(self):
+        errors = []
+
+        def worker(idx, barrier):
+            barrier.wait()
+            try:
+                rw.mark_apply_pending(os.path.join(self.directory, "n%d.pending" % idx), {"node": idx})
+            except OSError as exc:
+                errors.append(exc)
+
+        barrier = threading.Barrier(16)
+        threads = [threading.Thread(target=worker, args=(i, barrier)) for i in range(16)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(len(os.listdir(self.directory)), 16)
+        self.assertEqual(os.stat(self.directory).st_mode & 0o777, 0o700)
+
+    def test_symlinked_directory_is_refused(self):
+        real = os.path.join(self.tmp.name, "elsewhere")
+        os.mkdir(real)
+        os.symlink(real, self.directory)
+        with self.assertRaises(OSError):
+            rw.mark_apply_pending(os.path.join(self.directory, "a.pending"), {"node": "a"})
+        self.assertEqual(os.listdir(real), [])
+
+    def test_file_in_place_of_the_directory_is_refused(self):
+        with open(self.directory, "w") as handle:
+            handle.write("x")
+        with self.assertRaises(OSError):
+            rw.mark_apply_pending(os.path.join(self.directory, "a.pending"), {"node": "a"})
 
 
 if __name__ == "__main__":

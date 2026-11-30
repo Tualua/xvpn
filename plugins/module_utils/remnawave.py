@@ -7,6 +7,7 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 import copy
+import errno
 import json
 import os
 import re
@@ -272,8 +273,12 @@ def mark_apply_pending(path, payload):
     is detectable only through this marker. Raises OSError.
     """
     directory = os.path.dirname(path) or "."
-    if not os.path.isdir(directory):
-        os.makedirs(directory, 0o700)
+    # Several node hosts delegate to the same Panel host in parallel, so on a first install their tasks race on
+    # creating this directory: an existing directory is not an error (no isdir-then-makedirs window).
+    os.makedirs(directory, 0o700, exist_ok=True)
+    # The marker directory must be a real directory, not a symlink to somewhere else (the module runs as root).
+    if os.path.islink(directory) or not os.path.isdir(directory):
+        raise OSError(errno.ENOTDIR, "not a real directory (a symlink or another file type)", directory)
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=".pending-")
     try:
         with os.fdopen(fd, "w") as handle:
