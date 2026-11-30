@@ -76,6 +76,18 @@
           set xvpn_node_panel_host or put exactly one host into group remnawave_panel
         quiet: true
 
+    - name: Node | validate the Panel wait budget
+      ansible.builtin.assert:
+        that:
+          - xvpn_node_connect_retries | int >= 3
+          - xvpn_node_connect_delay | int >= 0
+        fail_msg: >-
+          xvpn_node_connect_retries must be at least 3 (the re-sync after a profile change spends one poll to request
+          the start of the node and needs later polls to observe it) and xvpn_node_connect_delay 0 or more, got
+          {{ xvpn_node_connect_retries }} and {{ xvpn_node_connect_delay }}
+        quiet: true
+      when: xvpn_node_register | bool
+
     - name: Node | require the decommission confirmation
       ansible.builtin.assert:
         that:

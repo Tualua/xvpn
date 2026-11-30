@@ -97,6 +97,20 @@ class NodeTest(unittest.TestCase):
             # 3 polls of the connected wait, then 1 settle poll before the restart request
             self.assertEqual(len(before), 4)
 
+    def test_wait_budget_below_three_fails_before_any_request(self):
+        with FakePanel() as fake:
+            self.connected_node(fake)
+            for retries in (1, 2):
+                fake.requests.clear()
+                res = run_module(self.args(fake, address="n2.test", wait_connected=True, wait_retries=retries))
+                self.assertTrue(res.get("failed"), res)
+                self.assertIn("wait_retries must be at least 3", res["msg"])
+                self.assertIn("xvpn_node_connect_retries", res["msg"])
+                self.assertEqual(fake.requests, [])
+            # without waiting the budget is irrelevant (state absent and plain reconcile still work)
+            res = run_module(self.args(fake, wait_retries=1))
+            self.assertFalse(res.get("failed"), res)
+
     def test_wait_timeout_message_pins_diagnostics(self):
         with FakePanel() as fake:
             self.profile(fake)

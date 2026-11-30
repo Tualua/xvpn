@@ -84,7 +84,10 @@ options:
         exists). V(absent) removes it. Empty disables the marker.
     type: path
   wait_retries:
-    description: Maximum number of status polls (per wait phase).
+    description:
+      - Maximum number of status polls (per wait phase). At least 3 with O(wait_connected): a re-sync spends one poll
+        to see the node settled (and request the start) and needs further polls, after O(wait_delay), to observe the
+        start job running and ending; a smaller budget would fail a changed run by construction.
     type: int
     default: 30
   wait_delay:
@@ -183,6 +186,7 @@ def wait_connected(module, client, node):
 
 
 _UNSET = object()
+MIN_WAIT_RETRIES = 3
 
 
 def wait_applied(module, client, node):
@@ -286,6 +290,15 @@ def main():
         required_if=[("state", "present", ["address", "config_profile"])],
     )
     p = module.params
+    # Checked before any request: a re-sync (settle poll, restart request, confirming polls) cannot fit fewer polls.
+    if p["wait_connected"] and p["wait_retries"] < MIN_WAIT_RETRIES:
+        module.fail_json(
+            msg="wait_retries must be at least %d with wait_connected (got %d): one poll sees the node settled and "
+            "requests the start, the next ones observe the start job; raise xvpn_node_connect_retries"
+            % (MIN_WAIT_RETRIES, p["wait_retries"])
+        )
+    if p["wait_delay"] < 0:
+        module.fail_json(msg="wait_delay must not be negative (got %d)" % p["wait_delay"])
     client = RemnawaveClient(module)
     nodes = client.get("/api/nodes") or []
     node = find_by(nodes, "name", p["name"])

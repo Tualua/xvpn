@@ -151,10 +151,13 @@ argument_specs:
         description: >-
           Number of status polls while waiting for the Panel to report the node connected and, after a change of the
           profile or the node, again while waiting for the re-sync of the node to finish; skipped in check mode.
+          At least 3 (the run fails before any Panel write otherwise): the re-sync spends one poll to request the
+          start and needs later polls to observe it.
         type: int
         default: 30
       xvpn_node_connect_delay:
-        description: Seconds between those polls (the Panel health check runs every 10 s); skipped in check mode.
+        description: >-
+          Seconds between those polls (the Panel health check runs every 10 s), 0 or more; skipped in check mode.
         type: int
         default: 5
       xvpn_node_state:
