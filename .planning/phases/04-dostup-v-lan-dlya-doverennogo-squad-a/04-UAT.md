@@ -1,9 +1,9 @@
 ---
-status: complete
+status: partial
 phase: 04-dostup-v-lan-dlya-doverennogo-squad-a
-source: [04-01-SUMMARY.md, 04-02-SUMMARY.md, 04-03-SUMMARY.md, 04-04-SUMMARY.md]
+source: [04-01-SUMMARY.md, 04-02-SUMMARY.md, 04-03-SUMMARY.md, 04-04-SUMMARY.md, 04-VERIFICATION.md]
 started: 2026-11-30T04:24:57Z
-updated: 2026-11-30T04:39:59.123Z
+updated: 2026-11-30T04:51:56.176Z
 ---
 
 ## Current Test
@@ -89,12 +89,16 @@ expected: В README.md (разделы «Own addresses of the node», «LAN acce
 result: pass
 coverage_id: 04-04/D6
 
+### 14. CI зелёный на текущем дереве после ревью-фиксов
+expected: После push 8 локальных коммитов ревью-фиксов (51506de..ee61003) прогоны molecule-container (сценарий node), molecule-node-vm, selfsteal, lint и gate завершаются success; в сценарии node все негативы node-lan-* (включая заузенные подстроки в extensions/molecule/node/verify.yml и добавленный override xvpn_node_dns_upstreams_resolved) попадают в xvpn_negative_rejected.
+result: [pending]
+
 ## Summary
 
-total: 13
+total: 14
 passed: 13
 issues: 0
-pending: 0
+pending: 1
 skipped: 0
 blocked: 0
 
