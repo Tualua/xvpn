@@ -176,7 +176,7 @@ None yet.
 - [Phase 3] Open info findings in 03-REVIEW-DISPOSITION.md: IN-01 (DNS rebinding between routing lookup and freedom dial; optional freedom finalRules), IN-02 (`/api/keygen` skips the version guard), IN-03 (loose Panel source regex, strict mtime `>` in restart_stale.yml).
 - [Phase 3] `--check` on a never-deployed node cannot complete (no service users/dirs/cert yet); documented in examples/gitlab-deploy; only the home-root probe was fixed (d102b09).
 - [Phase 4] All review findings fixed locally (WR-01..WR-04, IN-01..IN-04; 04-REVIEW-FIX.md, 04-REVIEW-DISPOSITION.md: 0 open). Not pushed: the changed molecule `node` negatives (extensions/molecule/node/verify.yml) are confirmed only by CI. 04-VERIFICATION.md predates these fixes. CGNAT 100.64.0.0/10 stays an allowed LAN range by decision, risk documented in README and argument_specs.
-- [Phase 4] `/gsd:secure-phase 04` has not run (no 04-SECURITY.md); security enforcement is enabled.
+- [Phase 4] 04-SECURITY.md: 22/22 threats closed (ASVS L1). Auditor observation for the backlog: on a node without LAN DNS the module skips the dns-tag inbound check and the DNS-DIRECT pin (`required_dns` empty), so a deliberate operator override could route around the own BLOCK (remnawave_config_profile.py:284,367,446).
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
 
 ### Quick Tasks Completed
