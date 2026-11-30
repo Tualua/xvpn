@@ -5,15 +5,15 @@ titles: json
 findings:
   - id: WR-05
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Failed apply confirmation is never retried — a re-run reports success while the node may still run the old profile"
   - id: IN-05
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Unit tests do not model the race they claim to pin"
   - id: IN-06
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Budgets of 1 or 2 retries make a changed run fail by construction"
   - id: IN-01
     severity: info
@@ -47,18 +47,18 @@ findings:
     severity: warning
     disposition: fixed
     title: "Отрицательные molecule-кейсы проверяют только имя переменной в сообщении, поэтому могут проходить по постороннему отказу"
-open: 3
+open: 0
 total: 11
-recorded: 2026-11-30T07:49:02.842Z
+recorded: 2026-11-30T09:28:28.666Z
 ---
 
 # Phase 04: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| WR-05 | warning | open | - |
-| IN-05 | info | open | - |
-| IN-06 | info | open | - |
+| WR-05 | warning | fixed | 04-REVIEW-FIX.md |
+| IN-05 | info | fixed | 04-REVIEW-FIX.md |
+| IN-06 | info | fixed | 04-REVIEW-FIX.md |
 | IN-01 | info | fixed | 04-REVIEW-FIX.md (not in the current review) |
 | IN-02 | info | fixed | 04-REVIEW-FIX.md (not in the current review) |
 | IN-03 | info | fixed | 04-REVIEW-FIX.md (not in the current review) |
