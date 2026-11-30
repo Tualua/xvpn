@@ -1,9 +1,9 @@
 ---
-status: partial
+status: complete
 phase: 04-dostup-v-lan-dlya-doverennogo-squad-a
 source: [04-01-SUMMARY.md, 04-02-SUMMARY.md, 04-03-SUMMARY.md, 04-04-SUMMARY.md, 04-VERIFICATION.md]
 started: 2026-11-30T04:24:57Z
-updated: 2026-11-30T04:51:56.176Z
+updated: 2026-11-30T07:41:57.182Z
 ---
 
 ## Current Test
@@ -91,14 +91,15 @@ coverage_id: 04-04/D6
 
 ### 14. CI зелёный на текущем дереве после ревью-фиксов
 expected: После push 8 локальных коммитов ревью-фиксов (51506de..ee61003) прогоны molecule-container (сценарий node), molecule-node-vm, selfsteal, lint и gate завершаются success; в сценарии node все негативы node-lan-* (включая заузенные подстроки в extensions/molecule/node/verify.yml и добавленный override xvpn_node_dns_upstreams_resolved) попадают в xvpn_negative_rejected.
-result: [pending]
+result: pass
+evidence: "Confirmed by the user 2026-11-30. On 4564c50 (all review fixes plus the node apply-wait fix): molecule-node-vm 46361630754, 46366010990, 46370088053 success on alma10/oracle10/rocky10; lint 46361611321, gate 46361611278, selfsteal 46361611241, molecule-container 46361611225 success. The nightly failure 46349308992 on 11b6711 was a role race, fixed in 4564c50 (.planning/debug/resolved/node-profile-apply-not-awaited.md)."
 
 ## Summary
 
 total: 14
-passed: 13
+passed: 14
 issues: 0
-pending: 1
+pending: 0
 skipped: 0
 blocked: 0
 
