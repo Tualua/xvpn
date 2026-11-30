@@ -175,14 +175,14 @@ class LanErrorsTest(unittest.TestCase):
         self.one(errs(["0.0.0.0/0"]), "xvpn_node_lan_cidrs", "0.0.0.0/0")
 
     def test_loopback_overlap(self):
-        self.one(errs(["127.9.0.0/24"]), "xvpn_node_lan_cidrs", "127.9.0.0/24")
+        self.one(errs(["127.9.0.0/24"]), "xvpn_node_lan_cidrs", "overlaps the loopback range 127.0.0.0/8")
 
     def test_unspecified_overlap(self):
-        self.one(errs(["0.0.0.0/8"]), "xvpn_node_lan_cidrs", "0.0.0.0/8")
+        self.one(errs(["0.0.0.0/8"]), "xvpn_node_lan_cidrs", "overlaps the unspecified range 0.0.0.0/8")
 
     def test_link_local_metadata_overlap(self):
-        self.one(errs(["169.254.169.254/32"]), "xvpn_node_lan_cidrs", "metadata")
-        self.one(errs(["169.254.0.0/16"]), "xvpn_node_lan_cidrs", "metadata")
+        self.one(errs(["169.254.169.254/32"]), "xvpn_node_lan_cidrs", "the link-local range 169.254.0.0/16")
+        self.one(errs(["169.254.0.0/16"]), "xvpn_node_lan_cidrs", "cloud metadata service")
 
     def test_cgnat_stays_allowed(self):
         self.assertEqual(errs(["100.64.0.0/10"]), [])
