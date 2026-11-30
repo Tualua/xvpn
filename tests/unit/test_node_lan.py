@@ -117,6 +117,23 @@ class OwnCidrsTest(unittest.TestCase):
             own({})
         self.assertIn("gather facts", str(ctx.exception))
 
+    def test_bad_ipv4_fact_is_a_filter_error(self):
+        with self.assertRaises(AnsibleFilterError) as ctx:
+            own({"all_ipv4_addresses": ["10.0.0.5", "not-an-ip"]})
+        self.assertIn("not-an-ip", str(ctx.exception))
+
+    def test_ipv6_entry_without_address_is_a_filter_error(self):
+        f = facts(eth0={"ipv6": [{"prefix": "64"}]})
+        with self.assertRaises(AnsibleFilterError) as ctx:
+            own(f)
+        self.assertIn("eth0", str(ctx.exception))
+
+    def test_bad_ipv6_address_is_a_filter_error(self):
+        f = facts(eth0={"ipv6": [{"address": "zz::1", "prefix": "64"}]})
+        with self.assertRaises(AnsibleFilterError) as ctx:
+            own(f)
+        self.assertIn("zz::1", str(ctx.exception))
+
     def test_ipv6_disabled_host(self):
         got = own({"all_ipv4_addresses": ["10.0.0.5"], "interfaces": ["eth0"], "eth0": {}})
         self.assertEqual(got, ["10.0.0.5/32", "127.0.0.0/8", "::1/128"])

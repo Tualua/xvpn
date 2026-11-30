@@ -65,19 +65,31 @@ def node_own_cidrs(facts, public_ip=""):
         ipaddress.ip_network("::1/128"),
     }
     for address in facts["all_ipv4_addresses"]:
-        nets.add(ipaddress.ip_network(str(address).strip() + "/32"))
+        try:
+            nets.add(ipaddress.ip_network(str(address).strip() + "/32"))
+        except ValueError:
+            raise AnsibleFilterError("node_own_cidrs: all_ipv4_addresses holds %r, which is not an IPv4 address" % (address,))
 
     v6_nets = set()
     for name in facts.get("interfaces", []):
         iface = facts.get(_interface_key(name)) or {}
         for entry in iface.get("ipv6", []) or []:
-            addr = ipaddress.ip_address(str(entry["address"]).strip().split("%", 1)[0])
+            try:
+                addr = ipaddress.ip_address(str(entry["address"]).strip().split("%", 1)[0])
+                prefix = max(int(entry["prefix"]), _V6_CAP)
+            except (KeyError, TypeError, ValueError):
+                raise AnsibleFilterError(
+                    "node_own_cidrs: interface %s has an unusable ipv6 fact entry %r (needs a valid address and prefix)"
+                    % (name, entry)
+                )
             if not _is_foreign_v6(addr):
                 continue
-            prefix = max(int(entry["prefix"]), _V6_CAP)
             v6_nets.add(ipaddress.ip_network("%s/%d" % (addr, prefix), strict=False))
     for address in facts.get("all_ipv6_addresses", []) or []:
-        addr = ipaddress.ip_address(str(address).strip().split("%", 1)[0])
+        try:
+            addr = ipaddress.ip_address(str(address).strip().split("%", 1)[0])
+        except ValueError:
+            raise AnsibleFilterError("node_own_cidrs: all_ipv6_addresses holds %r, which is not an IP address" % (address,))
         if not _is_foreign_v6(addr):
             continue
         if not any(addr in net for net in v6_nets):
