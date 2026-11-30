@@ -3,6 +3,22 @@ phase: 04
 review: 04-REVIEW.md
 titles: json
 findings:
+  - id: IN-01
+    severity: info
+    disposition: fixed
+    title: "nameserver с IPv6 zone id попадает в profile как невалидный CIDR"
+  - id: IN-02
+    severity: info
+    disposition: fixed
+    title: "`node_own_cidrs` падает трассировкой при нестандартных фактах"
+  - id: IN-03
+    severity: info
+    disposition: fixed
+    title: "100.64.0.0/10 (CGNAT) остаётся допустимым LAN-диапазоном без документации риска"
+  - id: IN-04
+    severity: info
+    disposition: fixed
+    title: "Сообщение об overlap объединяет три диапазона, а кейс node-lan-cidr-loopback проверяет подстроку 'overlaps the loopback'"
   - id: WR-01
     severity: warning
     disposition: fixed
@@ -19,29 +35,23 @@ findings:
     severity: warning
     disposition: fixed
     title: "Отрицательные molecule-кейсы проверяют только имя переменной в сообщении, поэтому могут проходить по постороннему отказу"
-  - id: IN-01
-    severity: info
-    disposition: open
-    title: "nameserver с IPv6 zone id попадает в profile как невалидный CIDR"
-  - id: IN-02
-    severity: info
-    disposition: open
-    title: "`node_own_cidrs` падает трассировкой при нестандартных фактах"
-open: 2
-total: 6
-recorded: 2026-11-30T03:22:25.907Z
+open: 0
+total: 8
+recorded: 2026-11-30T03:54:52.366Z
 ---
 
 # Phase 04: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| WR-01 | warning | fixed | 04-REVIEW-FIX.md |
-| WR-02 | warning | fixed | 04-REVIEW-FIX.md |
-| WR-03 | warning | fixed | 04-REVIEW-FIX.md |
-| WR-04 | warning | fixed | 04-REVIEW-FIX.md |
-| IN-01 | info | open | - |
-| IN-02 | info | open | - |
+| IN-01 | info | fixed | 04-REVIEW-FIX.md |
+| IN-02 | info | fixed | 04-REVIEW-FIX.md |
+| IN-03 | info | fixed | 04-REVIEW-FIX.md |
+| IN-04 | info | fixed | 04-REVIEW-FIX.md |
+| WR-01 | warning | fixed | 04-REVIEW-FIX.md (not in the current review) |
+| WR-02 | warning | fixed | 04-REVIEW-FIX.md (not in the current review) |
+| WR-03 | warning | fixed | 04-REVIEW-FIX.md (not in the current review) |
+| WR-04 | warning | fixed | 04-REVIEW-FIX.md (not in the current review) |
 
 Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
 Set `deferred` by hand and put the reason in the Source cell; both are preserved. A `|` in the reason is kept as prose and escaped on the next run.
