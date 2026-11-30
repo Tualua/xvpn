@@ -29,14 +29,26 @@ class FakePanel(object):
         self.node_status_message = "connection refused"
         self.node_gets = {}
         self.delete_polls = 1
-        # Start jobs of POST /api/nodes/{uuid}/actions/restart (start-node.processor.ts 3.4.11): a job keeps
-        # isConnecting true for restart_polls status GETs, then writes isConnected (next of restart_results,
-        # default True), a fresh lastStatusChange and isConnecting=false. The applied profile is recorded.
+        # Start jobs of a node, faithful to 3.4.11 (start-node.processor.ts, start-all-nodes-by-profile.processor.ts,
+        # nodes-queues.service.ts) and node 3.4.6 (xray.service.ts startXray); one status GET is one tick:
+        # - POST /api/nodes/{uuid}/actions/restart adds a START_NODE-<uuid> job. BullMQ keeps one job per jobId while it
+        #   is queued or active, so a request while one exists is a no-op (merged when queued, dropped when active).
+        # - A queued job starts on the next GET: it sets isConnecting and reads the profile NOW (snapshot), then keeps
+        #   running for restart_polls more GETs.
+        # - A config PATCH of a profile starts a profile job on every node of the profile at once (no isConnecting
+        #   check upstream). While another job of the node runs, the node answers 'Request already in progress' and
+        #   the profile job ends without applying anything.
+        # - Every job ends by writing isConnected (restart_results for START_NODE jobs, default True), a fresh
+        #   lastStatusChange and isConnecting=false, even while another job of the node is still running. A started
+        #   job records the profile it read in applied; job_log keeps the order of requests, starts and ends.
         self.restart_polls = 1
+        self.profile_job_polls = 0
         self.restart_results = []
         self.restart_requests = []
         self.applied = {}
-        self._jobs = {}
+        self.job_log = []
+        self._start_jobs = {}
+        self._profile_jobs = {}
         self._stamp = 0
         self._delete_seen = {}
         # Server-side transformations of config profiles, switchable per test. Faithful to 3.4.11: create only
@@ -109,6 +121,9 @@ class FakePanel(object):
             if "outbounds_required" in self.mutations and not body["config"].get("outbounds"):
                 return 500, {"errorCode": "A061", "message": "Config validation error"}
             profile["config"] = self._update_mutations(body["config"])
+            for node in self.resources["nodes"]:
+                if (node.get("configProfile") or {}).get("activeConfigProfileUuid") == profile["uuid"]:
+                    self._start_profile_job(node)
             return 200, {"response": self._public_profile(profile)}
         if command == "DELETE" and path.startswith("/api/config-profiles/"):
             key = path.rsplit("/", 1)[1]
@@ -193,6 +208,65 @@ class FakePanel(object):
             return 200, {"response": copy.deepcopy(squad)}
         return None
 
+    def _config_of(self, node):
+        cp = (node.get("configProfile") or {}).get("activeConfigProfileUuid")
+        profile = next((x for x in self.resources["config_profiles"] if x["uuid"] == cp), None)
+        return copy.deepcopy(profile["config"]) if profile else None
+
+    def _busy(self, key):
+        job = self._start_jobs.get(key)
+        return bool(self._profile_jobs.get(key)) or (job is not None and job["state"] == "active")
+
+    def start_job(self, node, polls, source="in-flight"):
+        """A START_NODE job that already set isConnecting and read the profile as it is now (e.g. remnanode restart)."""
+        self._start_jobs[node["uuid"]] = {"state": "active", "polls": polls, "snapshot": self._config_of(node), "source": source}
+        node["isConnecting"] = True
+        self.job_log.append(("started", source))
+
+    def _start_profile_job(self, node):
+        key = node["uuid"]
+        job = {"polls": self.profile_job_polls, "snapshot": self._config_of(node), "source": "profile",
+               "rejected": self._busy(key)}
+        self._profile_jobs.setdefault(key, []).append(job)
+        node["isConnecting"] = True
+        self.job_log.append(("started", "profile"))
+
+    def _finish(self, node, job):
+        key = node["uuid"]
+        if job.get("rejected"):
+            started = False
+        else:
+            started = self.restart_results.pop(0) if (job["source"] == "restart" and self.restart_results) else True
+        self._stamp += 1
+        node.update(isConnecting=False, isConnected=started,
+                    lastStatusChange="2026-11-30T04:20:%02d.000Z" % self._stamp,
+                    lastStatusMessage=None if started else "Request already in progress")
+        if started:
+            self.applied[key] = job["snapshot"]
+        self.job_log.append(("finished", job["source"], self._stamp, started))
+
+    def _tick(self, node):
+        """One status GET: start a queued job, count running jobs down, end those that are due. True if any job ran."""
+        key = node["uuid"]
+        start = self._start_jobs.get(key)
+        if start is not None and start["state"] == "queued":
+            start.update(state="active", snapshot=self._config_of(node))
+            node["isConnecting"] = True
+            self.job_log.append(("started", start["source"]))
+        running = ([start] if start is not None else []) + list(self._profile_jobs.get(key, []))
+        if not running:
+            return False
+        for job in running:
+            if job["polls"] > 0:
+                job["polls"] -= 1
+                continue
+            if job is start:
+                del self._start_jobs[key]
+            else:
+                self._profile_jobs[key].remove(job)
+            self._finish(node, job)
+        return True
+
     def _nodes_request(self, command, path, body):
         nodes = self.resources["nodes"]
         if path == "/api/nodes" and command == "GET":
@@ -236,8 +310,12 @@ class FakePanel(object):
             if node is None:
                 return 404, {"errorCode": "A011", "message": "Node not found"}
             self.restart_requests.append(copy.deepcopy(body))
-            if key not in self._jobs:  # jobId START_NODE-<uuid>: a second request while one is queued is merged
-                self._jobs[key] = self.restart_polls
+            existing = self._start_jobs.get(key)
+            if existing is None:
+                self._start_jobs[key] = {"state": "queued", "polls": self.restart_polls, "snapshot": None, "source": "restart"}
+                self.job_log.append(("restart", "queued"))
+            else:  # jobId START_NODE-<uuid> exists: the Panel answers eventSent and adds nothing
+                self.job_log.append(("restart", "merged" if existing["state"] == "queued" else "dropped"))
             return 200, {"response": {"eventSent": True}}
         if path.startswith("/api/nodes/"):
             key = path.rsplit("/", 1)[1]
@@ -250,21 +328,7 @@ class FakePanel(object):
             if command == "GET":
                 count = self.node_gets.get(key, 0) + 1
                 self.node_gets[key] = count
-                if key in self._jobs:
-                    if self._jobs[key] > 0:
-                        self._jobs[key] -= 1
-                        node["isConnecting"] = True
-                        return 200, {"response": copy.deepcopy(node)}
-                    del self._jobs[key]
-                    started = self.restart_results.pop(0) if self.restart_results else True
-                    self._stamp += 1
-                    node.update(isConnecting=False, isConnected=started,
-                                lastStatusChange="2026-11-30T04:20:%02d.000Z" % self._stamp,
-                                lastStatusMessage=None if started else "Request already in progress")
-                    if started:
-                        cp = node["configProfile"]["activeConfigProfileUuid"]
-                        profile = next((x for x in self.resources["config_profiles"] if x["uuid"] == cp), None)
-                        self.applied[key] = copy.deepcopy(profile["config"]) if profile else None
+                if self._tick(node):
                     return 200, {"response": copy.deepcopy(node)}
                 if self.connect_after is not None and count >= self.connect_after:
                     node["isConnected"] = True

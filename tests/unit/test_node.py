@@ -1,5 +1,6 @@
 # Copyright (c) xvpn.remnawave contributors
 # GNU General Public License v3.0+ (see LICENSE or https://www.gnu.org/licenses/gpl-3.0.txt)
+import copy
 import json
 import os
 import pathlib
@@ -145,14 +146,72 @@ class NodeTest(unittest.TestCase):
         # A start job that may hold the old profile is still running: its completion must not count.
         with FakePanel() as fake:
             node = self.connected_node(fake)
-            fake._jobs[node["uuid"]] = 2
+            fake.start_job(node, polls=2)
             res = run_module(self.args(fake, wait_connected=True, wait_applied=True, wait_retries=10))
             self.assertFalse(res.get("failed"), res)
-            # the in-flight job and the requested one both finished
-            self.assertEqual(fake._stamp, 2)
-            first_restart = next(i for i, r in enumerate(fake.requests) if r["path"].endswith("/actions/restart"))
-            self.assertGreater(first_restart, 0)
+            # the restart was requested only after the in-flight job ended, so it was queued, not dropped
+            self.assertEqual(fake.job_log, [
+                ("started", "in-flight"), ("finished", "in-flight", 1, True),
+                ("restart", "queued"), ("started", "restart"), ("finished", "restart", 2, True)])
             self.assertEqual(len(fake.restart_requests), 1)
+            self.assertEqual(res["is_connected"], True)
+
+    def stale_job_and_profile_patch(self, fake):
+        """A start job read the old profile (remnanode restart, health check); then the profile is PATCHed.
+
+        The PATCH starts a profile job that the node rejects ('Request already in progress'), so the stale job is
+        the last one to end and leaves the node connected on the OLD profile with a stamp newer than the PATCH.
+        """
+        node = self.connected_node(fake)
+        profile = fake.resources["config_profiles"][0]
+        old = copy.deepcopy(profile["config"])
+        fake.start_job(node, polls=2, source="stale")
+        new = copy.deepcopy(old)
+        new["log"] = {"loglevel": "debug"}
+        status, _ = fake._profiles_request("PATCH", "/api/config-profiles", {"uuid": profile["uuid"], "config": new})
+        self.assertEqual(status, 200)
+        return node, old, profile
+
+    def test_a_stale_start_job_that_ends_last_is_not_taken_as_the_apply(self):
+        with FakePanel() as fake:
+            node, old, profile = self.stale_job_and_profile_patch(fake)
+            res = run_module(self.args(fake, wait_connected=True, wait_applied=True, wait_retries=10))
+            self.assertFalse(res.get("failed"), res)
+            self.assertEqual(fake.applied[node["uuid"]], profile["config"])
+            self.assertNotEqual(fake.applied[node["uuid"]], old)
+            # the stale job ended last among the Panel's own jobs; the module asked only after that
+            self.assertEqual(fake.job_log, [
+                ("started", "stale"), ("started", "profile"), ("finished", "profile", 1, False),
+                ("finished", "stale", 2, True),
+                ("restart", "queued"), ("started", "restart"), ("finished", "restart", 3, True)])
+
+    def test_a_stale_start_job_still_running_after_the_connected_wait_is_not_taken_as_the_apply(self):
+        # The rejected profile job is slow, so the node still looks connected (from before) while the stale job runs:
+        # a restart requested now would be dropped (same jobId) and the stale job's end would look like the apply.
+        with FakePanel() as fake:
+            fake.profile_job_polls = 3
+            node, old, profile = self.stale_job_and_profile_patch(fake)
+            res = run_module(self.args(fake, wait_connected=True, wait_applied=True, wait_retries=12))
+            self.assertFalse(res.get("failed"), res)
+            self.assertEqual(fake.applied[node["uuid"]], profile["config"])
+            self.assertNotIn(("restart", "dropped"), fake.job_log)
+            stale_end = fake.job_log.index(("finished", "stale", 1, True))
+            first_restart = next(i for i, e in enumerate(fake.job_log) if e[0] == "restart")
+            self.assertGreater(first_restart, stale_end)
+            self.assertTrue(res["is_connected"])
+            self.assertTrue(node["isConnected"])
+
+    def test_interrupted_run_with_a_stale_job_re_syncs_on_the_next_run(self):
+        # The run that PATCHed the profile died before the node task; the stale job then ended last. The next run
+        # sees an unchanged profile (no wait_applied) and only the pending-apply marker tells it to re-sync.
+        with FakePanel() as fake:
+            node, old, profile = self.stale_job_and_profile_patch(fake)
+            self.write_marker()
+            res = run_module(self.args(fake, wait_connected=True, wait_retries=10, apply_pending_file=self.marker()))
+            self.assertFalse(res.get("failed"), res)
+            self.assertTrue(res["changed"], res)
+            self.assertEqual(fake.applied[node["uuid"]], profile["config"])
+            self.assertFalse(os.path.exists(self.marker()))
 
     def test_wait_applied_retries_a_start_rejected_by_the_node(self):
         with FakePanel() as fake:
@@ -214,7 +273,7 @@ class NodeTest(unittest.TestCase):
             self.assertTrue(res.get("failed"), res)
             self.assertTrue(os.path.exists(self.marker()))
             # Run 2: the profile is unchanged now (wait_applied false), but the marker forces the re-sync.
-            fake._jobs.clear()
+            fake._start_jobs.clear()
             node["isConnecting"] = False
             fake.restart_polls = 1
             fake.restart_requests.clear()
