@@ -37,17 +37,17 @@ findings:
     title: "Отрицательные molecule-кейсы проверяют только имя переменной в сообщении, поэтому могут проходить по постороннему отказу"
 open: 0
 total: 8
-recorded: 2026-11-30T03:54:52.366Z
+recorded: 2026-11-30T04:41:11.494Z
 ---
 
 # Phase 04: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| IN-01 | info | fixed | 04-REVIEW-FIX.md |
-| IN-02 | info | fixed | 04-REVIEW-FIX.md |
-| IN-03 | info | fixed | 04-REVIEW-FIX.md |
-| IN-04 | info | fixed | 04-REVIEW-FIX.md |
+| IN-01 | info | fixed | 04-REVIEW-FIX.md (not in the current review) |
+| IN-02 | info | fixed | 04-REVIEW-FIX.md (not in the current review) |
+| IN-03 | info | fixed | 04-REVIEW-FIX.md (not in the current review) |
+| IN-04 | info | fixed | 04-REVIEW-FIX.md (not in the current review) |
 | WR-01 | warning | fixed | 04-REVIEW-FIX.md (not in the current review) |
 | WR-02 | warning | fixed | 04-REVIEW-FIX.md (not in the current review) |
 | WR-03 | warning | fixed | 04-REVIEW-FIX.md (not in the current review) |
