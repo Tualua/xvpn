@@ -162,7 +162,12 @@ def _lan_dns_errors(lan_dns, lan_nets, own, upstreams):
         )
     else:
         for item in upstreams:
-            if _parse_ip(item) is None:
+            if "%" in str(item):
+                errors.append(
+                    "xvpn_node_lan_dns: the resolv.conf nameserver %r carries an IPv6 zone id, which Xray cannot use "
+                    "as a DNS address" % (item,)
+                )
+            elif _parse_ip(item) is None:
                 errors.append("xvpn_node_lan_dns: the resolv.conf nameserver %r is not an IP address" % (item,))
     for index, grp in enumerate(lan_dns):
         domains = grp.get("domains") if isinstance(grp, dict) else None
