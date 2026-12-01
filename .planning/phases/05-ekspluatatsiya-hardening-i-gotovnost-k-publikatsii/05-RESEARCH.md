@@ -438,24 +438,30 @@ mv "$tmp/archive.tar" "$BACKUP_DIR/xvpn-panel-$(date -u +%Y%m%dT%H%M%SZ).tar"   
 | A13 | Локальный тег-алиас (`podman tag`) позволяет тестировать смену тега офлайн в VM | VM-сценарий update | пришлось бы использовать реальный старый/новый тег из реестра |
 | A14 | Oracle Linux: `oracle-epel-release-el10` включает репозиторий EPEL с fail2ban | Pitfall 7 | fail2ban не ставится на oracle10-ноге |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Где проверять актуальность архива (staleness)?**
    - Known: D-13 вешает OnFailure на таймер бэкапа; PITFALLS 17 требует ещё «alert on staleness».
    - Unclear: нужен ли отдельный контроль «таймер не срабатывает» (линжер выключен, таймер отключён).
    - Recommendation: в `xvpn-cert-check`-подобном system-таймере добавить проверку возраста новейшего `.tar` (> 2 интервалов) на Panel; это 10 строк и закрывает PITFALLS 17. Решение planner.
+   - **RESOLVED (Plan 05-04):** system-таймер `xvpn-panel-backup-age` (hourly) запускает `xvpn-panel-backup --check-age`; отказ, если новейший scheduled-архив старше `xvpn_backup_max_age_hours` (50), до первого архива считается от маркера `.deployed`; OnFailure-хук. System-, а не user-таймер, чтобы срабатывать и при сломанном user-менеджере/linger.
 
 2. **Режим «выключено» для hardening-компонентов: удалять конфиг или не трогать?**
    - Recommendation: «не управляется» (не удалять уже применённое), задокументировать; полное снятие — операторская задача.
+   - **RESOLVED (Plans 05-12..05-14, docs 05-17):** принято «не управляется»; переключатель `false` ничего не ставит и не удаляет; контейнерный тир (05-14) доказывает, что при `false` компонент не создаётся; ручное снятие описано в `docs/en/hardening-alerts.md`.
 
 3. **Нужен ли restore-scenario b в Molecule как реальная «новая VM»?**
    - Recommendation: имитация в той же VM (остановить стек, `podman volume rm`, удалить каталог secrets, затем restore с архива, скопированного на контроллер) дешевле второй пары VM; снимает guard Pitfall 3 корректно.
+   - **RESOLVED (Plan 05-08):** имитация в той же Panel-VM (`vm/ops/restore_new_host.yml`), вторая пара VM не нужна.
 
 4. **Сохранять ли в архиве `secrets/api-token` и `admin-url`?**
    - Known: D-02 фиксирует только `panel-secrets.yml`.
    - Recommendation: не добавлять (формат — costly), токен воссоздаётся bootstrap'ом.
+   - **RESOLVED (Plans 05-03, 05-07):** архив содержит только `db.dump`, `panel-secrets.yml`, `manifest.yml`; токен и admin-url воссоздаёт роль panel после restore (проверка `GET /api/nodes` = 200 в VM).
 
 5. **Бюджет времени VM-тира** (Pitfall 12) — решение planner'а.
+   - Known (замер 2026-12-01): нога `vm` ~22 мин, нога `node-vm` ~35 мин при `timeout-minutes: 120`.
+   - **RESOLVED (Plans 05-03..05-11, решение planner):** лёгкие ops-файлы (`vm/ops/backup.yml`, `vm/ops/alerts.yml`, `node-vm/ops/alerts.yml`, по 3-4 мин) идут на всех ногах — у них есть вопросы SELinux/пакетов по дистрибутивам. Тяжёлые ops-файлы с вложенными прогонами (`vm/ops/restore.yml`, `vm/ops/restore_new_host.yml`, `vm/ops/update_rollback.yml` — ~45 мин суммарно; `node-vm/ops/rollback.yml` — ~12 мин) идут только на AlmaLinux-ногах: первая задача файла делает `meta: end_play`, если `ansible_facts['distribution'] != 'AlmaLinux'` (код restore/rollback не ветвится по дистрибутиву). Бюджет: нога `vm` alma10 ≤ ~75 мин, остальные `vm` ≤ ~30 мин; ноги `node-vm` ≤ ~55 мин; `timeout-minutes: 120` не меняется. Ops-файлы `vm` импортируются в начало `vm/side_effect.yml` (до play с перезагрузкой), чтобы post-reboot verify сверял состояние после ops; окно AVC (маркер prepare -> verify_runtime) их покрывает. Каждый план, добавляющий ops, фиксирует длительности ног в SUMMARY; если нога превысит 100 мин, executor останавливается с `## CHECKPOINT REACHED` (изменение таймаута или перенос ops в отдельный сценарий — решение пользователя).
 
 ## Environment Availability
 

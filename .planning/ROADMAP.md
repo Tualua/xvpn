@@ -202,7 +202,7 @@ Plans:
 **Research flag**: семантика routing Xray в версии образа ноды, прохождение запросов встроенного DNS Xray через routing, `servers[].domains` + `skipFallback`, сбор собственных адресов ноды
 
 ### Phase 5: Эксплуатация, hardening и готовность к публикации
-**Goal**: Оператор может безопасно эксплуатировать инсталляцию долго: БД бэкапится и восстанавливается, компоненты обновляются сменой тега с автоматическим дампом и откатом, о проблемах с сертификатами приходит оповещение, хост ужесточён, а внешний пользователь по README и примерам поднимает Panel + 2 ноды и получает `changed=0` на повторном прогоне.
+**Goal**: Оператор может безопасно эксплуатировать инсталляцию долго: БД бэкапится и восстанавливается, компоненты обновляются сменой тега с автоматическим дампом и откатом, о проблемах с сертификатами приходит оповещение, хост ужесточён, а внешний пользователь по README и примерам поднимает Panel + 1 LAN-ноду (D-20; несколько нод описаны в документации) и получает `changed=0` на повторном прогоне.
 **Mode:** mvp
 **Depends on**: Phase 4
 **Requirements**: OPS-01, OPS-02, OPS-03, OPS-04, OPS-05, HARD-01, HARD-02, HARD-03, HARD-04, QA-04, QA-06, DOC-01, DOC-02, DOC-03
@@ -212,28 +212,61 @@ Plans:
   3. Оператор получает оповещение (systemd OnFailure или документированный механизм), если сертификат Panel/ноды скоро истечёт или продление не удалось
   4. SSH ужесточён через drop-in с проверкой `sshd -t` без потери доступа, fail2ban с firewalld-action защищает SSH, dnf-automatic ставит security-обновления; каждый компонент отключается своей переменной
   5. По README (EN + ключевые гайды RU) и примеру inventory (Panel + 1 LAN-нода, пример vault; несколько нод описаны в документации, D-20) полный playbook разворачивается, повторный прогон даёт `changed=0` в CI-матрице ansible-core 2.21/2.22; справочник переменных сгенерирован из `argument_specs`
-**Plans:** 7 plans
+**Plans:** 18 plans
 Plans:
 **Wave 1**
 - [ ] 05-01-PLAN.md — CI-матрица ansible-core 2.21/2.22: lint, контейнерный тир, VM-нога 2.22; фикс линта на Python 3.13 (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 05-02-PLAN.md — Роли notify и backup: user-таймер дампа с ротацией, общий OnFailure-хук + webhook, проверка сертификатов и возраста бэкапа (wave 2)
+- [ ] 05-02-PLAN.md — Роль notify: общий OnFailure-хук, секрет webhook, gate'ы DOC-04 (контейнерный тир) (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 05-03-PLAN.md — playbooks/restore.yml: тот же и новый хост, флаг подтверждения, отказы без изменений (wave 3)
+- [ ] 05-03-PLAN.md — Роль backup: user-таймер дампа rw-panel, самодостаточный архив, ротация, изоляция сбоя (VM) (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 05-04-PLAN.md — Guard тегов образов, дамп перед обновлением, state-файл, playbooks/rollback.yml для Panel/Traefik/ноды (wave 4)
+- [ ] 05-04-PLAN.md — Стенд webhook-sink: доставка хука из system- и user-scope, проверка возраста бэкапа (VM) (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 05-05-PLAN.md — Роль hardening: SSH через LSR с guard'ом ключа, fail2ban + firewalld, dnf-automatic, переключатели (wave 5)
+- [ ] 05-05-PLAN.md — Проверка сертификатов Panel: ежедневный таймер, оповещение, проверка юнитов в контейнерном тире (wave 5)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 05-06-PLAN.md — examples/inventory (Panel + LAN-нода), полный site.yml на node-vm с changed=0 на 2.21/2.22, gate дрейфа примеров (wave 6)
+- [ ] 05-06-PLAN.md — notify на ноде: проверка сертификата self-steal через loopback, отключение при decommission (wave 6)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 05-07-PLAN.md — Генератор docs/variables.md, короткий README, гайды docs/en и docs/ru (wave 7)
+- [ ] 05-07-PLAN.md — playbooks/restore.yml: тот же хост, флаг подтверждения, тестовые хелперы (VM alma10) (wave 7)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 05-08-PLAN.md — Restore на новый хост с контроллера, отказы на подделанных архивах и чужих секретах (wave 8)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 05-09-PLAN.md — Общий валидатор ссылок на образы, точные пины valkey/nginx-unprivileged, матрица отказов (wave 9)
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 05-10-PLAN.md — state-файл тегов, дамп перед обновлением (в т.ч. хост без каталога бэкапов), guard мажора Postgres (wave 10)
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 05-11-PLAN.md — playbooks/rollback.yml для Panel/Traefik/ноды, отказы, нода в node-vm (wave 11)
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 05-12-PLAN.md — Роль hardening: SSH через LSR с guard'ом ключевой сессии, переключатель (wave 12)
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [ ] 05-13-PLAN.md — hardening: fail2ban + firewalld rich rules, проверка ban/unban на всех ногах (wave 13)
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [ ] 05-14-PLAN.md — hardening: dnf-automatic security-only с хуком и reboot-check, переключатели off (wave 14)
+
+**Wave 15** *(blocked on Wave 14 completion)*
+- [ ] 05-15-PLAN.md — examples/inventory (Panel + LAN-нода), полный site.yml на node-vm с changed=0 на 2.21/2.22 (wave 15)
+
+**Wave 16** *(blocked on Wave 15 completion)*
+- [ ] 05-16-PLAN.md — Генератор docs/variables.md и gate дрейфа примеров (wave 16)
+
+**Wave 17** *(blocked on Wave 16 completion)*
+- [ ] 05-17-PLAN.md — Короткий README с Quickstart, гайды docs/en, gate ссылок (wave 17)
+
+**Wave 18** *(blocked on Wave 17 completion)*
+- [ ] 05-18-PLAN.md — Гайды docs/ru: quickstart, backup/restore/upgrade, LAN, troubleshooting (wave 18)
 
 ## Progress
 
@@ -246,4 +279,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 2. Panel за Traefik с защищённым входом | 12/12 | Complete    | 2026-11-28 |
 | 3. Нода с Reality self-steal и авто-регистрацией | 16/16 | Complete    | 2026-11-29 |
 | 4. Доступ в LAN для доверенного squad'а | 4/4 | Complete    | 2026-11-29 |
-| 5. Эксплуатация, hardening и готовность к публикации | 0/7 | Planned | - |
+| 5. Эксплуатация, hardening и готовность к публикации | 0/18 | Planned | - |
