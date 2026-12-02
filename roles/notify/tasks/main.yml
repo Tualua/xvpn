@@ -28,11 +28,33 @@
     fail_msg: "xvpn_notify_webhook_body_template and xvpn_notify_webhook_content_type must be single-line printable ASCII"
     quiet: true
 
+- name: Notify | refuse invalid certificate check inputs
+  ansible.builtin.assert:
+    that:
+      - xvpn_notify_cert_warn_days | string is regex('^[0-9]+$')
+      - (xvpn_notify_cert_warn_days | int) >= 1
+      - (xvpn_notify_cert_warn_days | int) <= 36500
+      - xvpn_notify_cert_targets is sequence
+      - xvpn_notify_cert_targets is not string
+      - >-
+          xvpn_notify_cert_targets | map(attribute='address', default='')
+          | select('match', '^[A-Za-z0-9.:\\[\\]-]+:[0-9]+$') | list | length == xvpn_notify_cert_targets | length
+      - >-
+          xvpn_notify_cert_targets | map(attribute='servername', default='')
+          | select('match', '^([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]([a-z0-9-]*[a-z0-9])?$')
+          | list | length == xvpn_notify_cert_targets | length
+      - xvpn_notify_cert_calendar | string is regex('^[ -~]+$')
+    fail_msg: >-
+      xvpn_notify_cert_targets must be a list of {address: "host:port", servername: "lowercase.fqdn"} and
+      xvpn_notify_cert_warn_days an integer from 1 to 36500; xvpn_notify_cert_calendar must be printable ASCII
+    quiet: true
+
 - name: Notify | install the packages the hook needs
   ansible.builtin.dnf:
     name:
       - curl
       - util-linux
+      - openssl
     state: present
 
 - name: Notify | install the hook script
@@ -106,3 +128,6 @@
     state: absent
   no_log: true
   when: xvpn_notify_url_empty | bool
+
+- name: Notify | install the certificate check
+  ansible.builtin.include_tasks: cert_check.yml

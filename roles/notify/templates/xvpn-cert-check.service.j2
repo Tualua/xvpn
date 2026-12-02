@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+[Unit]
+Description=xvpn certificate expiry and validity check
+After=network-online.target
+OnFailure=xvpn-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/xvpn-cert-check

@@ -11,6 +11,15 @@ xvpn_notify_webhook_content_type: "text/plain; charset=utf-8"
 # Reload systemd after the hook unit changed. false only for image builds without a running systemd.
 xvpn_notify_activate: true
 
+# Certificate check (OPS-05, D-12): a daily TLS probe with SNI per target against the local Traefik entrypoint. Each
+# target is {address: "host:port", servername: "lowercase.fqdn"}. Empty list: the timer is stopped and disabled.
+xvpn_notify_cert_targets: []
+# Alert when a certificate expires within this many days (below Traefik's 30-day renewal window, so a renewal that keeps
+# failing is reported well before the expiry).
+xvpn_notify_cert_warn_days: 14
+# systemd OnCalendar expression of the daily check.
+xvpn_notify_cert_calendar: daily
+
 # Inputs of the user_hook entrypoint: the service user that gets the same hook unit for its user timers.
 xvpn_notify_user: ""
 xvpn_notify_user_activate: true

@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=xvpn certificate check
+
+[Timer]
+OnCalendar={{ xvpn_notify_cert_calendar }}
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

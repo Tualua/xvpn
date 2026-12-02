@@ -25,6 +25,30 @@ argument_specs:
         description: Reload systemd after the hook unit changed.
         type: bool
         default: true
+      xvpn_notify_cert_targets:
+        description: >-
+          Certificates the daily check probes: a list of C({address, servername}), the address is C(host:port) of a local
+          TLS entrypoint, the servername a lowercase FQDN used as SNI and host name check. An empty list disables the timer.
+        type: list
+        elements: dict
+        default: []
+        options:
+          address:
+            description: Local TLS endpoint as C(host:port).
+            type: str
+            required: true
+          servername:
+            description: Lowercase FQDN sent as SNI and compared with the certificate.
+            type: str
+            required: true
+      xvpn_notify_cert_warn_days:
+        description: Alert when a certificate expires within this many days (1 to 36500).
+        type: int
+        default: 14
+      xvpn_notify_cert_calendar:
+        description: systemd C(OnCalendar) expression of the check.
+        type: str
+        default: daily
   user_hook:
     short_description: Install the failure hook unit and its webhook files for a service user (user timers)
     options:

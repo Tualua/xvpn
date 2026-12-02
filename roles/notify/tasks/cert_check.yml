@@ -1,0 +1,72 @@
+---
+# Daily certificate check (OPS-05, D-12, D-13). The targets and the threshold are plain files read by the root script;
+# every target is a validated address and a lowercase FQDN (main.yml), so the files carry no secret and no free text.
+- name: Notify cert check | write the targets file
+  ansible.builtin.copy:
+    content: |
+      {% for target in xvpn_notify_cert_targets %}
+      {{ target.address }} {{ target.servername }}
+      {% endfor %}
+    dest: /etc/xvpn/notify/cert-targets
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Notify cert check | write the warning threshold
+  ansible.builtin.copy:
+    content: "{{ xvpn_notify_cert_warn_days | int }}\n"
+    dest: /etc/xvpn/notify/cert-warn-days
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Notify cert check | install the check script
+  ansible.builtin.template:
+    src: xvpn-cert-check.sh.j2
+    dest: /usr/local/sbin/xvpn-cert-check
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Notify cert check | install the check service
+  ansible.builtin.template:
+    src: xvpn-cert-check.service.j2
+    dest: /etc/systemd/system/xvpn-cert-check.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: xvpn_notify_cert_service
+
+- name: Notify cert check | install the check timer
+  ansible.builtin.template:
+    src: xvpn-cert-check.timer.j2
+    dest: /etc/systemd/system/xvpn-cert-check.timer
+    owner: root
+    group: root
+    mode: "0644"
+  register: xvpn_notify_cert_timer
+
+- name: Notify cert check | reload systemd after the check units changed
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when:
+    - xvpn_notify_activate | bool
+    - xvpn_notify_cert_service is changed or xvpn_notify_cert_timer is changed
+
+- name: Notify cert check | enable and start the timer
+  ansible.builtin.systemd_service:
+    name: xvpn-cert-check.timer
+    enabled: true
+    state: started
+  when:
+    - xvpn_notify_activate | bool
+    - xvpn_notify_cert_targets | length > 0
+
+- name: Notify cert check | stop and disable the timer without targets
+  ansible.builtin.systemd_service:
+    name: xvpn-cert-check.timer
+    enabled: false
+    state: stopped
+  when:
+    - xvpn_notify_activate | bool
+    - xvpn_notify_cert_targets | length == 0

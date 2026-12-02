@@ -1,0 +1,51 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# OPS-05, D-12: probe every "address servername" line of the targets file with SNI. A target fails when it gives no TLS
+# answer, serves the Traefik default certificate, a certificate of another host, or one that expires too soon.
+set -uo pipefail
+
+targets=/etc/xvpn/notify/cert-targets
+days=$(cat /etc/xvpn/notify/cert-warn-days)
+failed=0
+
+report() {
+  logger -t xvpn-cert-check -p user.err -- "$1"
+  echo "$1" >&2
+  failed=1
+}
+
+probe() {
+  openssl s_client -connect "$1" -servername "$2" </dev/null 2>/dev/null
+}
+
+while read -r address name; do
+  [ -n "$address" ] || continue
+  out=$(probe "$address" "$name")
+  if ! grep -q 'BEGIN CERTIFICATE' <<<"$out"; then
+    # the daily timer can fire while Traefik is still starting after a reboot: one bounded retry
+    sleep 5
+    out=$(probe "$address" "$name")
+  fi
+  if ! grep -q 'BEGIN CERTIFICATE' <<<"$out"; then
+    report "$name: no TLS answer from $address"
+    continue
+  fi
+  cert=$(openssl x509 <<<"$out")
+  issuer=$(openssl x509 -noout -issuer <<<"$cert")
+  if grep -q 'TRAEFIK DEFAULT CERT' <<<"$issuer"; then
+    report "$name: the default Traefik certificate is served, no certificate was issued"
+    continue
+  fi
+  hostcheck=$(openssl x509 -noout -checkhost "$name" <<<"$cert")
+  if ! grep -q 'does match certificate' <<<"$hostcheck"; then
+    report "$name: wrong certificate, it does not match the host name"
+    continue
+  fi
+  if ! openssl x509 -noout -checkend "$((days * 86400))" <<<"$cert" >/dev/null; then
+    report "$name: certificate expires within $days days or has expired"
+    continue
+  fi
+  logger -t xvpn-cert-check -p user.info -- "$name: certificate ok"
+done <"$targets"
+
+exit "$failed"

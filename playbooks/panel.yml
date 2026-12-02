@@ -34,6 +34,11 @@
   gather_facts: true
   vars:
     xvpn_common_firewall_ports: ["80/tcp", "443/tcp"]
+    # OPS-05, D-12: the daily check probes the local Traefik entrypoint with the Panel and subscription domains as SNI
+    xvpn_notify_cert_targets: >-
+      {{ [{'address': '127.0.0.1:443', 'servername': xvpn_panel_domain}]
+         + ([{'address': '127.0.0.1:443', 'servername': xvpn_subscription_domain}]
+            if (xvpn_panel_subscription_enabled | default(true) | bool) else []) }}
     xvpn_podman_rootless_users:
       - name: rw-edge
       - name: rw-panel

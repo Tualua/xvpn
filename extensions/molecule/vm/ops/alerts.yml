@@ -330,3 +330,78 @@
           loop_control:
             label: "{{ item[0] | basename }}"
           changed_when: true
+
+    # Certificate check (OPS-05, D-12, D-13). The Pebble certificates of the Panel and subscription domains are valid for
+    # far less than 100 years, so a 36500-day threshold must fail the check and reach the sink; the default threshold
+    # must pass again. The role runs with the same targets that playbooks/panel.yml derives.
+    - name: Cert check | the check service succeeds with the default threshold
+      ansible.builtin.command:
+        argv: [systemctl, start, xvpn-cert-check.service]
+      changed_when: false
+
+    - name: Cert check | record the sink line count
+      ansible.builtin.command:
+        argv: [wc, -l, "{{ xvpn_ops_alerts_sink_log }}"]
+      register: xvpn_ops_alerts_count_cert
+      changed_when: false
+
+    - name: Cert check | set the impossible threshold of 36500 days
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.notify
+      vars:
+        xvpn_notify_cert_warn_days: 36500
+        xvpn_notify_cert_targets:
+          - {address: "127.0.0.1:443", servername: "{{ xvpn_panel_domain }}"}
+          - {address: "127.0.0.1:443", servername: "{{ xvpn_subscription_domain }}"}
+
+    - name: Cert check | start the check service, expecting a failure
+      ansible.builtin.command:
+        argv: [systemctl, start, xvpn-cert-check.service]
+      register: xvpn_ops_alerts_cert_start
+      failed_when: false
+      changed_when: true
+
+    - name: Cert check | assert the check service failed
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_alerts_cert_start.rc != 0
+        fail_msg: "the certificate check passed with a threshold of 36500 days"
+        quiet: true
+
+    - name: Cert check | wait for the sink line of the check service
+      ansible.builtin.command:
+        argv: [tail, -n, "+{{ (xvpn_ops_alerts_count_cert.stdout.split()[0] | int) + 1 }}", "{{ xvpn_ops_alerts_sink_log }}"]
+      register: xvpn_ops_alerts_sink_cert
+      until: "xvpn_ops_alerts_sink_cert.stdout is search('xvpn-cert-check[.]service: failed [(]result=exit-code[)]')"
+      retries: 30
+      delay: 1
+      changed_when: false
+
+    - name: Cert check | assert the content type and the exact line
+      ansible.builtin.assert:
+        that:
+          - >-
+            xvpn_ops_alerts_sink_cert.stdout_lines
+            | select('match', '^' ~ xvpn_ops_alerts_text_type ~ '\t[A-Za-z0-9._-]+: xvpn-cert-check[.]service: failed [(]result=exit-code[)]$')
+            | list | length >= 1
+        fail_msg: "sink lines of the cert check failure: {{ xvpn_ops_alerts_sink_cert.stdout_lines }}"
+        quiet: true
+
+    - name: Cert check | restore the default threshold
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.notify
+      vars:
+        xvpn_notify_cert_targets:
+          - {address: "127.0.0.1:443", servername: "{{ xvpn_panel_domain }}"}
+          - {address: "127.0.0.1:443", servername: "{{ xvpn_subscription_domain }}"}
+
+    - name: Cert check | reset the failed check units
+      ansible.builtin.command:
+        argv: [systemctl, reset-failed, xvpn-cert-check.service, "xvpn-notify@xvpn-cert-check.service.service"]
+      changed_when: false
+      failed_when: false
+
+    - name: Cert check | the check service succeeds again with the default threshold
+      ansible.builtin.command:
+        argv: [systemctl, start, xvpn-cert-check.service]
+      changed_when: false
