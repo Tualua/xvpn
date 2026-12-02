@@ -26,22 +26,15 @@
       else ('operator directory' if xvpn_edge_decoy_src | length > 0 else 'Panel default') }}
     xvpn_edge_decoy_source: >-
       {%- if xvpn_edge_decoy_template | length > 0 -%}
-      {{ xvpn_edge_role_dir }}/files/decoy-templates/{{ xvpn_edge_decoy_template }}
-      {%- elif xvpn_edge_decoy_src | length > 0 -%}
-      {{ xvpn_edge_decoy_src }}
-      {%- elif xvpn_edge_decoy_selected_template | default('') | length > 0 -%}
-      {{ xvpn_edge_role_dir }}/files/decoy-templates/{{ xvpn_edge_decoy_selected_template }}
-      {%- else -%}
-      {{ xvpn_edge_role_dir }}/files/decoy
-      {%- endif -%}
+      {{ xvpn_edge_role_dir }}/files/decoy-templates/{{ xvpn_edge_decoy_template }}{%- elif xvpn_edge_decoy_src | length > 0 -%}
+      {{ xvpn_edge_decoy_src }}{%- elif xvpn_edge_decoy_selected_template | default('') | length > 0 -%}
+      {{ xvpn_edge_role_dir }}/files/decoy-templates/{{ xvpn_edge_decoy_selected_template }}{%- else -%}
+      {{ xvpn_edge_role_dir }}/files/decoy{%- endif -%}
     xvpn_edge_decoy_brand_resolved: >-
       {%- if xvpn_edge_decoy_brand | length > 0 -%}
-      {{ xvpn_edge_decoy_brand }}
-      {%- elif xvpn_edge_decoy_select_key | length > 0 -%}
-      {{ xvpn_edge_decoy_select_key.split('.')[0] | title }}
-      {%- else -%}
-      Studio
-      {%- endif -%}
+      {{ xvpn_edge_decoy_brand }}{%- elif xvpn_edge_decoy_select_key | length > 0 -%}
+      {{ xvpn_edge_decoy_select_key.split('.')[0] | title }}{%- else -%}
+      Studio{%- endif -%}
 
 - name: Edge decoy | name the selected source
   ansible.builtin.debug:

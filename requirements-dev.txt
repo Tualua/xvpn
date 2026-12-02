@@ -1,6 +1,7 @@
 # CI/dev tooling; do not add the standalone molecule-podman / molecule-vagrant
-# packages (duplicate entry points). ansible-core 2.22 leg: QA-06 (Phase 5), user decision D-23.
-ansible-core>=2.21,<2.22
+# packages (duplicate entry points). The range covers both supported lines (QA-06, D-23); every matrix
+# leg pins its own line on the pip command (ansible-core==<line>.*), ansible-core 2.22 needs Python >= 3.13.
+ansible-core>=2.21,<2.23
 ansible-lint==26.11.0
 molecule==26.11.0
 molecule-plugins[podman,vagrant]==26.11.0
