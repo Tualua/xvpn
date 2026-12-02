@@ -1059,13 +1059,124 @@
         fail_msg: "without a URL notify-webhook.curl must be absent and the body and content-type files must stay"
         quiet: true
 
+    # xvpn_negative_case: notify-units-verify
+    # Positive check: every system unit the phase installed so far is valid systemd syntax (Plans 05-02, 05-04, 05-05),
+    # and the Panel render lists the Panel and subscription domains as certificate check targets.
+    # Earlier notify cases re-ran the role with the default empty target list: render the scenario targets again first.
+    - name: Notify units | render the scenario certificate targets
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.notify
+      vars:
+        xvpn_notify_cert_targets:
+          - {address: "127.0.0.1:443", servername: panel.xvpn.test}
+          - {address: "127.0.0.1:443", servername: sub.xvpn.test}
+
+    - name: Notify units | verify the system units with systemd-analyze
+      ansible.builtin.command:
+        argv:
+          - systemd-analyze
+          - verify
+          - /etc/systemd/system/xvpn-notify@.service
+          - /etc/systemd/system/xvpn-cert-check.service
+          - /etc/systemd/system/xvpn-cert-check.timer
+          - /etc/systemd/system/xvpn-panel-backup-age.service
+          - /etc/systemd/system/xvpn-panel-backup-age.timer
+      register: xvpn_verify_notify_analyze
+      changed_when: false
+
+    - name: Notify units | assert systemd-analyze reported no problem
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_notify_analyze.rc == 0
+        fail_msg: "systemd-analyze verify: {{ xvpn_verify_notify_analyze.stderr_lines }}"
+        quiet: true
+
+    - name: Notify units | read the certificate check targets
+      ansible.builtin.slurp:
+        src: /etc/xvpn/notify/cert-targets
+      register: xvpn_verify_cert_targets
+
+    - name: Notify units | assert the targets file lists the Panel and subscription domains
+      ansible.builtin.assert:
+        that:
+          - (xvpn_verify_cert_targets.content | b64decode).splitlines() | sort == ['127.0.0.1:443 panel.xvpn.test', '127.0.0.1:443 sub.xvpn.test']
+        fail_msg: "cert-targets: {{ xvpn_verify_cert_targets.content | b64decode }}"
+        quiet: true
+
+    - name: Notify units | hash the targets file before the refusal
+      ansible.builtin.stat:
+        path: /etc/xvpn/notify/cert-targets
+        checksum_algorithm: sha256
+      register: xvpn_verify_cert_targets_before
+
+    # xvpn_negative_case: notify-cert-target-invalid
+    - name: Negative case notify-cert-target-invalid
+      block:
+        - name: Run the notify role with an address without a port and an upper-case server name
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.notify
+          vars:
+            xvpn_notify_cert_targets:
+              - {address: "127.0.0.1", servername: "Panel.Example"}
+        - name: Fail when notify-cert-target-invalid was accepted
+          ansible.builtin.fail:
+            msg: "negative case notify-cert-target-invalid was accepted"
+      rescue:
+        - name: Record that notify-cert-target-invalid was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['notify-cert-target-invalid'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_notify_cert_targets' in (ansible_failed_result.msg | string)"
+
+    - name: Notify units | hash the targets file after the refusal
+      ansible.builtin.stat:
+        path: /etc/xvpn/notify/cert-targets
+        checksum_algorithm: sha256
+      register: xvpn_verify_cert_targets_after
+
+    - name: Notify units | assert the refusal left the targets file unchanged
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_cert_targets_after.stat.checksum == xvpn_verify_cert_targets_before.stat.checksum
+        fail_msg: "a refused certificate target changed /etc/xvpn/notify/cert-targets"
+        quiet: true
+
+    - name: Notify units | run the role with an empty target list
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.notify
+      vars:
+        xvpn_notify_cert_targets: []
+
+    - name: Notify units | read the timer state without targets
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, xvpn-cert-check.timer]
+      register: xvpn_verify_cert_timer_empty
+      failed_when: false
+      changed_when: false
+
+    - name: Notify units | assert the timer is not enabled without targets
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_cert_timer_empty.stdout | trim != 'enabled'
+        fail_msg: "xvpn-cert-check.timer stays enabled with an empty target list"
+        quiet: true
+
+    - name: Notify units | restore the scenario targets
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.notify
+      vars:
+        xvpn_notify_cert_targets:
+          - {address: "127.0.0.1:443", servername: panel.xvpn.test}
+          - {address: "127.0.0.1:443", servername: sub.xvpn.test}
+
     - name: Assert every negative case was rejected for the expected reason
       ansible.builtin.assert:
         that:
           - >-
             (xvpn_negative_rejected | default([])) | sort ==
             ['bad-user-name', 'broken-unit', 'edge-bad-route-name', 'edge-custom-ca-without-server', 'no-ssh-zone',
-             'notify-placeholder-url', 'notify-plain-http', 'panel-divergent-secret', 'panel-placeholder-domain',
+             'notify-cert-target-invalid', 'notify-placeholder-url', 'notify-plain-http', 'panel-divergent-secret', 'panel-placeholder-domain',
              'panel-placeholder-secret', 'panel-same-domains',
              'panel-secrets-corrupt', 'panel-secrets-lost-with-volume', 'panel-weak-admin-password', 'port-without-protocol', 'relative-template',
              'selinux-permissive']
