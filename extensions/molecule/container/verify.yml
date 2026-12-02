@@ -1376,13 +1376,44 @@
         xvpn_podman_rootless_image_refs:
           - {name: probe_image, ref: docker.io/example/stable-edge-proxy:1.2.3}
 
+    # xvpn_negative_case: hardening-ssh-not-ssh-connection
+    - name: Hardening SSH | a non-SSH session is refused and sshd stays untouched
+      block:
+        - name: Run the hardening role with the SSH component on over the podman connection
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.hardening
+          vars:
+            xvpn_hardening_ssh_enabled: true
+        - name: Fail when the non-SSH session was accepted
+          ansible.builtin.fail:
+            msg: "negative case hardening-ssh-not-ssh-connection was accepted"
+      rescue:
+        - name: Record that the non-SSH session was refused
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['hardening-ssh-not-ssh-connection'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_hardening_ssh_enabled' in (ansible_failed_result | to_json)"
+
+    - name: Hardening SSH | stat the sshd drop-in after the refusal
+      ansible.builtin.stat:
+        path: /etc/ssh/sshd_config.d/00-xvpn-hardening.conf
+      register: xvpn_verify_hardening_dropin
+
+    - name: Assert the refusal wrote no sshd drop-in (HARD-04)
+      ansible.builtin.assert:
+        that:
+          - not xvpn_verify_hardening_dropin.stat.exists
+        fail_msg: "/etc/ssh/sshd_config.d/00-xvpn-hardening.conf exists although the SSH component is off or refused"
+        quiet: true
+
     - name: Assert every negative case was rejected for the expected reason
       ansible.builtin.assert:
         that:
           - >-
             (xvpn_negative_rejected | default([])) | sort ==
             ['bad-user-name', 'broken-unit', 'edge-bad-route-name', 'edge-custom-ca-without-server',
-             'image-ref-edge-no-registry', 'image-ref-floating-word', 'image-ref-latest', 'image-ref-no-registry',
+             'hardening-ssh-not-ssh-connection', 'image-ref-edge-no-registry', 'image-ref-floating-word', 'image-ref-latest', 'image-ref-no-registry',
              'image-ref-untagged', 'no-ssh-zone',
              'notify-cert-target-invalid', 'notify-placeholder-url', 'notify-plain-http', 'panel-divergent-secret', 'panel-placeholder-domain',
              'panel-placeholder-secret', 'panel-same-domains',
