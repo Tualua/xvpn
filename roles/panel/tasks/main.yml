@@ -21,6 +21,18 @@
     quiet: true
   when: xvpn_panel_subscription_enabled | bool
 
+# OPS-03, D-09: every image of the stack is an exact pin; a floating ref is refused before anything is rendered.
+- name: Panel | validate the image references
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.podman_rootless
+    tasks_from: image_ref_validate
+  vars:
+    xvpn_podman_rootless_image_refs: >-
+      {{ [{'name': 'xvpn_panel_backend_image', 'ref': xvpn_panel_backend_image},
+          {'name': 'xvpn_panel_postgres_image', 'ref': xvpn_panel_postgres_image},
+          {'name': 'xvpn_panel_valkey_image', 'ref': xvpn_panel_valkey_image}]
+      + ([{'name': 'xvpn_panel_subscription_image', 'ref': xvpn_panel_subscription_image}] if xvpn_panel_subscription_enabled | bool else []) }}
+
 - name: Panel | look up the service user
   ansible.builtin.getent:
     database: passwd

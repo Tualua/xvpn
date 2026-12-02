@@ -1,0 +1,31 @@
+---
+# Refuse a container image reference that is not an exact pin (OPS-03, D-09). Single interface, input:
+#   xvpn_podman_rootless_image_refs  list of {name, ref}; name is the role variable that carries the ref.
+# A ref names a registry host first, then an exact tag that starts with v?MAJOR.MINOR (or an @sha256 digest without a
+# tag). The floating words are checked in the tag only, so a repository called stable-proxy with an exact tag passes.
+- name: Image refs | refuse a floating, untagged or registry-less reference
+  ansible.builtin.assert:
+    that:
+      - item.ref is string
+      - xvpn_ref_registry_ok
+      - xvpn_ref_tag_ok or (xvpn_ref_digest_ok and xvpn_ref_tag == '' and 'postgres' not in item.name)
+    fail_msg: >-
+      {{ item.name }} must be an exact image pin, got '{{ item.ref }}'. Write the registry host first
+      (docker.io/library/postgres:18.4, not postgres:18.4), then a tag that starts with a version number
+      such as 3.4.11 or v3.7.20 (an @sha256:<64 hex> digest without a tag is also accepted, except for postgres).
+      Untagged refs and the tags latest, dev, main, master, edge, nightly, rolling and stable are refused.
+    quiet: true
+  loop: "{{ xvpn_podman_rootless_image_refs }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    xvpn_ref_base: "{{ item.ref | string | split('@') | first }}"
+    xvpn_ref_first: "{{ xvpn_ref_base | split('/') | first }}"
+    xvpn_ref_last: "{{ xvpn_ref_base | split('/') | last }}"
+    xvpn_ref_tag: "{{ (xvpn_ref_last | split(':'))[1] if ':' in xvpn_ref_last else '' }}"
+    xvpn_ref_registry_ok: >-
+      {{ '/' in xvpn_ref_base and (xvpn_ref_first == 'localhost' or '.' in xvpn_ref_first or ':' in xvpn_ref_first) }}
+    xvpn_ref_digest_ok: "{{ item.ref | string is regex('@sha256:[0-9a-f]{64}$') }}"
+    xvpn_ref_tag_ok: >-
+      {{ xvpn_ref_tag is regex('^v?[0-9]+[.][0-9]+')
+      and not (xvpn_ref_tag | lower is regex('latest|dev|main|master|edge|nightly|rolling|stable')) }}

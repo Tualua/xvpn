@@ -99,3 +99,23 @@ argument_specs:
           restart the unit it has just started.
         type: bool
         default: false
+  image_ref_validate:
+    short_description: Refuse a floating, untagged or registry-less container image reference
+    options:
+      xvpn_podman_rootless_image_refs:
+        description: >-
+          Image references to check, each a dict with C(name) (the role variable that carries the ref, named in the
+          failure message) and C(ref). A ref needs a registry host first and an exact tag starting with a version
+          number, or an C(@sha256) digest without a tag; floating tags are refused.
+        type: list
+        elements: dict
+        required: true
+        options:
+          name:
+            description: Variable name shown in the failure message.
+            type: str
+            required: true
+          ref:
+            description: The image reference.
+            type: str
+            required: true

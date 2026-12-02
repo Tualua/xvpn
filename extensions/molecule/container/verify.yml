@@ -1172,12 +1172,61 @@
           - {address: "127.0.0.1:443", servername: panel.xvpn.test}
           - {address: "127.0.0.1:443", servername: sub.xvpn.test}
 
+    - name: Image refs | hash the rendered Panel unit before the refusals
+      ansible.builtin.stat:
+        path: /var/lib/xvpn/rw-panel/.config/containers/systemd/remnawave.container
+      register: xvpn_verify_imgref_before
+
+    # xvpn_negative_case: image-ref-latest
+    - name: Negative case image-ref-latest
+      block:
+        - name: Run the panel role with a latest backend image
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.panel
+          vars:
+            xvpn_panel_domain: panel.xvpn.test
+            xvpn_subscription_domain: sub.xvpn.test
+            xvpn_panel_activate: false
+            xvpn_panel_backend_image: docker.io/remnawave/backend:latest
+        - name: Fail when the latest image was accepted
+          ansible.builtin.fail:
+            msg: "negative case image-ref-latest was accepted"
+      rescue:
+        - name: Record that the latest image was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['image-ref-latest'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_panel_backend_image' in (ansible_failed_result | to_json)"
+
+    - name: Image refs | hash the rendered Panel unit after the refusals
+      ansible.builtin.stat:
+        path: /var/lib/xvpn/rw-panel/.config/containers/systemd/remnawave.container
+      register: xvpn_verify_imgref_after
+
+    - name: Assert the refusal changed no Panel unit (OPS-03)
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_imgref_before.stat.exists
+          - xvpn_verify_imgref_before.stat.checksum == xvpn_verify_imgref_after.stat.checksum
+        fail_msg: "the Panel unit changed during the image ref refusals"
+        quiet: true
+
+    # xvpn_case: image-ref-word-in-repo-accepted
+    - name: Image refs | a forbidden word in the repository path is not checked
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.podman_rootless
+        tasks_from: image_ref_validate
+      vars:
+        xvpn_podman_rootless_image_refs:
+          - {name: probe_image, ref: docker.io/example/stable-edge-proxy:1.2.3}
+
     - name: Assert every negative case was rejected for the expected reason
       ansible.builtin.assert:
         that:
           - >-
             (xvpn_negative_rejected | default([])) | sort ==
-            ['bad-user-name', 'broken-unit', 'edge-bad-route-name', 'edge-custom-ca-without-server', 'no-ssh-zone',
+            ['bad-user-name', 'broken-unit', 'edge-bad-route-name', 'edge-custom-ca-without-server', 'image-ref-latest', 'no-ssh-zone',
              'notify-cert-target-invalid', 'notify-placeholder-url', 'notify-plain-http', 'panel-divergent-secret', 'panel-placeholder-domain',
              'panel-placeholder-secret', 'panel-same-domains',
              'panel-secrets-corrupt', 'panel-secrets-lost-with-volume', 'panel-weak-admin-password', 'port-without-protocol', 'relative-template',
