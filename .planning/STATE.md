@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 05
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: executing
-stopped_at: Completed 05-09-PLAN.md
-last_updated: "2026-12-02T17:42:39.636Z"
+stopped_at: Completed 05-10-PLAN.md
+last_updated: "2026-12-02T19:43:19.533Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 05 execution started
-state_head: 69fab960d5c93fa9d761eccafaf1bc5d49c49c5b
+state_head: b26580171392d00d5ee1a597f64a427dab9f6f7d
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 62
-  completed_plans: 53
+  completed_plans: 54
 ---
 
 # Project State
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 05 (Эксплуатация, hardening и готовность к публикации) — EXECUTING
-Plan: 10 of 18
+Plan: 11 of 18
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 05 execution started
 
@@ -112,6 +112,7 @@ Progress: [████████░░] 80%
 | Phase 05 P07 | 300min | 2 tasks | 11 files |
 | Phase 05 P08 | 3 h | 2 tasks | 9 files |
 | Phase 05 P09 | 240min | 2 tasks | 12 files |
+| Phase 05 P10 | 3h | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -180,6 +181,7 @@ Recent decisions affecting current work:
 - [Phase 05]: 05-07: restore_apply stops only remnawave.service, starts the subscription page again after the backend is healthy, and rescues a failed pg_restore by restarting the backend
 - [Phase 05]: 05-08: restore playbook starts the subscription page after the panel role reconciled the token (restore_subpage); simulated host loss removes Quadlet files
 - [Phase 05]: Image refs: shared validator, tag-only floating-word check, valkey 9.2.1-alpine and nginx-unprivileged 1.31.7-alpine pinned
+- [Phase 05]: pre_update includes script.yml before the dump; no skip variable for a stopped DB; image state file written only when the component entry changes
 
 ### Pending Todos
 
@@ -225,6 +227,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T17:42:38.709Z
-Stopped at: Completed 05-09-PLAN.md
+Last session: 2026-12-02T19:43:18.570Z
+Stopped at: Completed 05-10-PLAN.md
 Resume file: None
