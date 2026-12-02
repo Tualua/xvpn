@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 05
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: executing
-stopped_at: Completed 05-06-PLAN.md
-last_updated: "2026-12-02T09:26:45.839Z"
+stopped_at: Completed 05-07-PLAN.md
+last_updated: "2026-12-02T12:31:35.795Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 05 execution started
-state_head: 65b2500273a08fd794729526601650d7f00a65b6
+state_head: 576285b59c854416ec8528b42de6213ebd38db26
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 62
-  completed_plans: 50
+  completed_plans: 51
 ---
 
 # Project State
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 05 (Эксплуатация, hardening и готовность к публикации) — EXECUTING
-Plan: 7 of 18
+Plan: 8 of 18
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 05 execution started
 
@@ -109,6 +109,7 @@ Progress: [████████░░] 80%
 | Phase 05 P04 | 110min | 2 tasks | 12 files |
 | Phase 05 P05 | 3h | 2 tasks | 10 files |
 | Phase 05 P06 | 2h 10m | 3 tasks | 11 files |
+| Phase 05 P07 | 300min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -174,6 +175,7 @@ Recent decisions affecting current work:
 - [Phase 05]: 05-04: backup age measured from newest scheduled archive or .deployed marker; max_age_hours (50) coupled to xvpn_backup_calendar
 - [Phase 05]: Cert targets file keeps a header comment line so an empty target list still renders non-empty content
 - [Phase 05]: 05-06: node cert probed via loopback 127.0.0.1:8443; role defaults exposed via include_role expose_defaults public (precedence 1), spec-less entry guarded by check.sh
+- [Phase 05]: 05-07: restore_apply stops only remnawave.service, starts the subscription page again after the backend is healthy, and rescues a failed pg_restore by restarting the backend
 
 ### Pending Todos
 
@@ -219,6 +221,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T09:26:44.879Z
-Stopped at: Completed 05-06-PLAN.md
+Last session: 2026-12-02T12:31:34.934Z
+Stopped at: Completed 05-07-PLAN.md
 Resume file: None
