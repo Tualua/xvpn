@@ -235,3 +235,180 @@
               - xvpn_ops_backup_dbs.stdout is search('remnawave')
             fail_msg: "scratch database left behind or live database missing: {{ xvpn_ops_backup_dbs.stdout }}"
             quiet: true
+
+    # Rotation: with xvpn_backup_keep 2 three successful runs leave exactly the two newest scheduled archives.
+    - name: Re-render the backup role with two kept archives
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+      vars:
+        xvpn_backup_keep: 2
+
+    - name: Remember the newest archive name before the rotation runs
+      ansible.builtin.set_fact:
+        xvpn_ops_backup_before_last: "{{ xvpn_ops_backup_newest | basename }}"
+
+    - name: Run the backup service three times, spaced for the second-resolution names
+      ansible.builtin.command:
+        argv: [sh, -c, "systemctl --user start xvpn-panel-backup.service && sleep 2"]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_backup_env }}"
+      loop: [1, 2, 3]
+      changed_when: true
+
+    - name: List the scheduled archives after the rotation
+      ansible.builtin.find:
+        paths: "{{ xvpn_ops_backup_dir }}"
+        patterns: ["xvpn-panel-*Z.tar"]
+      register: xvpn_ops_backup_rotated
+
+    - name: Assert the two newest archives remain
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_backup_rotated.files | length == 2
+          - xvpn_ops_backup_rotated.files | map(attribute='path') | map('basename') | select('gt', xvpn_ops_backup_before_last) | list | length == 2
+        fail_msg: >-
+          rotation left {{ xvpn_ops_backup_rotated.files | map(attribute='path') | map('basename') | list }},
+          newest before: {{ xvpn_ops_backup_before_last }}
+        quiet: true
+
+    - name: Restore the default retention
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+
+    # xvpn_negative_case: backup-db-stopped
+    # A dump with the database container stopped fails the unit, changes no archive, leaves no .partial directory
+    # and raises the shared user-scope hook (D-01, D-13).
+    - name: Backup db-stopped | record the archive names
+      ansible.builtin.find:
+        paths: "{{ xvpn_ops_backup_dir }}"
+        patterns: ["xvpn-panel-*"]
+        file_type: any
+        hidden: true
+      register: xvpn_ops_backup_pre_fail
+
+    - name: Backup db-stopped | record the journal cursor
+      ansible.builtin.command:
+        argv: [journalctl, -n, "1", --show-cursor, -o, cat]
+      register: xvpn_ops_backup_cursor
+      changed_when: false
+
+    - name: Backup db-stopped | run the failing backup with the database container stopped
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_backup_env }}"
+      block:
+        - name: Stop the database unit
+          ansible.builtin.command:
+            argv: [systemctl, --user, stop, remnawave-db.service]
+          changed_when: true
+
+        - name: Start the backup service, expecting a failure
+          ansible.builtin.command:
+            argv: [systemctl, --user, start, xvpn-panel-backup.service]
+          register: xvpn_ops_backup_fail_start
+          failed_when: false
+          changed_when: true
+
+        - name: Read the result of the backup service
+          ansible.builtin.command:
+            argv: [systemctl, --user, show, -p, Result, --value, xvpn-panel-backup.service]
+          register: xvpn_ops_backup_fail_result
+          changed_when: false
+      always:
+        - name: Start the Panel backend, which pulls the database unit back
+          ansible.builtin.command:
+            argv: [systemctl, --user, start, remnawave.service]
+          changed_when: true
+
+    - name: Backup db-stopped | assert the unit failed
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_backup_fail_start.rc != 0
+          - xvpn_ops_backup_fail_result.stdout | trim == 'exit-code'
+        fail_msg: "the backup with a stopped database did not fail with exit-code: {{ xvpn_ops_backup_fail_result.stdout }}"
+        quiet: true
+
+    - name: Backup db-stopped | list the archive names again
+      ansible.builtin.find:
+        paths: "{{ xvpn_ops_backup_dir }}"
+        patterns: ["xvpn-panel-*"]
+        file_type: any
+        hidden: true
+      register: xvpn_ops_backup_post_fail
+
+    - name: Backup db-stopped | list partial directories
+      ansible.builtin.find:
+        paths: "{{ xvpn_ops_backup_dir }}"
+        patterns: [".partial.*"]
+        file_type: any
+        hidden: true
+      register: xvpn_ops_backup_partial
+
+    - name: Backup db-stopped | assert nothing changed
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_backup_post_fail.files | map(attribute='path') | sort == xvpn_ops_backup_pre_fail.files | map(attribute='path') | sort
+          - xvpn_ops_backup_partial.files | length == 0
+        fail_msg: "a failed dump changed the archives or left a partial directory"
+        quiet: true
+
+    - name: Backup db-stopped | wait for the hook line in the journal
+      ansible.builtin.command:
+        argv:
+          - journalctl
+          - -t
+          - xvpn-notify
+          - --after-cursor
+          - "{{ xvpn_ops_backup_cursor.stdout_lines | select('match', '^-- cursor: ') | first | regex_replace('^-- cursor: ', '') }}"
+          - -o
+          - cat
+      register: xvpn_ops_backup_hook
+      until: "xvpn_ops_backup_hook.stdout is search('xvpn-panel-backup[.]service: failed [(]result=exit-code[)]')"
+      retries: 30
+      delay: 1
+      changed_when: false
+
+    - name: Backup db-stopped | show the hook line
+      ansible.builtin.debug:
+        msg: "{{ xvpn_ops_backup_hook.stdout_lines }}"
+
+    - name: Backup db-stopped | assert the exact safe-alphabet hook line
+      ansible.builtin.assert:
+        that:
+          - >-
+            xvpn_ops_backup_hook.stdout_lines
+            | select('match', '^[A-Za-z0-9._-]+: xvpn-panel-backup[.]service: failed [(]result=exit-code[)]$')
+            | list | length >= 1
+        fail_msg: "the hook line for xvpn-panel-backup.service is missing or not in the safe alphabet"
+        quiet: true
+
+    - name: Backup db-stopped | wait for the backend to answer again
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/auth/status
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+        status_code: 200
+      register: xvpn_ops_backup_health
+      until: xvpn_ops_backup_health.status == 200
+      retries: 60
+      delay: 5
+      changed_when: false
+
+    - name: Backup db-stopped | reset the failed units
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - --user
+          - reset-failed
+          - xvpn-panel-backup.service
+          - xvpn-notify@xvpn-panel-backup.service.service
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_backup_env }}"
+      changed_when: false
+      failed_when: false
