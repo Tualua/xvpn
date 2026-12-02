@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 05
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: executing
-stopped_at: Completed 05-04-PLAN.md
-last_updated: "2026-12-02T05:54:54.102Z"
+stopped_at: Completed 05-05-PLAN.md
+last_updated: "2026-12-02T08:10:20.213Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 05 execution started
-state_head: b69a38f69dab1ae8be796fbb7a99ceadd1beaba7
+state_head: bf2a722f4b5ba8146a710773e7da9a79250a4bd4
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 62
-  completed_plans: 48
+  completed_plans: 49
 ---
 
 # Project State
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 05 (Эксплуатация, hardening и готовность к публикации) — EXECUTING
-Plan: 5 of 18
+Plan: 6 of 18
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 05 execution started
 
@@ -107,6 +107,7 @@ Progress: [████████░░] 80%
 | Phase 05 P02 | 95 min | 2 tasks | 12 files |
 | Phase 05 P03 | 120min | 2 tasks | 11 files |
 | Phase 05 P04 | 110min | 2 tasks | 12 files |
+| Phase 05 P05 | 3h | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -170,6 +171,7 @@ Recent decisions affecting current work:
 - [Phase 05]: notify: URL validity computed into booleans under no_log; static assert messages may name secret variables (check_no_log); webhook_url gitleaks keyword
 - [Phase 05]: Backup archive = tar of db.dump, panel-secrets.yml, manifest.yml (format 1); rotation only after mv, per kind (05-03)
 - [Phase 05]: 05-04: backup age measured from newest scheduled archive or .deployed marker; max_age_hours (50) coupled to xvpn_backup_calendar
+- [Phase 05]: Cert targets file keeps a header comment line so an empty target list still renders non-empty content
 
 ### Pending Todos
 
@@ -215,6 +217,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T05:54:53.159Z
-Stopped at: Completed 05-04-PLAN.md
+Last session: 2026-12-02T08:10:19.304Z
+Stopped at: Completed 05-05-PLAN.md
 Resume file: None
