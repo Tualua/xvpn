@@ -34,6 +34,25 @@
 - name: Node | fetch the SECRET_KEY and write the env files
   ansible.builtin.include_tasks: secret.yml
 
+# OPS-03, D-06, D-08: the ref this host runs is recorded before the unit changes; a node change needs no dump.
+- name: Node | read the deployed image ref
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.podman_rootless
+    tasks_from: image_deployed
+  vars:
+    xvpn_podman_rootless_image_user: "{{ xvpn_node_user }}"
+    xvpn_podman_rootless_image_units:
+      node: remnanode.container
+
+- name: Node | record the image ref
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.podman_rootless
+    tasks_from: image_state
+  vars:
+    xvpn_podman_rootless_image_component: node
+    xvpn_podman_rootless_image_desired:
+      node: "{{ xvpn_node_image }}"
+
 - name: Node | deploy remnanode
   ansible.builtin.include_tasks: service.yml
 

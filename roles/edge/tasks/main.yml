@@ -138,6 +138,27 @@
     xvpn_edge_route_state: present
     xvpn_edge_route_sensitive: false
 
+# OPS-03, D-06, D-08: the refs this host runs are recorded before the units change; edge changes never need a dump.
+- name: Edge | read the deployed image refs
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.podman_rootless
+    tasks_from: image_deployed
+  vars:
+    xvpn_podman_rootless_image_user: "{{ xvpn_edge_user }}"
+    xvpn_podman_rootless_image_units:
+      traefik: traefik.container
+      decoy: xvpn-decoy.container
+
+- name: Edge | record the image refs
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.podman_rootless
+    tasks_from: image_state
+  vars:
+    xvpn_podman_rootless_image_component: edge
+    xvpn_podman_rootless_image_desired:
+      traefik: "{{ xvpn_edge_traefik_image }}"
+      decoy: "{{ xvpn_edge_decoy_image }}"
+
 # role_path is resolved here, before the include: inside an include_role vars block it would be evaluated
 # lazily in the context of the included role (podman_rootless).
 - name: Edge | build the Quadlet specs

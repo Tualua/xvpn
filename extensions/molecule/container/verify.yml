@@ -1289,6 +1289,29 @@
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_edge_traefik_image' in (ansible_failed_result | to_json)"
 
+    # xvpn_negative_case: postgres-major-change
+    # A changed Postgres major stops the Panel role before any unit or file changes (D-09).
+    - name: Negative case postgres-major-change
+      block:
+        - name: Run the panel role with another Postgres major
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.panel
+          vars:
+            xvpn_panel_domain: panel.xvpn.test
+            xvpn_subscription_domain: sub.xvpn.test
+            xvpn_panel_activate: false
+            xvpn_panel_postgres_image: docker.io/library/postgres:19.0
+        - name: Fail when the Postgres major change was accepted
+          ansible.builtin.fail:
+            msg: "negative case postgres-major-change was accepted"
+      rescue:
+        - name: Record that the Postgres major change was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['postgres-major-change'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'manual dump/restore procedure' in (ansible_failed_result | to_json)"
+
     - name: Image refs | hash the rendered edge units after the refusals
       ansible.builtin.stat:
         path: "/var/lib/xvpn/rw-edge/.config/containers/systemd/{{ item }}.container"
@@ -1318,6 +1341,32 @@
         fail_msg: "an edge unit changed during the image ref refusals"
         quiet: true
 
+    - name: Image state | stat the state file
+      ansible.builtin.stat:
+        path: /var/lib/xvpn/state/image-tags.yml
+      register: xvpn_verify_imgstate_stat
+
+    - name: Image state | read the state file
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn/state/image-tags.yml
+      register: xvpn_verify_imgstate_slurp
+      when: xvpn_verify_imgstate_stat.stat.exists
+
+    - name: Assert the state file records the Panel and edge refs (OPS-03, D-06)
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_imgstate_stat.stat.exists
+          - xvpn_verify_imgstate_stat.stat.pw_name == 'root'
+          - xvpn_verify_imgstate_stat.stat.mode == '0600'
+          - xvpn_verify_imgstate.format == 1
+          - xvpn_verify_imgstate.components.panel.current.backend | length > 0
+          - xvpn_verify_imgstate.components.panel.current.postgres is search('postgres:18')
+          - xvpn_verify_imgstate.components.edge.current.traefik | length > 0
+        fail_msg: "image state file: {{ xvpn_verify_imgstate_stat.stat | default({}) }}"
+        quiet: true
+      vars:
+        xvpn_verify_imgstate: "{{ xvpn_verify_imgstate_slurp.content | b64decode | from_yaml }}"
+
     # xvpn_case: image-ref-word-in-repo-accepted
     - name: Image refs | a forbidden word in the repository path is not checked
       ansible.builtin.include_role:
@@ -1333,10 +1382,12 @@
           - >-
             (xvpn_negative_rejected | default([])) | sort ==
             ['bad-user-name', 'broken-unit', 'edge-bad-route-name', 'edge-custom-ca-without-server',
-             'image-ref-edge-no-registry', 'image-ref-floating-word', 'image-ref-latest', 'image-ref-no-registry', 'image-ref-untagged', 'no-ssh-zone',
+             'image-ref-edge-no-registry', 'image-ref-floating-word', 'image-ref-latest', 'image-ref-no-registry',
+             'image-ref-untagged', 'no-ssh-zone',
              'notify-cert-target-invalid', 'notify-placeholder-url', 'notify-plain-http', 'panel-divergent-secret', 'panel-placeholder-domain',
              'panel-placeholder-secret', 'panel-same-domains',
-             'panel-secrets-corrupt', 'panel-secrets-lost-with-volume', 'panel-weak-admin-password', 'port-without-protocol', 'relative-template',
+             'panel-secrets-corrupt', 'panel-secrets-lost-with-volume', 'panel-weak-admin-password', 'port-without-protocol', 'postgres-major-change',
+             'relative-template',
              'selinux-permissive']
         fail_msg: "negative cases rejected for the expected reason: {{ xvpn_negative_rejected | default([]) }}"
         quiet: true
