@@ -212,7 +212,7 @@ Plans:
   3. Оператор получает оповещение (systemd OnFailure или документированный механизм), если сертификат Panel/ноды скоро истечёт или продление не удалось
   4. SSH ужесточён через drop-in с проверкой `sshd -t` без потери доступа, fail2ban с firewalld-action защищает SSH, dnf-automatic ставит security-обновления; каждый компонент отключается своей переменной
   5. По README (EN + ключевые гайды RU) и примеру inventory (Panel + 1 LAN-нода, пример vault; несколько нод описаны в документации, D-20) полный playbook разворачивается, повторный прогон даёт `changed=0` в CI-матрице ansible-core 2.21/2.22; справочник переменных сгенерирован из `argument_specs`
-**Plans:** 7/18 plans executed
+**Plans:** 8/18 plans executed
 Plans:
 **Wave 1**
 - [x] 05-01-PLAN.md — CI-матрица ansible-core 2.21/2.22: lint, контейнерный тир, VM-нога 2.22; фикс линта на Python 3.13 (wave 1)
@@ -236,7 +236,7 @@ Plans:
 - [x] 05-07-PLAN.md — playbooks/restore.yml: тот же хост, флаг подтверждения, тестовые хелперы (VM alma10) (wave 7)
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 05-08-PLAN.md — Restore на новый хост с контроллера, отказы на подделанных архивах и чужих секретах (wave 8)
+- [x] 05-08-PLAN.md — Restore на новый хост с контроллера, отказы на подделанных архивах и чужих секретах (wave 8)
 
 **Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 05-09-PLAN.md — Общий валидатор ссылок на образы, точные пины valkey/nginx-unprivileged, матрица отказов (wave 9)
@@ -279,4 +279,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 2. Panel за Traefik с защищённым входом | 12/12 | Complete    | 2026-11-28 |
 | 3. Нода с Reality self-steal и авто-регистрацией | 16/16 | Complete    | 2026-11-29 |
 | 4. Доступ в LAN для доверенного squad'а | 4/4 | Complete    | 2026-11-29 |
-| 5. Эксплуатация, hardening и готовность к публикации | 7/18 | In Progress | - |
+| 5. Эксплуатация, hardening и готовность к публикации | 8/18 | In Progress | - |
