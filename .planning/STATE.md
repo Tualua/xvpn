@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 05
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: executing
-stopped_at: Completed 05-05-PLAN.md
-last_updated: "2026-12-02T08:10:20.213Z"
+stopped_at: Completed 05-06-PLAN.md
+last_updated: "2026-12-02T09:26:45.839Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 05 execution started
-state_head: bf2a722f4b5ba8146a710773e7da9a79250a4bd4
+state_head: 65b2500273a08fd794729526601650d7f00a65b6
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 62
-  completed_plans: 49
+  completed_plans: 50
 ---
 
 # Project State
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 05 (Эксплуатация, hardening и готовность к публикации) — EXECUTING
-Plan: 6 of 18
+Plan: 7 of 18
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 05 execution started
 
@@ -108,6 +108,7 @@ Progress: [████████░░] 80%
 | Phase 05 P03 | 120min | 2 tasks | 11 files |
 | Phase 05 P04 | 110min | 2 tasks | 12 files |
 | Phase 05 P05 | 3h | 2 tasks | 10 files |
+| Phase 05 P06 | 2h 10m | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -172,6 +173,7 @@ Recent decisions affecting current work:
 - [Phase 05]: Backup archive = tar of db.dump, panel-secrets.yml, manifest.yml (format 1); rotation only after mv, per kind (05-03)
 - [Phase 05]: 05-04: backup age measured from newest scheduled archive or .deployed marker; max_age_hours (50) coupled to xvpn_backup_calendar
 - [Phase 05]: Cert targets file keeps a header comment line so an empty target list still renders non-empty content
+- [Phase 05]: 05-06: node cert probed via loopback 127.0.0.1:8443; role defaults exposed via include_role expose_defaults public (precedence 1), spec-less entry guarded by check.sh
 
 ### Pending Todos
 
@@ -217,6 +219,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T08:10:19.304Z
-Stopped at: Completed 05-05-PLAN.md
+Last session: 2026-12-02T09:26:44.879Z
+Stopped at: Completed 05-06-PLAN.md
 Resume file: None
