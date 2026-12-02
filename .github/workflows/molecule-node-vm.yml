@@ -28,27 +28,41 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [alma10, rocky10, oracle10]
+        platform: [alma10, rocky10, oracle10, alma10-core222]
         include:
           # Box values copied from extensions/molecule/vm/molecule.yml (T-01-19, T-03-SC).
           - platform: alma10
+            core: "2.21"
+            python: "3.12"
             box: almalinux/10
             box_version: 10.2.20260914
             box_url: ""
             box_sha256: ""
             box_sha256_type: ""
           - platform: rocky10
+            core: "2.21"
+            python: "3.12"
             box: rocky10-libvirt-10.3-20261112.0
             box_version: ""
             box_url: https://dl.rockylinux.org/pub/rocky/10/images/x86_64/Rocky-10-Vagrant-Libvirt-10.3-20261112.0.x86_64.vagrant.libvirt.box
             box_sha256: 491cf68af9e485bdd9317051ccfeb68301e86d04476a15b5cfd065d0bd7159ea
             box_sha256_type: sha256
           - platform: oracle10
+            core: "2.21"
+            python: "3.12"
             box: oraclelinux10-libvirt-10.1.710
             box_version: ""
             box_url: https://yum.oracle.com/boxes/oraclelinux/ol10/OL10U1_x86_64-vagrant-libvirt-b710.box
             box_sha256: 66b15e98537906b1d0f60bcba12a2c47fad25d421760ed1ec8eafd0fbe59a25a
             box_sha256_type: sha256
+          - platform: alma10-core222
+            core: "2.22"
+            python: "3.13"
+            box: almalinux/10
+            box_version: 10.2.20260914
+            box_url: ""
+            box_sha256: ""
+            box_sha256_type: ""
     env:
       XVPN_NODE_VM_BOX: ${{ matrix.box }}
       XVPN_NODE_VM_BOX_VERSION: ${{ matrix.box_version }}
@@ -61,7 +75,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - name: KVM gate
         # World-writable /dev/kvm: acceptable only on ephemeral GitHub-hosted runners (T-01-21).
         run: |
@@ -115,7 +129,21 @@ jobs:
           path: ~/.cache/xvpn-molecule
           key: xvpn-molecule-xray-v26.11.9-b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
       - name: Install tooling
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install -r requirements-dev.txt "ansible-core==${{ matrix.core }}.*"
+      - name: Assert the ansible-core line
+        env:
+          EXPECTED_CORE: ${{ matrix.core }}
+        run: |
+          ansible --version
+          line=$(ansible --version | head -n1 | sed -E 's/.*core ([0-9]+[.][0-9]+)[.].*/\1/')
+          imported=$(python -c 'import ansible.release as r; print(".".join(r.__version__.split(".")[:2]))') || {
+            echo "::error::cannot import ansible.release"; exit 1; }
+          if [ -z "$line" ] || ! [[ "$line" =~ ^[0-9]+[.][0-9]+$ ]]; then
+            echo "::error::cannot parse the ansible-core line from 'ansible --version'"; exit 1
+          fi
+          if [ "$line" != "$EXPECTED_CORE" ] || [ "$imported" != "$EXPECTED_CORE" ]; then
+            echo "::error::expected ansible-core $EXPECTED_CORE, got cli=$line import=$imported"; exit 1
+          fi
       - name: Link collection and install deps
         run: |
           mkdir -p .ansible/collections/ansible_collections/xvpn

@@ -21,21 +21,42 @@ concurrency:
 
 jobs:
   container:
+    name: container (${{ matrix.scenario }}, core ${{ matrix.core }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         scenario: [container, preflight, node]
+        core: ["2.21", "2.22"]
+        include:
+          - core: "2.21"
+            python: "3.12"
+          - core: "2.22"
+            python: "3.13"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - name: Install tooling
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install -r requirements-dev.txt "ansible-core==${{ matrix.core }}.*"
+      - name: Assert the ansible-core line
+        env:
+          EXPECTED_CORE: ${{ matrix.core }}
+        run: |
+          ansible --version
+          line=$(ansible --version | head -n1 | sed -E 's/.*core ([0-9]+[.][0-9]+)[.].*/\1/')
+          imported=$(python -c 'import ansible.release as r; print(".".join(r.__version__.split(".")[:2]))') || {
+            echo "::error::cannot import ansible.release"; exit 1; }
+          if [ -z "$line" ] || ! [[ "$line" =~ ^[0-9]+[.][0-9]+$ ]]; then
+            echo "::error::cannot parse the ansible-core line from 'ansible --version'"; exit 1
+          fi
+          if [ "$line" != "$EXPECTED_CORE" ] || [ "$imported" != "$EXPECTED_CORE" ]; then
+            echo "::error::expected ansible-core $EXPECTED_CORE, got cli=$line import=$imported"; exit 1
+          fi
       - name: Link collection and install deps
         run: |
           mkdir -p .ansible/collections/ansible_collections/xvpn
