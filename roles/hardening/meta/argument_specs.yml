@@ -1,0 +1,25 @@
+---
+argument_specs:
+  main:
+    short_description: Host hardening, key-only SSH behind a key-session lockout guard
+    options:
+      xvpn_hardening_ssh_enabled:
+        description: >-
+          Manage the sshd drop-in C(/etc/ssh/sshd_config.d/00-xvpn-hardening.conf) (keys only). The component refuses to run
+          unless the current Ansible session is proven to be authenticated with a public key. False means not managed:
+          nothing is installed or removed.
+        type: bool
+        default: true
+      xvpn_hardening_ssh_permit_root_login:
+        description: Value of PermitRootLogin, C(prohibit-password) or C(no).
+        type: str
+        default: prohibit-password
+        choices: [prohibit-password, "no"]
+      xvpn_hardening_ssh_max_auth_tries:
+        description: Value of MaxAuthTries, 1 to 10.
+        type: int
+        default: 3
+      xvpn_hardening_ssh_login_grace_time:
+        description: Value of LoginGraceTime in seconds, 10 to 600.
+        type: int
+        default: 30

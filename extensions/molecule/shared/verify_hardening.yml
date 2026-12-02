@@ -1,0 +1,63 @@
+---
+# Hardening assertions shared by the VM tiers. Each section is gated by its component toggle (HARD-04).
+- name: Verify the SSH hardening
+  when: xvpn_hardening_ssh_enabled | default(true) | bool
+  block:
+    - name: Stat the sshd drop-in
+      ansible.builtin.stat:
+        path: /etc/ssh/sshd_config.d/00-xvpn-hardening.conf
+      register: xvpn_verify_hardening_ssh_file
+
+    - name: Assert the sshd drop-in is a root-owned file
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_hardening_ssh_file.stat.exists
+          - xvpn_verify_hardening_ssh_file.stat.pw_name == 'root'
+        fail_msg: "/etc/ssh/sshd_config.d/00-xvpn-hardening.conf is missing or not owned by root"
+        quiet: true
+
+    - name: Read the effective sshd configuration
+      ansible.builtin.command:
+        argv: [sshd, -T]
+      register: xvpn_verify_hardening_sshd_t
+      changed_when: false
+
+    - name: Assert the effective sshd values
+      ansible.builtin.assert:
+        that:
+          - "'passwordauthentication no' in xvpn_verify_hardening_sshd_t.stdout_lines"
+          - "'kbdinteractiveauthentication no' in xvpn_verify_hardening_sshd_t.stdout_lines"
+          - "'permitrootlogin without-password' in xvpn_verify_hardening_sshd_t.stdout_lines"
+          - "'maxauthtries 3' in xvpn_verify_hardening_sshd_t.stdout_lines"
+          - "'logingracetime 30' in xvpn_verify_hardening_sshd_t.stdout_lines"
+        fail_msg: "sshd -T does not report the hardened values"
+        quiet: true
+
+    - name: Validate the sshd configuration
+      ansible.builtin.command:
+        argv: [sshd, -t]
+      changed_when: false
+
+    - name: List the sshd drop-ins
+      ansible.builtin.find:
+        paths: /etc/ssh/sshd_config.d
+        patterns: "*.conf"
+      register: xvpn_verify_hardening_dropins
+
+    - name: Read the drop-ins that sort before the hardening drop-in
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: >-
+        {{ xvpn_verify_hardening_dropins.files | map(attribute='path')
+           | select('lt', '/etc/ssh/sshd_config.d/00-xvpn-hardening.conf') | list }}
+      register: xvpn_verify_hardening_earlier
+
+    - name: Assert no earlier drop-in sets PasswordAuthentication
+      ansible.builtin.assert:
+        that:
+          - (item.content | b64decode) is not search('(?im)^\s*PasswordAuthentication\s')
+        fail_msg: "{{ item.item }} sets PasswordAuthentication before the hardening drop-in"
+        quiet: true
+      loop: "{{ xvpn_verify_hardening_earlier.results }}"
+      loop_control:
+        label: "{{ item.item }}"

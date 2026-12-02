@@ -1,0 +1,18 @@
+---
+- name: Hardening | validate the inputs
+  ansible.builtin.assert:
+    that:
+      - xvpn_hardening_ssh_enabled is boolean
+      - xvpn_hardening_ssh_permit_root_login in ['prohibit-password', 'no']
+      - xvpn_hardening_ssh_max_auth_tries | int >= 1
+      - xvpn_hardening_ssh_max_auth_tries | int <= 10
+      - xvpn_hardening_ssh_login_grace_time | int >= 10
+      - xvpn_hardening_ssh_login_grace_time | int <= 600
+    fail_msg: >-
+      Invalid hardening variables: xvpn_hardening_ssh_enabled must be a boolean, xvpn_hardening_ssh_permit_root_login
+      prohibit-password or no, xvpn_hardening_ssh_max_auth_tries 1..10, xvpn_hardening_ssh_login_grace_time 10..600
+    quiet: true
+
+- name: Hardening | SSH
+  ansible.builtin.include_tasks: ssh.yml
+  when: xvpn_hardening_ssh_enabled | bool

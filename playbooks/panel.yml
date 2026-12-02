@@ -45,6 +45,7 @@
   roles:
     - xvpn.remnawave.common
     - xvpn.remnawave.notify
+    - xvpn.remnawave.hardening
     - xvpn.remnawave.podman_rootless
     - xvpn.remnawave.edge
     - xvpn.remnawave.panel

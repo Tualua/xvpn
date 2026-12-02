@@ -18,3 +18,5 @@
     xvpn_subscription_domain: sub.xvpn.test
     # CI never talks to production Let's Encrypt (QA-05)
     xvpn_edge_acme_ca: staging
+    # no sshd in the container tier; the key-only SSH hardening is proven by the VM tiers (HARD-04)
+    xvpn_hardening_ssh_enabled: false

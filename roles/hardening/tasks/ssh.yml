@@ -1,0 +1,109 @@
+---
+- name: Hardening SSH | require an SSH connection
+  vars:
+    xvpn_hardening_ssh_connections:
+      - ssh
+      - paramiko
+      - paramiko_ssh
+      - ansible.builtin.ssh
+      - ansible.builtin.paramiko_ssh
+      - ansible.netcommon.libssh
+  ansible.builtin.assert:
+    that:
+      - (ansible_connection | default('ssh')) in xvpn_hardening_ssh_connections
+    fail_msg: >-
+      SSH hardening needs an SSH session to prove key authentication (connection: {{ ansible_connection | default('ssh') }});
+      set xvpn_hardening_ssh_enabled: false for this host
+    quiet: true
+
+# Lockout guard (D-15): password login is switched off only when this very session came in with a public key.
+- name: Hardening SSH | read the client side of the Ansible session
+  ansible.builtin.command: printenv SSH_CONNECTION
+  become: false
+  register: xvpn_hardening_ssh_conn
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Hardening SSH | read the login name of the Ansible session
+  ansible.builtin.command: id -un
+  become: false
+  register: xvpn_hardening_ssh_login
+  changed_when: false
+  check_mode: false
+
+- name: Hardening SSH | refuse a session without SSH_CONNECTION
+  ansible.builtin.fail:
+    msg: >-
+      The Ansible session has no SSH_CONNECTION, so key authentication cannot be proven; refusing to change sshd.
+      Set xvpn_hardening_ssh_enabled: false for this host (the only way past this guard)
+  when: xvpn_hardening_ssh_conn.rc != 0 or (xvpn_hardening_ssh_conn.stdout | trim).split() | length < 2
+
+- name: Hardening SSH | read the sshd journal of this boot
+  ansible.builtin.command:
+    argv: [journalctl, -u, sshd, -b, --no-pager, -o, cat]
+  register: xvpn_hardening_ssh_journal
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  no_log: true
+
+- name: Hardening SSH | find the key-authenticated login of this session
+  ansible.builtin.set_fact:
+    xvpn_hardening_ssh_match: >-
+      {{ xvpn_hardening_ssh_journal.stdout_lines | default([])
+         | select('search', '^Accepted publickey for ' ~ (xvpn_hardening_ssh_login.stdout | trim | regex_escape)
+                  ~ ' from ' ~ ((xvpn_hardening_ssh_conn.stdout | trim).split()[0] | regex_escape)
+                  ~ ' port ' ~ ((xvpn_hardening_ssh_conn.stdout | trim).split()[1] | regex_escape) ~ ' ')
+         | map('regex_replace', '^(Accepted publickey for \S+ from \S+ port \d+) .*$', '\1')
+         | list | first | default('') }}
+
+- name: Hardening SSH | require a key-authenticated session
+  ansible.builtin.assert:
+    that:
+      - xvpn_hardening_ssh_match | length > 0
+    fail_msg: >-
+      No 'Accepted publickey for {{ xvpn_hardening_ssh_login.stdout | trim }} from
+      {{ (xvpn_hardening_ssh_conn.stdout | trim).split()[0] }} port {{ (xvpn_hardening_ssh_conn.stdout | trim).split()[1] }}'
+      line in the sshd journal of this boot; this session is not proven key-authenticated, so password login is not switched
+      off. Log in with a key, or set xvpn_hardening_ssh_enabled: false (the only way past this guard)
+    quiet: true
+
+- name: "Key-session guard: matched sshd journal line"
+  ansible.builtin.debug:
+    msg: "{{ xvpn_hardening_ssh_match }}"
+
+- name: Hardening SSH | write the sshd drop-in (validated with sshd -t, reloaded)
+  ansible.builtin.include_role:
+    name: fedora.linux_system_roles.sshd
+  vars:
+    sshd_config_file: /etc/ssh/sshd_config.d/00-xvpn-hardening.conf
+    sshd_config:
+      PasswordAuthentication: false
+      KbdInteractiveAuthentication: false
+      PermitRootLogin: "{{ xvpn_hardening_ssh_permit_root_login }}"
+      MaxAuthTries: "{{ xvpn_hardening_ssh_max_auth_tries | int }}"
+      LoginGraceTime: "{{ xvpn_hardening_ssh_login_grace_time | int }}"
+
+- name: Hardening SSH | apply the pending sshd reload now
+  ansible.builtin.meta: flush_handlers
+
+- name: Hardening SSH | read the effective sshd configuration
+  ansible.builtin.command:
+    argv: [sshd, -T]
+  register: xvpn_hardening_ssh_effective
+  changed_when: false
+  check_mode: false
+
+- name: Hardening SSH | assert the effective values
+  ansible.builtin.assert:
+    that:
+      - "'passwordauthentication no' in xvpn_hardening_ssh_effective.stdout_lines"
+      - "'kbdinteractiveauthentication no' in xvpn_hardening_ssh_effective.stdout_lines"
+      - >-
+        ('permitrootlogin ' ~ ('no' if xvpn_hardening_ssh_permit_root_login == 'no' else 'without-password'))
+        in xvpn_hardening_ssh_effective.stdout_lines
+      - ('maxauthtries ' ~ (xvpn_hardening_ssh_max_auth_tries | int)) in xvpn_hardening_ssh_effective.stdout_lines
+      - ('logingracetime ' ~ (xvpn_hardening_ssh_login_grace_time | int)) in xvpn_hardening_ssh_effective.stdout_lines
+    fail_msg: "sshd -T does not report the hardened values; another sshd_config.d file sorting earlier may override them"
+    quiet: true

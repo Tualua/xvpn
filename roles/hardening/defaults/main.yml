@@ -1,0 +1,8 @@
+---
+# SSH hardening (HARD-01, D-15, D-16). false means "not managed": nothing is installed or removed for the component,
+# so turning it off on an already hardened host leaves the previous state in place.
+xvpn_hardening_ssh_enabled: true
+# prohibit-password allows root with a key only; no forbids root completely.
+xvpn_hardening_ssh_permit_root_login: prohibit-password
+xvpn_hardening_ssh_max_auth_tries: 3
+xvpn_hardening_ssh_login_grace_time: 30

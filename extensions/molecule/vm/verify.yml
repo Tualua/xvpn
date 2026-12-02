@@ -31,6 +31,9 @@
         xvpn_verify_bind_probe_ports: [81]
         xvpn_verify_quadlet_unit: traefik.container
 
+    - name: Verify the host hardening after the reboot
+      ansible.builtin.include_tasks: ../shared/verify_hardening.yml
+
     - name: Verify the host baseline after the reboot
       ansible.builtin.include_tasks: ../shared/verify_common.yml
       vars:
