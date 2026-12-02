@@ -57,10 +57,19 @@
       ansible.builtin.include_role:
         name: xvpn.remnawave.backup
         tasks_from: restore_apply
+      vars:
+        xvpn_backup_restore_defer_subpage: true
 
     - name: Restore | reconcile the API token and the subscription page
       ansible.builtin.include_role:
         name: xvpn.remnawave.panel
+
+    # On a new host the page holds a token of the database that the dump replaced; it starts only now, with the
+    # reconciled token (a no-op when the reconcile has restarted it already).
+    - name: Restore | start the subscription page
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+        tasks_from: restore_subpage
 
     - name: Restore | reminder
       ansible.builtin.debug:
