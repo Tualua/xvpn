@@ -1407,6 +1407,34 @@
         fail_msg: "/etc/ssh/sshd_config.d/00-xvpn-hardening.conf exists although the SSH component is off or refused"
         quiet: true
 
+    - name: Fail2ban | read the sshd jail file
+      ansible.builtin.slurp:
+        src: /etc/fail2ban/jail.d/50-xvpn-sshd.local
+      register: xvpn_verify_f2b_jail
+
+    - name: Fail2ban | assert the jail content
+      ansible.builtin.assert:
+        that:
+          - (xvpn_verify_f2b_jail.content | b64decode) is search('(?m)^banaction = firewallcmd-rich-rules$')
+          - (xvpn_verify_f2b_jail.content | b64decode) is search('(?m)^backend = systemd$')
+          - (xvpn_verify_f2b_jail.content | b64decode) is search('(?m)^port = [0-9]+$')
+          - (xvpn_verify_f2b_jail.content | b64decode) is search('(?m)^maxretry = 5$')
+          - (xvpn_verify_f2b_jail.content | b64decode) is search('(?m)^ignoreip = 127\\.0\\.0\\.1/8 ::1$')
+        fail_msg: "/etc/fail2ban/jail.d/50-xvpn-sshd.local does not render the expected jail"
+        quiet: true
+
+    - name: Fail2ban | query the installed subpackages
+      ansible.builtin.command:
+        argv: [rpm, -q, fail2ban-server, fail2ban-firewalld, fail2ban-systemd]
+      changed_when: false
+
+    - name: Fail2ban | the sendmail subpackage is not installed
+      ansible.builtin.command:
+        argv: [rpm, -q, fail2ban-sendmail]
+      register: xvpn_verify_f2b_sendmail
+      changed_when: false
+      failed_when: xvpn_verify_f2b_sendmail.rc == 0
+
     - name: Assert every negative case was rejected for the expected reason
       ansible.builtin.assert:
         that:
