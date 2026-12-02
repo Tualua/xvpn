@@ -38,7 +38,7 @@ argument_specs:
       xvpn_panel_valkey_image:
         description: Valkey image with an exact tag.
         type: str
-        default: docker.io/valkey/valkey:9-alpine
+        default: docker.io/valkey/valkey:9.2.1-alpine
       xvpn_panel_postgres_user:
         description: Postgres user of the backend database.
         type: str

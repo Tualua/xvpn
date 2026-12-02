@@ -4,7 +4,7 @@ xvpn_edge_user: rw-edge
 # Traefik v3.7.20 fixes three advisories present in the v3.7.19 pin of STACK.md (RESEARCH). Exact tag, never floating.
 xvpn_edge_traefik_image: docker.io/library/traefik:v3.7.20
 # Decoy backend behind Traefik (D-02); unprivileged variant listens on 8080.
-xvpn_edge_decoy_image: docker.io/nginxinc/nginx-unprivileged:1.31-alpine
+xvpn_edge_decoy_image: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine
 # ACME CA selection (D-13, QA-05): production, staging or custom (then xvpn_edge_acme_ca_server is required).
 xvpn_edge_acme_ca: production
 xvpn_edge_acme_ca_server: ""

@@ -1,4 +1,13 @@
 ---
+# OPS-03, D-09: the image is an exact pin; a floating ref is refused before anything is written.
+- name: Node | validate the image reference
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.podman_rootless
+    tasks_from: image_ref_validate
+  vars:
+    xvpn_podman_rootless_image_refs:
+      - {name: xvpn_node_image, ref: "{{ xvpn_node_image }}"}
+
 # role_path is resolved here, before the include: inside an include_role vars block it would be the edge role's.
 - name: Node | resolve the route template path
   ansible.builtin.set_fact:

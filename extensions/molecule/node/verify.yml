@@ -11,6 +11,7 @@
       - node-domain-backtick
       - node-domain-case
       - node-domain-example
+      - node-image-floating-word
       - node-image-latest
       - node-image-untagged
       - node-name-short
@@ -253,6 +254,45 @@
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_node_image' in (ansible_failed_result.msg | string)"
+
+    - name: Node image refs | hash the rendered node unit before the floating-word case
+      ansible.builtin.stat:
+        path: /var/lib/xvpn/rw-node/.config/containers/systemd/remnanode.container
+      register: xvpn_verify_node_imgref_before
+
+    # xvpn_negative_case: node-image-floating-word
+    - name: Negative case node-image-floating-word
+      block:
+        - name: Run the node role with a floating xvpn_node_image the node regex accepts
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.node
+          vars:
+            xvpn_node_image: 'docker.io/remnawave/node:stable'
+            xvpn_node_activate: false
+            xvpn_node_register: false
+        - name: Fail when the floating image was accepted
+          ansible.builtin.fail:
+            msg: "negative case node-image-floating-word was accepted"
+      rescue:
+        - name: Record that the floating image was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-image-floating-word'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_node_image' in (ansible_failed_result.msg | string)"
+
+    - name: Node image refs | hash the rendered node unit after the floating-word case
+      ansible.builtin.stat:
+        path: /var/lib/xvpn/rw-node/.config/containers/systemd/remnanode.container
+      register: xvpn_verify_node_imgref_after
+
+    - name: Assert the floating-word refusal changed no node unit (OPS-03)
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_node_imgref_before.stat.exists
+          - xvpn_verify_node_imgref_before.stat.checksum == xvpn_verify_node_imgref_after.stat.checksum
+        fail_msg: "remnanode.container changed during the node-image-floating-word refusal"
+        quiet: true
 
     # xvpn_negative_case: node-image-untagged
     - name: Negative case node-image-untagged

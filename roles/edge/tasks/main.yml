@@ -3,10 +3,6 @@
   ansible.builtin.assert:
     that:
       - xvpn_edge_user is match('^[a-z_][a-z0-9_-]{0,30}$')
-      - xvpn_edge_traefik_image is search(':[^/:]+$')
-      - not (xvpn_edge_traefik_image is search(':latest$'))
-      - xvpn_edge_decoy_image is search(':[^/:]+$')
-      - not (xvpn_edge_decoy_image is search(':latest$'))
       - xvpn_edge_acme_ca in ['production', 'staging', 'custom']
       - xvpn_edge_acme_ca != 'custom' or xvpn_edge_acme_ca_server is match('^https://')
       - xvpn_edge_acme_email == '' or xvpn_edge_acme_email is regex('^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+\Z')
@@ -18,10 +14,20 @@
       - xvpn_edge_decoy_port | int <= 65535
       - xvpn_edge_decoy_template == '' or xvpn_edge_decoy_template in xvpn_edge_decoy_templates
     fail_msg: >-
-      Invalid edge inputs: check xvpn_edge_user, the image tags (exact, not latest), xvpn_edge_acme_ca
+      Invalid edge inputs: check xvpn_edge_user, xvpn_edge_acme_ca
       (custom needs an https xvpn_edge_acme_ca_server), xvpn_edge_acme_email, the entrypoint addresses
       (host:port) and xvpn_edge_decoy_port (1024..65535)
     quiet: true
+
+# OPS-03, D-09: exact pins only, shared with the Panel and node roles.
+- name: Edge | validate the image references
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.podman_rootless
+    tasks_from: image_ref_validate
+  vars:
+    xvpn_podman_rootless_image_refs:
+      - {name: xvpn_edge_traefik_image, ref: "{{ xvpn_edge_traefik_image }}"}
+      - {name: xvpn_edge_decoy_image, ref: "{{ xvpn_edge_decoy_image }}"}
 
 - name: Edge | look up the service user
   ansible.builtin.getent:

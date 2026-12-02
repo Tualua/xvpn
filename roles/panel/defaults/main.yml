@@ -16,7 +16,7 @@ xvpn_panel_user: rw-panel
 # Stack images, pinned tags (consumed by the stack tasks of Plan 02-05).
 xvpn_panel_backend_image: docker.io/remnawave/backend:3.4.11
 xvpn_panel_postgres_image: docker.io/library/postgres:18.4
-xvpn_panel_valkey_image: docker.io/valkey/valkey:9-alpine
+xvpn_panel_valkey_image: docker.io/valkey/valkey:9.2.1-alpine
 
 xvpn_panel_postgres_user: remnawave
 xvpn_panel_postgres_db: remnawave

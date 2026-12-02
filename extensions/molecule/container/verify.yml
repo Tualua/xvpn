@@ -1177,6 +1177,12 @@
         path: /var/lib/xvpn/rw-panel/.config/containers/systemd/remnawave.container
       register: xvpn_verify_imgref_before
 
+    - name: Image refs | hash the rendered edge units before the refusals
+      ansible.builtin.stat:
+        path: "/var/lib/xvpn/rw-edge/.config/containers/systemd/{{ item }}.container"
+      loop: [traefik, xvpn-decoy]
+      register: xvpn_verify_imgref_edge_before
+
     # xvpn_negative_case: image-ref-latest
     - name: Negative case image-ref-latest
       block:
@@ -1199,6 +1205,96 @@
             - not (ansible_failed_result.msg | string).startswith('negative case')
             - "'xvpn_panel_backend_image' in (ansible_failed_result | to_json)"
 
+    # xvpn_negative_case: image-ref-untagged
+    - name: Negative case image-ref-untagged
+      block:
+        - name: Run the panel role with an untagged backend image
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.panel
+          vars:
+            xvpn_panel_domain: panel.xvpn.test
+            xvpn_subscription_domain: sub.xvpn.test
+            xvpn_panel_activate: false
+            xvpn_panel_backend_image: docker.io/remnawave/backend
+        - name: Fail when the invalid image was accepted
+          ansible.builtin.fail:
+            msg: "negative case image-ref-untagged was accepted"
+      rescue:
+        - name: Record that the invalid image was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['image-ref-untagged'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_panel_backend_image' in (ansible_failed_result | to_json)"
+
+    # xvpn_negative_case: image-ref-no-registry
+    - name: Negative case image-ref-no-registry
+      block:
+        - name: Run the panel role with a registry-less backend image
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.panel
+          vars:
+            xvpn_panel_domain: panel.xvpn.test
+            xvpn_subscription_domain: sub.xvpn.test
+            xvpn_panel_activate: false
+            xvpn_panel_backend_image: remnawave/backend:3.4.11
+        - name: Fail when the invalid image was accepted
+          ansible.builtin.fail:
+            msg: "negative case image-ref-no-registry was accepted"
+      rescue:
+        - name: Record that the invalid image was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['image-ref-no-registry'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_panel_backend_image' in (ansible_failed_result | to_json)"
+
+    # xvpn_negative_case: image-ref-floating-word
+    - name: Negative case image-ref-floating-word
+      block:
+        - name: Run the edge role with a floating decoy tag
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.edge
+          vars:
+            xvpn_edge_activate: false
+            xvpn_edge_decoy_image: docker.io/nginxinc/nginx-unprivileged:stable-alpine
+        - name: Fail when the invalid image was accepted
+          ansible.builtin.fail:
+            msg: "negative case image-ref-floating-word was accepted"
+      rescue:
+        - name: Record that the invalid image was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['image-ref-floating-word'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_edge_decoy_image' in (ansible_failed_result | to_json)"
+
+    # xvpn_negative_case: image-ref-edge-no-registry
+    - name: Negative case image-ref-edge-no-registry
+      block:
+        - name: Run the edge role with a registry-less Traefik image
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.edge
+          vars:
+            xvpn_edge_activate: false
+            xvpn_edge_traefik_image: library/traefik:v3.7.19
+        - name: Fail when the invalid image was accepted
+          ansible.builtin.fail:
+            msg: "negative case image-ref-edge-no-registry was accepted"
+      rescue:
+        - name: Record that the invalid image was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['image-ref-edge-no-registry'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_edge_traefik_image' in (ansible_failed_result | to_json)"
+
+    - name: Image refs | hash the rendered edge units after the refusals
+      ansible.builtin.stat:
+        path: "/var/lib/xvpn/rw-edge/.config/containers/systemd/{{ item }}.container"
+      loop: [traefik, xvpn-decoy]
+      register: xvpn_verify_imgref_edge_after
+
     - name: Image refs | hash the rendered Panel unit after the refusals
       ansible.builtin.stat:
         path: /var/lib/xvpn/rw-panel/.config/containers/systemd/remnawave.container
@@ -1210,6 +1306,16 @@
           - xvpn_verify_imgref_before.stat.exists
           - xvpn_verify_imgref_before.stat.checksum == xvpn_verify_imgref_after.stat.checksum
         fail_msg: "the Panel unit changed during the image ref refusals"
+        quiet: true
+
+    - name: Assert the refusals changed no edge unit (OPS-03)
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_imgref_edge_before.results | map(attribute='stat.exists') | min
+          - >-
+            xvpn_verify_imgref_edge_before.results | map(attribute='stat.checksum') | list
+            == xvpn_verify_imgref_edge_after.results | map(attribute='stat.checksum') | list
+        fail_msg: "an edge unit changed during the image ref refusals"
         quiet: true
 
     # xvpn_case: image-ref-word-in-repo-accepted
@@ -1226,7 +1332,8 @@
         that:
           - >-
             (xvpn_negative_rejected | default([])) | sort ==
-            ['bad-user-name', 'broken-unit', 'edge-bad-route-name', 'edge-custom-ca-without-server', 'image-ref-latest', 'no-ssh-zone',
+            ['bad-user-name', 'broken-unit', 'edge-bad-route-name', 'edge-custom-ca-without-server',
+             'image-ref-edge-no-registry', 'image-ref-floating-word', 'image-ref-latest', 'image-ref-no-registry', 'image-ref-untagged', 'no-ssh-zone',
              'notify-cert-target-invalid', 'notify-placeholder-url', 'notify-plain-http', 'panel-divergent-secret', 'panel-placeholder-domain',
              'panel-placeholder-secret', 'panel-same-domains',
              'panel-secrets-corrupt', 'panel-secrets-lost-with-volume', 'panel-weak-admin-password', 'port-without-protocol', 'relative-template',

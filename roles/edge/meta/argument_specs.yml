@@ -14,7 +14,7 @@ argument_specs:
       xvpn_edge_decoy_image:
         description: Decoy nginx image, exact tag, never C(latest).
         type: str
-        default: docker.io/nginxinc/nginx-unprivileged:1.31-alpine
+        default: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine
       xvpn_edge_acme_ca:
         description: ACME CA, C(production), C(staging) (CI) or C(custom).
         type: str
