@@ -176,6 +176,8 @@ elif case == "inline-allow-ignored":
 elif case == "marker-inside-allowlist":
     for rel in ("scripts/gate/render.yml", "extensions/molecule/container/verify.yml"):
         put(rel, "    " + P + "gate_" + "path: " + alnum(32) + MARK + "\n")
+elif case == "planted-webhook":
+    put(ALL, "xvpn" + "_notify_" + "webhook_url: https://ntfy.invalid/" + alnum(32) + "\n")
 elif case == "placeholders":
     put(ALL, P + "app_secret: \"{{ vault_" + P + "app_secret }}\"\n"
         + P + "postgres_" + "password: \"<from vault>\"\n"
@@ -201,6 +203,7 @@ SELFTEST_CASES=(
   pem-private-key:3
   marker-outside-allowlist:3
   inline-allow-ignored:3
+  planted-webhook:3
   marker-inside-allowlist:0
   placeholders:0
 )

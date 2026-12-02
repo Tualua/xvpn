@@ -893,13 +893,180 @@
       changed_when: false
       failed_when: false
 
+    - name: Notify | snapshot the configuration tree before the refusals
+      ansible.builtin.shell: |
+        set -o pipefail
+        find /etc/xvpn/notify -printf '%p %m %s\n' 2>/dev/null | sort
+      args:
+        executable: /bin/bash
+      register: xvpn_verify_notify_tree_before
+      changed_when: false
+
+    # xvpn_negative_case: notify-placeholder-url
+    - name: Negative case notify-placeholder-url
+      block:
+        - name: Run the notify role with a placeholder URL
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.notify
+          vars:
+            xvpn_notify_webhook_url: "<from vault>"
+        - name: Fail when notify-placeholder-url was accepted
+          ansible.builtin.fail:
+            msg: "negative case notify-placeholder-url was accepted"
+      rescue:
+        - name: Record that notify-placeholder-url was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['notify-placeholder-url'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_notify_webhook_url' in (ansible_failed_result.msg | string)"
+            - "'from vault' not in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: notify-plain-http
+    - name: Negative case notify-plain-http
+      block:
+        - name: Run the notify role with a plain http URL and without the allow flag
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.notify
+          vars:
+            xvpn_notify_webhook_url: "http://hooks.invalid/x"  # xvpn-test-fixture: non-secret
+        - name: Fail when notify-plain-http was accepted
+          ansible.builtin.fail:
+            msg: "negative case notify-plain-http was accepted"
+      rescue:
+        - name: Record that notify-plain-http was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['notify-plain-http'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_notify_webhook_url' in (ansible_failed_result.msg | string)"
+            - "'hooks.invalid' not in (ansible_failed_result.msg | string)"
+
+    - name: Notify | stat the curl config and snapshot the tree after the refusals
+      ansible.builtin.stat:
+        path: /etc/xvpn/notify/webhook.curl
+      register: xvpn_verify_notify_curl_refused
+
+    - name: Notify | snapshot the configuration tree after the refusals
+      ansible.builtin.shell: |
+        set -o pipefail
+        find /etc/xvpn/notify -printf '%p %m %s\n' 2>/dev/null | sort
+      args:
+        executable: /bin/bash
+      register: xvpn_verify_notify_tree_after
+      changed_when: false
+
+    - name: Notify | assert the refusals wrote nothing
+      ansible.builtin.assert:
+        that:
+          - not xvpn_verify_notify_curl_refused.stat.exists
+          - xvpn_verify_notify_tree_after.stdout == xvpn_verify_notify_tree_before.stdout
+        fail_msg: "a refused webhook URL changed /etc/xvpn/notify"
+        quiet: true
+
+    - name: Notify | run the role with a valid URL
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.notify
+      vars:
+        xvpn_notify_webhook_url: "https://hooks.invalid/xvpn-test"  # xvpn-test-fixture: non-secret
+
+    - name: Notify | stat the curl config with a URL
+      ansible.builtin.stat:
+        path: /etc/xvpn/notify/webhook.curl
+      register: xvpn_verify_notify_curl_set
+
+    - name: Notify | assert the curl config is root 0600
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_notify_curl_set.stat.exists
+          - xvpn_verify_notify_curl_set.stat.pw_name == 'root'
+          - xvpn_verify_notify_curl_set.stat.mode == '0600'
+        fail_msg: "/etc/xvpn/notify/webhook.curl is missing or not root 0600"
+        quiet: true
+
+    - name: Notify | run the role with the default empty URL
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.notify
+
+    - name: Notify | stat the curl config without a URL
+      ansible.builtin.stat:
+        path: /etc/xvpn/notify/webhook.curl
+      register: xvpn_verify_notify_curl_unset
+
+    - name: Notify | assert the curl config is gone without a URL
+      ansible.builtin.assert:
+        that:
+          - not xvpn_verify_notify_curl_unset.stat.exists
+        fail_msg: "/etc/xvpn/notify/webhook.curl exists although no URL is set"
+        quiet: true
+
+    # xvpn_case: notify-user-files
+    - name: Notify | install the user-scope hook with a URL
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.notify
+        tasks_from: user_hook
+      vars:
+        xvpn_notify_user: rw-panel
+        xvpn_notify_user_activate: false
+        xvpn_notify_webhook_url: "https://hooks.invalid/xvpn-test"  # xvpn-test-fixture: non-secret
+
+    - name: Notify | stat the user-scope files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /var/lib/xvpn/rw-panel/.config/systemd/user/xvpn-notify@.service
+        - /var/lib/xvpn/rw-panel/secrets/notify-webhook.curl
+        - /var/lib/xvpn/rw-panel/secrets/notify-webhook.body
+        - /var/lib/xvpn/rw-panel/secrets/notify-webhook.content-type
+      register: xvpn_verify_notify_user_files
+
+    - name: Notify | read the user-scope hook unit
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn/rw-panel/.config/systemd/user/xvpn-notify@.service
+      register: xvpn_verify_notify_user_unit
+
+    - name: Notify | assert the user-scope files
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_notify_user_files.results | map(attribute='stat.exists') | select | list | length == 4
+          - xvpn_verify_notify_user_files.results | map(attribute='stat.pw_name') | unique | list == ['rw-panel']
+          - xvpn_verify_notify_user_files.results[1:] | map(attribute='stat.mode') | unique | list == ['0600']
+          - "'notify-webhook.curl' in (xvpn_verify_notify_user_unit.content | b64decode)"
+        fail_msg: "the user-scope hook files are missing, not owned by rw-panel, not 0600, or the unit does not name notify-webhook.curl"
+        quiet: true
+
+    - name: Notify | reinstall the user-scope hook with the empty URL
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.notify
+        tasks_from: user_hook
+      vars:
+        xvpn_notify_user: rw-panel
+        xvpn_notify_user_activate: false
+
+    - name: Notify | stat the user-scope files without a URL
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /var/lib/xvpn/rw-panel/secrets/notify-webhook.curl
+        - /var/lib/xvpn/rw-panel/secrets/notify-webhook.body
+        - /var/lib/xvpn/rw-panel/secrets/notify-webhook.content-type
+      register: xvpn_verify_notify_user_files_empty
+
+    - name: Notify | assert only the curl config is gone
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_notify_user_files_empty.results | map(attribute='stat.exists') | list == [false, true, true]
+        fail_msg: "without a URL notify-webhook.curl must be absent and the body and content-type files must stay"
+        quiet: true
+
     - name: Assert every negative case was rejected for the expected reason
       ansible.builtin.assert:
         that:
           - >-
             (xvpn_negative_rejected | default([])) | sort ==
             ['bad-user-name', 'broken-unit', 'edge-bad-route-name', 'edge-custom-ca-without-server', 'no-ssh-zone',
-             'panel-divergent-secret', 'panel-placeholder-domain', 'panel-placeholder-secret', 'panel-same-domains',
+             'notify-placeholder-url', 'notify-plain-http', 'panel-divergent-secret', 'panel-placeholder-domain',
+             'panel-placeholder-secret', 'panel-same-domains',
              'panel-secrets-corrupt', 'panel-secrets-lost-with-volume', 'panel-weak-admin-password', 'port-without-protocol', 'relative-template',
              'selinux-permissive']
         fail_msg: "negative cases rejected for the expected reason: {{ xvpn_negative_rejected | default([]) }}"

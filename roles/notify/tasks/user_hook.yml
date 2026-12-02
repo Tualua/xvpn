@@ -1,0 +1,119 @@
+---
+# User-scope copy of the failure hook for a service user, so its user timers (backup, certificate check) deliver the
+# same alert. Inputs: xvpn_notify_user, xvpn_notify_user_activate and the webhook variables of the main entrypoint.
+# The hook script reads the body template and the Content-Type next to the curl config, so all three files are
+# installed under <home>/secrets (D-10, D-13).
+- name: Notify user hook | require the service user
+  ansible.builtin.assert:
+    that:
+      - xvpn_notify_user | string | length > 0
+    fail_msg: "xvpn_notify_user is required for the user_hook entrypoint"
+    quiet: true
+
+- name: Notify user hook | validate the webhook inputs
+  ansible.builtin.set_fact:
+    xvpn_notify_url_empty: "{{ xvpn_notify_webhook_url | string | length == 0 }}"
+    xvpn_notify_url_ok: >-
+      {{ (xvpn_notify_webhook_url | string | length == 0)
+         or ((xvpn_notify_webhook_url | string is regex('^https://[^\s<>{}]+$')
+              or (xvpn_notify_webhook_allow_http | bool and xvpn_notify_webhook_url | string is regex('^http://[^\s<>{}]+$')))
+             and not (xvpn_notify_webhook_url | string is regex('(?i)change_?me|[<>{}]|example[.](com|org|net)([:/?#]|$)'))) }}
+  no_log: true
+
+- name: Notify user hook | refuse an invalid webhook URL (DOC-04)
+  ansible.builtin.assert:
+    that:
+      - xvpn_notify_url_ok | bool
+      - xvpn_notify_webhook_body_template | string is regex('^[ -~]+$')
+      - xvpn_notify_webhook_content_type | string is regex('^[ -~]+$')
+    fail_msg: >-
+      xvpn_notify_webhook_url must be an https:// URL (http:// only with xvpn_notify_webhook_allow_http set to true)
+      without placeholders; the body template and the content type must be single-line printable ASCII
+    quiet: true
+
+- name: Notify user hook | look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ xvpn_notify_user }}"
+
+- name: Notify user hook | create the user unit directories
+  ansible.builtin.file:
+    path: "{{ ansible_facts['getent_passwd'][xvpn_notify_user][4] }}/{{ item }}"
+    state: directory
+    owner: "{{ xvpn_notify_user }}"
+    group: "{{ xvpn_notify_user }}"
+    mode: "{{ '0700' if item == '.config' else '0755' }}"
+  loop:
+    - .config
+    - .config/systemd
+    - .config/systemd/user
+
+- name: Notify user hook | install the hook unit
+  ansible.builtin.template:
+    src: xvpn-notify@.service.j2
+    dest: "{{ ansible_facts['getent_passwd'][xvpn_notify_user][4] }}/.config/systemd/user/xvpn-notify@.service"
+    owner: "{{ xvpn_notify_user }}"
+    group: "{{ xvpn_notify_user }}"
+    mode: "0644"
+  vars:
+    xvpn_notify_unit_config: "{{ ansible_facts['getent_passwd'][xvpn_notify_user][4] }}/secrets/notify-webhook.curl"
+  register: xvpn_notify_user_unit
+
+- name: Notify user hook | create the secrets directory
+  ansible.builtin.file:
+    path: "{{ ansible_facts['getent_passwd'][xvpn_notify_user][4] }}/secrets"
+    state: directory
+    owner: "{{ xvpn_notify_user }}"
+    group: "{{ xvpn_notify_user }}"
+    mode: "0700"
+
+- name: Notify user hook | write the body template
+  ansible.builtin.copy:
+    content: "{{ xvpn_notify_webhook_body_template }}\n"
+    dest: "{{ ansible_facts['getent_passwd'][xvpn_notify_user][4] }}/secrets/notify-webhook.body"
+    owner: "{{ xvpn_notify_user }}"
+    group: "{{ xvpn_notify_user }}"
+    mode: "0600"
+  diff: false
+  no_log: true
+
+- name: Notify user hook | write the content type
+  ansible.builtin.copy:
+    content: "{{ xvpn_notify_webhook_content_type }}\n"
+    dest: "{{ ansible_facts['getent_passwd'][xvpn_notify_user][4] }}/secrets/notify-webhook.content-type"
+    owner: "{{ xvpn_notify_user }}"
+    group: "{{ xvpn_notify_user }}"
+    mode: "0600"
+  diff: false
+  no_log: true
+
+- name: Notify user hook | write the curl config
+  ansible.builtin.copy:
+    content: "url = \"{{ xvpn_notify_webhook_url }}\"\n"
+    dest: "{{ ansible_facts['getent_passwd'][xvpn_notify_user][4] }}/secrets/notify-webhook.curl"
+    owner: "{{ xvpn_notify_user }}"
+    group: "{{ xvpn_notify_user }}"
+    mode: "0600"
+  diff: false
+  no_log: true
+  when: not (xvpn_notify_url_empty | bool)
+
+- name: Notify user hook | remove the curl config when no URL is set
+  ansible.builtin.file:
+    path: "{{ ansible_facts['getent_passwd'][xvpn_notify_user][4] }}/secrets/notify-webhook.curl"
+    state: absent
+  no_log: true
+  when: xvpn_notify_url_empty | bool
+
+- name: Notify user hook | reload the user systemd manager
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+  become: true
+  become_user: "{{ xvpn_notify_user }}"
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][xvpn_notify_user][1] }}"
+  when:
+    - xvpn_notify_user_activate | bool
+    - xvpn_notify_user_unit is changed
