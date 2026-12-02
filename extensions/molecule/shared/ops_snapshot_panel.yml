@@ -1,0 +1,92 @@
+---
+# Snapshot of the Panel VM update/rollback state (Plan 05-11), run on the Panel host. The ops files have no role defaults,
+# so the stand's literal paths are used. Output fact xvpn_snap (dict, no secrets):
+#   backend_ref, traefik_ref   Image= of remnawave.container / traefik.container
+#   traefik_sha                sha256 of traefik.container
+#   traefik_inv, backend_inv   InvocationID of traefik.service (rw-edge) / remnawave.service (rw-panel)
+#   archives                   number of -pre-update archives in the backup directory
+#   state                      the parsed image state file ({} when absent)
+#   health                     health status of the backend container
+- name: Snapshot | read the uids of the service users
+  ansible.builtin.command:
+    argv: [id, -u, "{{ item }}"]
+  loop: [rw-panel, rw-edge]
+  register: xvpn_snap_uids
+  changed_when: false
+  check_mode: false
+
+- name: Snapshot | read the Quadlet units
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - /var/lib/xvpn/rw-panel/.config/containers/systemd/remnawave.container
+    - /var/lib/xvpn/rw-edge/.config/containers/systemd/traefik.container
+  register: xvpn_snap_units
+
+- name: Snapshot | checksum of the Traefik unit
+  ansible.builtin.stat:
+    path: /var/lib/xvpn/rw-edge/.config/containers/systemd/traefik.container
+    checksum_algorithm: sha256
+  register: xvpn_snap_traefik_stat
+
+- name: Snapshot | read the InvocationID of the Traefik unit
+  ansible.builtin.command:
+    argv: [systemctl, --user, show, -p, InvocationID, --value, traefik.service]
+  become: true
+  become_user: rw-edge
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ xvpn_snap_uids.results[1].stdout | trim }}"
+  register: xvpn_snap_traefik_inv
+  changed_when: false
+  check_mode: false
+
+- name: Snapshot | read the InvocationID of the backend unit
+  ansible.builtin.command:
+    argv: [systemctl, --user, show, -p, InvocationID, --value, remnawave.service]
+  become: true
+  become_user: rw-panel
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ xvpn_snap_uids.results[0].stdout | trim }}"
+  register: xvpn_snap_backend_inv
+  changed_when: false
+  check_mode: false
+
+- name: Snapshot | read the health of the backend container
+  ansible.builtin.command:
+    argv: [podman, inspect, --format, "{% raw %}{{.State.Health.Status}}{% endraw %}", remnawave]
+    chdir: /var/lib/xvpn/rw-panel
+  become: true
+  become_user: rw-panel
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ xvpn_snap_uids.results[0].stdout | trim }}"
+  register: xvpn_snap_health
+  changed_when: false
+  check_mode: false
+
+- name: Snapshot | find the pre-update archives
+  ansible.builtin.find:
+    paths: /var/lib/xvpn/rw-panel/backups
+    patterns: ['^xvpn-panel-[0-9TZ]+-pre-update[.]tar$']
+    use_regex: true
+  register: xvpn_snap_archives
+
+- name: Snapshot | read the image state file
+  ansible.builtin.slurp:
+    src: /var/lib/xvpn/state/image-tags.yml
+  register: xvpn_snap_state
+  failed_when: false
+
+- name: Snapshot | publish the snapshot
+  ansible.builtin.set_fact:
+    xvpn_snap:
+      backend_ref: "{{ xvpn_snap_units.results[0].content | b64decode | regex_search('(?m)^Image=(.+)$', '\\1') | first }}"
+      traefik_ref: "{{ xvpn_snap_units.results[1].content | b64decode | regex_search('(?m)^Image=(.+)$', '\\1') | first }}"
+      traefik_sha: "{{ xvpn_snap_traefik_stat.stat.checksum }}"
+      traefik_inv: "{{ xvpn_snap_traefik_inv.stdout | trim }}"
+      backend_inv: "{{ xvpn_snap_backend_inv.stdout | trim }}"
+      archives: "{{ xvpn_snap_archives.files | length }}"
+      state: "{{ (xvpn_snap_state.content | b64decode | from_yaml) if xvpn_snap_state.content is defined else {} }}"
+      health: "{{ xvpn_snap_health.stdout | trim }}"

@@ -120,6 +120,7 @@
       changed_when: false
       failed_when: false
 
+# xvpn_backup_restore_start (default true): false leaves the backend and the subscription page stopped (rollback).
 - name: Restore apply | start the backend
   ansible.builtin.systemd_service:
     name: remnawave.service
@@ -129,6 +130,7 @@
   become_user: "{{ xvpn_backup_panel_user }}"
   become_method: ansible.builtin.sudo
   environment: "{{ xvpn_backup_restore_env }}"
+  when: xvpn_backup_restore_start | default(true) | bool
 
 - name: Restore apply | wait for the backend
   ansible.builtin.uri:
@@ -142,6 +144,7 @@
   retries: "{{ xvpn_panel_bootstrap_retries | default(60) }}"
   delay: 5
   changed_when: false
+  when: xvpn_backup_restore_start | default(true) | bool
 
 # xvpn_backup_restore_defer_subpage (default false): the restore playbook sets it because on a new host the API token
 # written before the dump no longer exists in the restored database, so the page can start only after the panel
@@ -158,6 +161,7 @@
   when:
     - xvpn_backup_restore_sub_unit.stat.exists
     - not (xvpn_backup_restore_defer_subpage | default(false) | bool)
+    - xvpn_backup_restore_start | default(true) | bool
 
 - name: Restore apply | remove the staging directory and the incoming archive
   ansible.builtin.file:

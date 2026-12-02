@@ -15,6 +15,9 @@
 #     (the name of the one -pre-update archive in the backup directory);
 #   - the backup directory, the .deployed marker and the script are back (the nested converge ran the backup role);
 #   - the recorded backend InvocationID and token checksum are re-pointed to the restarted state.
+# Plan 05-11 (OPS-04, D-04, D-06, D-07, D-08) continues below: rollback-unconfirmed, rollback-backend-only,
+# rollback-backend-and-traefik and rollback-twice. After them the Panel runs the pinned refs again and the recorded
+# InvocationIDs of the backend and of Traefik are re-pointed.
 - name: Update ops on the enforcing Panel VM
   hosts: all
   become: true
@@ -26,6 +29,16 @@
     xvpn_ops_ur_state: /var/lib/xvpn/state/image-tags.yml
     xvpn_ops_ur_alias: localhost/xvpn-test/backend:3.4.12
     xvpn_ops_ur_converge: "{{ playbook_dir }}/../converge.yml"
+    # Plan 05-11: the rollback playbook and the stand values it needs (ops path rule: built from playbook_dir).
+    xvpn_ops_ur_rollback: "{{ playbook_dir }}/../../../../playbooks/rollback.yml"
+    xvpn_ops_ur_stand: "{{ playbook_dir }}/../vars/panel.yml"
+    xvpn_ops_ur_snapshot: "{{ playbook_dir }}/../../shared/ops_snapshot_panel.yml"
+    xvpn_ops_ur_traefik_alias: localhost/xvpn-test/traefik:v3.7.99
+    xvpn_ops_ur_rollback_flags:
+      - -e
+      - "@{{ playbook_dir }}/../vars/panel.yml"
+      - -e
+      - ansible_pipelining=true
   tasks:
     # Q5 budget decision: heavy file (one nested converge with a unit recreation), alma10 leg only.
     - name: Update | end the play on every leg but AlmaLinux
@@ -207,6 +220,275 @@
     - name: Update | re-point the recorded token checksum
       ansible.builtin.copy:
         content: "{{ xvpn_ops_ur_token.stat.checksum }}\n"
+        dest: /var/lib/xvpn-molecule/token_checksum_after_first_converge
+        owner: root
+        group: root
+        mode: "0600"
+        force: true
+
+    # ---- Plan 05-11: rollback ------------------------------------------------------------------------------------
+    - name: Rollback | snapshot after the update
+      ansible.builtin.include_tasks: "{{ xvpn_ops_ur_snapshot }}"
+
+    - name: Rollback | keep the snapshot of the updated state
+      ansible.builtin.set_fact:
+        xvpn_ops_ur_snap_updated: "{{ xvpn_snap }}"
+
+    # xvpn_negative_case: rollback-unconfirmed
+    - name: Rollback | run without the confirmation flag
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ xvpn_ops_ur_rollback }}"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags: "{{ xvpn_ops_ur_rollback_flags }}"
+
+    - name: Rollback | snapshot after the refused run
+      ansible.builtin.include_tasks: "{{ xvpn_ops_ur_snapshot }}"
+
+    - name: Rollback | assert the unconfirmed run refused and changed nothing
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc != 0
+          - xvpn_nested_failed | select('search', 'xvpn_rollback_confirm') | list | length > 0
+          - xvpn_snap.backend_ref == xvpn_ops_ur_alias
+          - xvpn_snap.backend_inv == xvpn_ops_ur_snap_updated.backend_inv
+          - xvpn_snap.traefik_inv == xvpn_ops_ur_snap_updated.traefik_inv
+          - xvpn_snap.archives == xvpn_ops_ur_snap_updated.archives
+          - xvpn_snap.state == xvpn_ops_ur_snap_updated.state
+        fail_msg: "unconfirmed rollback: rc {{ xvpn_nested.rc }}, failed {{ xvpn_nested_failed }}, backend {{ xvpn_snap.backend_ref }}"
+        quiet: true
+
+    # xvpn_case: rollback-backend-only
+    - name: Rollback | create the marker after the update
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/panel_marker.yml"
+      vars:
+        xvpn_marker_action: create
+        xvpn_marker_name: xvpn-after-update
+
+    - name: Rollback | assert the marker exists before the rollback
+      ansible.builtin.assert:
+        that:
+          - xvpn_marker_present | bool
+        fail_msg: the marker xvpn-after-update was not created
+        quiet: true
+
+    - name: Rollback | confirmed rollback of the backend alone
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ xvpn_ops_ur_rollback }}"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags: "{{ xvpn_ops_ur_rollback_flags + ['-e', 'xvpn_rollback_confirm=true'] }}"
+
+    - name: Rollback | assert the run succeeded
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_failed | length == 0
+        fail_msg: "rollback rc={{ xvpn_nested.rc }}, failed tasks: {{ xvpn_nested_failed }}"
+        quiet: true
+
+    - name: Rollback | snapshot after the backend-only rollback
+      ansible.builtin.include_tasks: "{{ xvpn_ops_ur_snapshot }}"
+
+    - name: Rollback | read the marker after the rollback
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/panel_marker.yml"
+      vars:
+        xvpn_marker_action: read
+        xvpn_marker_name: xvpn-after-update
+
+    - name: Rollback | read the API token
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn/rw-panel/secrets/api-token
+      register: xvpn_ops_ur_rb_token
+      no_log: true
+
+    - name: Rollback | the API token answers GET /api/nodes
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/nodes
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_ops_ur_rb_token.content | b64decode | trim }}"
+        status_code: 200
+      changed_when: false
+      no_log: true
+
+    - name: Rollback | assert the backend is back and Traefik was never touched
+      ansible.builtin.assert:
+        that:
+          - xvpn_snap.backend_ref == xvpn_ops_ur_ref_before
+          - xvpn_snap.traefik_sha == xvpn_ops_ur_snap_updated.traefik_sha
+          - xvpn_snap.traefik_inv == xvpn_ops_ur_snap_updated.traefik_inv
+          - not (xvpn_marker_present | bool)
+          - xvpn_snap.archives == xvpn_ops_ur_snap_updated.archives
+          - xvpn_snap.state.components.panel.rolled_back | bool
+          - xvpn_snap.state.components.panel.predump == xvpn_ops_ur_snap_updated.state.components.panel.predump
+          - xvpn_snap.state.components.edge == xvpn_ops_ur_snap_updated.state.components.edge
+          - xvpn_snap.health == 'healthy'
+        fail_msg: >-
+          backend-only rollback: backend {{ xvpn_snap.backend_ref }}, marker present {{ xvpn_marker_present }},
+          archives {{ xvpn_snap.archives }} (was {{ xvpn_ops_ur_snap_updated.archives }}),
+          panel state {{ xvpn_snap.state.components.panel }}, health {{ xvpn_snap.health }}
+        quiet: true
+
+    # xvpn_case: rollback-backend-and-traefik
+    - name: Rollback | tag the pinned Traefik image with the alias
+      ansible.builtin.command:
+        argv: [podman, tag, "{{ xvpn_snap.traefik_ref }}", "{{ xvpn_ops_ur_traefik_alias }}"]
+        chdir: /var/lib/xvpn/rw-edge
+      become: true
+      become_user: rw-edge
+      become_method: ansible.builtin.sudo
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ xvpn_ops_ur_snap_uid_edge }}"
+      changed_when: true
+      vars:
+        xvpn_ops_ur_snap_uid_edge: "{{ xvpn_snap_uids.results[1].stdout | trim }}"
+
+    - name: Rollback | keep the snapshot of the rolled-back state
+      ansible.builtin.set_fact:
+        xvpn_ops_ur_snap_rolled: "{{ xvpn_snap }}"
+
+    - name: Rollback | converge with the backend and the Traefik alias
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ xvpn_ops_ur_converge }}"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags:
+          - -e
+          - "xvpn_panel_backend_image={{ xvpn_ops_ur_alias }}"
+          - -e
+          - "xvpn_edge_traefik_image={{ xvpn_ops_ur_traefik_alias }}"
+          - -e
+          - ansible_pipelining=true
+
+    - name: Rollback | assert the second update converge succeeded
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_failed | length == 0
+        fail_msg: "second update converge rc={{ xvpn_nested.rc }}, failed tasks: {{ xvpn_nested_failed }}"
+        quiet: true
+
+    - name: Rollback | snapshot after the second update
+      ansible.builtin.include_tasks: "{{ xvpn_ops_ur_snapshot }}"
+
+    - name: Rollback | assert one new dump and the recorded previous refs
+      ansible.builtin.assert:
+        that:
+          - xvpn_snap.archives == xvpn_ops_ur_snap_rolled.archives + 1
+          - xvpn_snap.backend_ref == xvpn_ops_ur_alias
+          - xvpn_snap.traefik_ref == xvpn_ops_ur_traefik_alias
+          - xvpn_snap.state.components.panel.previous.backend == xvpn_ops_ur_ref_before
+          - not (xvpn_snap.state.components.panel.rolled_back | bool)
+          - xvpn_snap.state.components.edge.previous.traefik == xvpn_ops_ur_snap_rolled.traefik_ref
+          - not (xvpn_snap.state.components.edge.rolled_back | bool)
+        fail_msg: "second update: archives {{ xvpn_snap.archives }}, state {{ xvpn_snap.state.components }}"
+        quiet: true
+
+    - name: Rollback | confirmed rollback of the backend and Traefik
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ xvpn_ops_ur_rollback }}"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags: "{{ xvpn_ops_ur_rollback_flags + ['-e', 'xvpn_rollback_confirm=true'] }}"
+
+    - name: Rollback | assert the second rollback succeeded
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_failed | length == 0
+        fail_msg: "second rollback rc={{ xvpn_nested.rc }}, failed tasks: {{ xvpn_nested_failed }}"
+        quiet: true
+
+    - name: Rollback | keep the archive count before the rollback
+      ansible.builtin.set_fact:
+        xvpn_ops_ur_archives_second: "{{ xvpn_snap.archives }}"
+
+    - name: Rollback | snapshot after the second rollback
+      ansible.builtin.include_tasks: "{{ xvpn_ops_ur_snapshot }}"
+
+    - name: Rollback | assert both components are back and no second dump was taken
+      ansible.builtin.assert:
+        that:
+          - xvpn_snap.backend_ref == xvpn_ops_ur_ref_before
+          - xvpn_snap.traefik_ref == xvpn_ops_ur_snap_rolled.traefik_ref
+          - xvpn_snap.archives == xvpn_ops_ur_archives_second
+          - xvpn_snap.state.components.panel.rolled_back | bool
+          - xvpn_snap.state.components.edge.rolled_back | bool
+          - xvpn_snap.health == 'healthy'
+        fail_msg: >-
+          backend-and-traefik rollback: backend {{ xvpn_snap.backend_ref }}, traefik {{ xvpn_snap.traefik_ref }},
+          archives {{ xvpn_snap.archives }} (was {{ xvpn_ops_ur_archives_second }}), state {{ xvpn_snap.state.components }}
+        quiet: true
+
+    - name: Rollback | converge with the default values after the rollback
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ xvpn_ops_ur_converge }}"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags: [-e, ansible_pipelining=true]
+
+    - name: Rollback | snapshot after the default converge
+      ansible.builtin.include_tasks: "{{ xvpn_ops_ur_snapshot }}"
+
+    - name: Rollback | assert the default converge changed nothing and took no dump
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_failed | length == 0
+          - xvpn_nested_changed_tasks | length == 0
+          - xvpn_snap.archives == xvpn_ops_ur_archives_second
+          - xvpn_snap.backend_ref == xvpn_ops_ur_ref_before
+        fail_msg: >-
+          converge after the rollback: rc {{ xvpn_nested.rc }}, failed {{ xvpn_nested_failed }},
+          changed {{ xvpn_nested_changed_tasks }}, archives {{ xvpn_snap.archives }}
+        quiet: true
+
+    # xvpn_negative_case: rollback-twice
+    - name: Rollback | confirmed rollback a second time
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ xvpn_ops_ur_rollback }}"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags: "{{ xvpn_ops_ur_rollback_flags + ['-e', 'xvpn_rollback_confirm=true'] }}"
+
+    - name: Rollback | assert the repeated rollback refused
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc != 0
+          - xvpn_nested_failed | select('search', 'nothing to roll back on any targeted host') | list | length > 0
+        fail_msg: "repeated rollback: rc {{ xvpn_nested.rc }}, failed {{ xvpn_nested_failed }}"
+        quiet: true
+
+    # side_effect.yml and verify.yml compare the InvocationIDs of the backend and of Traefik and the token checksum with the
+    # values recorded after the first converge; the update and the rollbacks recreated both units on purpose.
+    - name: Rollback | snapshot for the re-pointed records
+      ansible.builtin.include_tasks: "{{ xvpn_ops_ur_snapshot }}"
+
+    - name: Rollback | re-point the recorded InvocationIDs
+      ansible.builtin.copy:
+        content: "{{ item.value }}\n"
+        dest: "/var/lib/xvpn-molecule/{{ item.key }}"
+        owner: root
+        group: root
+        mode: "0600"
+        force: true
+      loop:
+        - {key: invocation_backend_after_first_converge, value: "{{ xvpn_snap.backend_inv }}"}
+        - {key: invocation_after_first_converge, value: "{{ xvpn_snap.traefik_inv }}"}
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Rollback | stat the API token file
+      ansible.builtin.stat:
+        path: /var/lib/xvpn/rw-panel/secrets/api-token
+        checksum_algorithm: sha256
+      register: xvpn_ops_ur_rb_token_stat
+
+    - name: Rollback | re-point the recorded token checksum
+      ansible.builtin.copy:
+        content: "{{ xvpn_ops_ur_rb_token_stat.stat.checksum }}\n"
         dest: /var/lib/xvpn-molecule/token_checksum_after_first_converge
         owner: root
         group: root

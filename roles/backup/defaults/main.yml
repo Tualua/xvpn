@@ -24,5 +24,7 @@ xvpn_backup_restore_confirm: false
 xvpn_backup_restore_archive: ""
 # Source (b), new host: absolute controller path of an archive (reserved, not implemented yet).
 xvpn_backup_restore_src: ""
+# false: restore_apply leaves the backend stopped (the rollback starts it with the previous image ref afterwards).
+xvpn_backup_restore_start: true
 # Internal: staging directory (0700, removed at the end of the restore). Do not override.
 xvpn_backup_restore_stage: "{{ xvpn_backup_dir }}/.restore"

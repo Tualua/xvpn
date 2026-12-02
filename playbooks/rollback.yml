@@ -1,0 +1,190 @@
+---
+# Roll the hosts back to the image refs recorded before the last update (OPS-04, D-04, D-06, D-07, D-08).
+# Destructive on the Panel host: the pre-update archive replaces the database, every change made after the update is
+# lost. Set xvpn_rollback_confirm=true. The previous refs come from the root-only state file written by the update path
+# (Plan 05-10); the units are rendered by the same roles through panel.yml and node.yml (no second render path).
+# Per host the rollback set is the components with a previous ref that differs from the current one and is not rolled
+# back yet; a component the update did not touch never blocks. The run refuses when no targeted host has such a component.
+# Play 1 reads role defaults, so the expose_defaults entry points run first (a play does not see the defaults of
+# another play and vars_files would override inventory values).
+- name: Rollback | read the state
+  hosts: "{{ xvpn_panel_hosts_group | default('remnawave_panel') }}:{{ xvpn_node_hosts_group | default('remnawave_nodes') }}"
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  vars:
+    xvpn_rollback_panel_group: "{{ xvpn_panel_hosts_group | default('remnawave_panel') }}"
+    xvpn_rollback_is_panel: "{{ inventory_hostname in (groups[xvpn_rollback_panel_group] | default([])) }}"
+    xvpn_rollback_keys:
+      panel:
+        backend: xvpn_panel_backend_image
+        postgres: xvpn_panel_postgres_image
+        valkey: xvpn_panel_valkey_image
+        subscription: xvpn_panel_subscription_image
+      edge:
+        traefik: xvpn_edge_traefik_image
+        decoy: xvpn_edge_decoy_image
+      node:
+        node: xvpn_node_image
+  tasks:
+    - name: Rollback | load the podman_rootless defaults
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.podman_rootless
+        tasks_from: expose_defaults
+        public: true
+
+    - name: Rollback | load the panel defaults
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.panel
+        tasks_from: expose_defaults
+        public: true
+      when: xvpn_rollback_is_panel | bool
+
+    - name: Rollback | require the confirmation flag
+      ansible.builtin.assert:
+        that:
+          - xvpn_rollback_confirm | default(false) | bool
+        fail_msg: >-
+          rollback restores the pre-update database on the Panel host, every change made after the update is lost;
+          set xvpn_rollback_confirm: true
+        quiet: true
+
+    - name: Rollback | require the exposed defaults
+      ansible.builtin.assert:
+        that:
+          - xvpn_podman_rootless_image_state_file | length > 0
+          - (not (xvpn_rollback_is_panel | bool)) or (xvpn_panel_home | length > 0 and xvpn_panel_postgres_image | length > 0)
+        fail_msg: the play must include the expose_defaults entry points before reading role defaults
+        quiet: true
+
+    - name: Rollback | stat the image state file
+      ansible.builtin.stat:
+        path: "{{ xvpn_podman_rootless_image_state_file }}"
+      register: xvpn_rollback_state_stat
+      check_mode: false
+
+    - name: Rollback | read the image state file
+      ansible.builtin.slurp:
+        src: "{{ xvpn_podman_rootless_image_state_file }}"
+      register: xvpn_rollback_state_slurp
+      check_mode: false
+      when: xvpn_rollback_state_stat.stat.exists
+
+    - name: Rollback | compute the rollback set of the host
+      ansible.builtin.set_fact:
+        xvpn_rollback_state: "{{ xvpn_rollback_state_doc }}"
+        xvpn_rollback_set: "{{ xvpn_rollback_set_calc | from_json }}"
+      vars:
+        xvpn_rollback_state_doc: >-
+          {{ (xvpn_rollback_state_slurp.content | b64decode | from_yaml)
+             if xvpn_rollback_state_stat.stat.exists else {'format': 1, 'components': {}} }}
+        xvpn_rollback_set_calc: >-
+          {%- set comps = xvpn_rollback_state_doc.components | default({}) -%}
+          {%- set ns = namespace(names=[]) -%}
+          {%- for name, entry in comps.items() -%}
+          {%- if entry.get('previous') and entry.get('previous') != entry.get('current') and not entry.get('rolled_back', false) -%}
+          {%- set ns.names = ns.names + [name] -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ ns.names | to_json }}
+
+    - name: Rollback | refuse when no targeted host has anything to roll back
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts | map('extract', hostvars, 'xvpn_rollback_set') | map('length') | sum > 0
+        fail_msg: nothing to roll back on any targeted host (no update recorded or already rolled back)
+        quiet: true
+      run_once: true
+
+    - name: Rollback | nothing to roll back on this host
+      ansible.builtin.debug:
+        msg: nothing to roll back on this host, ordinary converge follows
+      when: xvpn_rollback_set | length == 0
+
+    - name: Rollback | end the rollback play for this host
+      ansible.builtin.meta: end_host
+      when: xvpn_rollback_set | length == 0
+
+    - name: Rollback | name the refs this host returns to
+      ansible.builtin.set_fact:
+        xvpn_rollback_refs: "{{ xvpn_rollback_refs_calc | from_json }}"
+      vars:
+        xvpn_rollback_refs_calc: >-
+          {%- set ns = namespace(items=[]) -%}
+          {%- for comp in xvpn_rollback_set -%}
+          {%- set prev = xvpn_rollback_state.components[comp].previous -%}
+          {%- for key, var in xvpn_rollback_keys[comp].items() -%}
+          {%- if key in prev -%}
+          {%- set ns.items = ns.items + [{'name': var, 'ref': prev[key]}] -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- endfor -%}
+          {{ ns.items | to_json }}
+
+    - name: Rollback | print the refs the host returns to
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} returns to {{ xvpn_rollback_refs | map(attribute='ref') | join(', ') }}"
+
+    - name: Rollback | warn about the data loss on the Panel host
+      ansible.builtin.debug:
+        msg: >-
+          the Panel database returns to the pre-update archive
+          {{ xvpn_rollback_state.components.panel.predump | default('') }}: every change made after the update is lost
+      when: "'panel' in xvpn_rollback_set"
+
+    - name: Rollback | require the pre-update archive name
+      ansible.builtin.assert:
+        that:
+          - xvpn_rollback_state.components.panel.predump | default('') | length > 0
+        fail_msg: the state file names no pre-update archive for the Panel stack, nothing to restore
+        quiet: true
+      when: "'panel' in xvpn_rollback_set"
+
+    - name: Rollback | stage the pre-update archive
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+        tasks_from: restore_validate
+      vars:
+        xvpn_backup_restore_confirm: true
+        xvpn_backup_restore_archive: "{{ xvpn_rollback_state.components.panel.predump }}"
+      when: "'panel' in xvpn_rollback_set"
+
+    - name: Rollback | replace the database content, the backend stays stopped
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+        tasks_from: restore_apply
+      vars:
+        xvpn_backup_restore_confirm: true
+        xvpn_backup_restore_start: false
+      when: "'panel' in xvpn_rollback_set"
+
+    # Host facts beat inventory variables, so the imported playbooks render the previous refs of exactly the set.
+    - name: Rollback | set the previous refs as host facts
+      ansible.builtin.set_fact:
+        "{{ item.name }}": "{{ item.ref }}"
+      loop: "{{ xvpn_rollback_refs }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Rollback | mark the run as a rollback
+      ansible.builtin.set_fact:
+        xvpn_podman_rootless_image_rollback: true
+
+- name: Rollback | bring the Panel stack to the previous refs
+  ansible.builtin.import_playbook: panel.yml
+
+- name: Rollback | bring the nodes to the previous refs
+  ansible.builtin.import_playbook: node.yml
+
+- name: Rollback | reminder
+  hosts: "{{ xvpn_panel_hosts_group | default('remnawave_panel') }}:{{ xvpn_node_hosts_group | default('remnawave_nodes') }}"
+  gather_facts: false
+  tasks:
+    - name: Rollback | set the previous refs in the inventory
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: rolled back to
+          {{ (xvpn_rollback_refs | default([]) | map(attribute='ref') | join(', '))
+             or 'nothing, this host had no update to roll back' }}.
+          Put these refs into the inventory now, otherwise the next run updates the host again (D-06): every later run,
+          including playbooks/rollback.yml for other hosts, re-applies the inventory refs until they are changed.

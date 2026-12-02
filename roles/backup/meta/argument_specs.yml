@@ -75,6 +75,12 @@ argument_specs:
           role reconciled the API token).
         type: bool
         default: false
+      xvpn_backup_restore_start:
+        description: >-
+          Start the backend and wait for it after pg_restore. The rollback sets false: the newer backend must not
+          start on the restored data, the panel role starts the previous one.
+        type: bool
+        default: true
   restore_subpage:
     short_description: Start the subscription page after the restore when its unit file exists
     options: {}
