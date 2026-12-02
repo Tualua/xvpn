@@ -71,7 +71,7 @@
 - [x] **OPS-01**: Postgres панели бэкапится по systemd-таймеру с ротацией (хранятся последние N успешных дампов)
 - [x] **OPS-02**: Отдельный restore-playbook восстанавливает Panel из дампа и проверен в тестах
 - [x] **OPS-03**: Оператор обновляет компоненты сменой закреплённых тегов образов в переменных; `latest` не используется
-- [ ] **OPS-04**: Перед сменой тега образа автоматически снимается дамп БД; есть playbook отката на предыдущий тег
+- [x] **OPS-04**: Перед сменой тега образа автоматически снимается дамп БД; есть playbook отката на предыдущий тег
 - [x] **OPS-05**: Оператор получает оповещение (systemd OnFailure или документированный механизм), если сертификат ноды/Panel скоро истечёт или продление не удалось
 
 ### Hardening (HARD)
@@ -173,7 +173,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | OPS-01 | Phase 5 | Complete |
 | OPS-02 | Phase 5 | Complete |
 | OPS-03 | Phase 5 | Complete |
-| OPS-04 | Phase 5 | Pending |
+| OPS-04 | Phase 5 | Complete |
 | OPS-05 | Phase 5 | Complete |
 | HARD-01 | Phase 5 | Pending |
 | HARD-02 | Phase 5 | Pending |
