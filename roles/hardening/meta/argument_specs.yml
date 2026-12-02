@@ -23,3 +23,32 @@ argument_specs:
         description: Value of LoginGraceTime in seconds, 10 to 600.
         type: int
         default: 30
+      xvpn_hardening_fail2ban_enabled:
+        description: >-
+          Install fail2ban from EPEL and enable an sshd jail that bans through firewalld rich rules. False means not
+          managed: nothing is installed or removed.
+        type: bool
+        default: true
+      xvpn_hardening_epel_manage:
+        description: >-
+          Install the EPEL release package (epel-release, oracle-epel-release-el10 on Oracle Linux).
+          Set false when EPEL is already provided, for example by a mirror.
+        type: bool
+        default: true
+      xvpn_hardening_fail2ban_maxretry:
+        description: Failed attempts within the find time before a ban, 1 to 100.
+        type: int
+        default: 5
+      xvpn_hardening_fail2ban_findtime:
+        description: Window in which failures are counted, for example C(10m).
+        type: str
+        default: "10m"
+      xvpn_hardening_fail2ban_bantime:
+        description: Ban duration, for example C(1h).
+        type: str
+        default: "1h"
+      xvpn_hardening_fail2ban_ignoreip:
+        description: Addresses or CIDRs that are never banned, in addition to loopback.
+        type: list
+        elements: str
+        default: []

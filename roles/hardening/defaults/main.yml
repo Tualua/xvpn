@@ -6,3 +6,13 @@ xvpn_hardening_ssh_enabled: true
 xvpn_hardening_ssh_permit_root_login: prohibit-password
 xvpn_hardening_ssh_max_auth_tries: 3
 xvpn_hardening_ssh_login_grace_time: 30
+
+# fail2ban for sshd through firewalld rich rules (HARD-02, D-17). false means "not managed".
+xvpn_hardening_fail2ban_enabled: true
+# Install the EPEL release package (fail2ban lives only in EPEL on EL10). Set false when EPEL is mirrored/preconfigured.
+xvpn_hardening_epel_manage: true
+xvpn_hardening_fail2ban_maxretry: 5
+xvpn_hardening_fail2ban_findtime: "10m"
+xvpn_hardening_fail2ban_bantime: "1h"
+# Extra addresses/CIDRs never banned (loopback is always ignored). Put the ranges you administer from here.
+xvpn_hardening_fail2ban_ignoreip: []

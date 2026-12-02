@@ -1,0 +1,7 @@
+---
+- name: Restart fail2ban
+  listen: restart fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    state: restarted
+  when: not (xvpn_common_firewalld_offline | default(false) | bool)

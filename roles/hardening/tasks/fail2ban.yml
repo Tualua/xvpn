@@ -1,0 +1,47 @@
+---
+- name: Hardening fail2ban | choose the EPEL release package
+  ansible.builtin.set_fact:
+    xvpn_hardening_epel_package: >-
+      {{ {'Rocky': 'epel-release', 'AlmaLinux': 'epel-release', 'OracleLinux': 'oracle-epel-release-el10'}
+         [ansible_facts['distribution']] | default('') }}
+  when: xvpn_hardening_epel_manage | bool
+
+- name: Hardening fail2ban | refuse an unknown distribution
+  ansible.builtin.fail:
+    msg: >-
+      No EPEL release package is known for {{ ansible_facts['distribution'] }}; set xvpn_hardening_epel_manage: false
+      and provide EPEL yourself
+  when:
+    - xvpn_hardening_epel_manage | bool
+    - xvpn_hardening_epel_package | length == 0
+
+- name: Hardening fail2ban | install the EPEL release package
+  ansible.builtin.dnf:
+    name: "{{ xvpn_hardening_epel_package }}"
+    state: present
+  when: xvpn_hardening_epel_manage | bool
+
+# Never the fail2ban meta-package: it pulls in sendmail.
+- name: Hardening fail2ban | install the fail2ban subpackages
+  ansible.builtin.dnf:
+    name:
+      - fail2ban-server
+      - fail2ban-firewalld
+      - fail2ban-systemd
+    state: present
+
+- name: Hardening fail2ban | write the sshd jail
+  ansible.builtin.template:
+    src: 50-xvpn-sshd.local.j2
+    dest: /etc/fail2ban/jail.d/50-xvpn-sshd.local
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart fail2ban
+
+- name: Hardening fail2ban | enable and start the service
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    enabled: true
+    state: started
+  when: not (xvpn_common_firewalld_offline | default(false) | bool)

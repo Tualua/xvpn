@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+# sshd jail that bans through firewalld rich rules (HARD-02, D-17).
+# Zone note: firewallcmd-rich-rules adds the ban rule to the DEFAULT firewalld zone unless the action is given a zone.
+# When the SSH interface sits in a non-default zone, check `firewall-cmd --list-rich-rules --zone <zone>` after a ban.
+[DEFAULT]
+banaction = firewallcmd-rich-rules
+backend = systemd
+ignoreip = 127.0.0.1/8 ::1{% for item in xvpn_hardening_fail2ban_ignoreip %} {{ item }}{% endfor %}
+
+[sshd]
+enabled = true
+port = {{ xvpn_common_ssh_port | default(ansible_port | default(22)) }}
+maxretry = {{ xvpn_hardening_fail2ban_maxretry | int }}
+findtime = {{ xvpn_hardening_fail2ban_findtime }}
+bantime = {{ xvpn_hardening_fail2ban_bantime }}

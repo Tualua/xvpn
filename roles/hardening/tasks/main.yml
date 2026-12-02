@@ -8,11 +8,26 @@
       - xvpn_hardening_ssh_max_auth_tries | int <= 10
       - xvpn_hardening_ssh_login_grace_time | int >= 10
       - xvpn_hardening_ssh_login_grace_time | int <= 600
+      - xvpn_hardening_fail2ban_enabled is boolean
+      - xvpn_hardening_epel_manage is boolean
+      - xvpn_hardening_fail2ban_maxretry | int >= 1
+      - xvpn_hardening_fail2ban_maxretry | int <= 100
+      - xvpn_hardening_fail2ban_findtime is match('^[0-9]+[smhd]?$')
+      - xvpn_hardening_fail2ban_bantime is match('^[0-9]+[smhd]?$')
+      - xvpn_hardening_fail2ban_ignoreip is sequence
+      - xvpn_hardening_fail2ban_ignoreip is not string
+      - xvpn_hardening_fail2ban_ignoreip | select('match', '^[0-9a-fA-F:.]+(/[0-9]{1,3})?$') | list | length == xvpn_hardening_fail2ban_ignoreip | length
     fail_msg: >-
       Invalid hardening variables: xvpn_hardening_ssh_enabled must be a boolean, xvpn_hardening_ssh_permit_root_login
-      prohibit-password or no, xvpn_hardening_ssh_max_auth_tries 1..10, xvpn_hardening_ssh_login_grace_time 10..600
+      prohibit-password or no, xvpn_hardening_ssh_max_auth_tries 1..10, xvpn_hardening_ssh_login_grace_time 10..600,
+      xvpn_hardening_fail2ban_enabled and xvpn_hardening_epel_manage booleans, xvpn_hardening_fail2ban_maxretry 1..100,
+      xvpn_hardening_fail2ban_findtime and xvpn_hardening_fail2ban_bantime like 10m, xvpn_hardening_fail2ban_ignoreip a list of IPs/CIDRs
     quiet: true
 
 - name: Hardening | SSH
   ansible.builtin.include_tasks: ssh.yml
   when: xvpn_hardening_ssh_enabled | bool
+
+- name: Hardening | fail2ban
+  ansible.builtin.include_tasks: fail2ban.yml
+  when: xvpn_hardening_fail2ban_enabled | bool

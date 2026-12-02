@@ -61,3 +61,95 @@
       loop: "{{ xvpn_verify_hardening_earlier.results }}"
       loop_control:
         label: "{{ item.item }}"
+
+- name: Verify fail2ban
+  when: xvpn_hardening_fail2ban_enabled | default(true) | bool
+  block:
+    - name: Find the SSH zone
+      ansible.builtin.include_tasks: node_fw_zone.yml
+
+    - name: Read the status of the sshd jail
+      ansible.builtin.command:
+        argv: [fail2ban-client, status, sshd]
+      register: xvpn_verify_f2b_status
+      changed_when: false
+      retries: 10
+      delay: 3
+      until: xvpn_verify_f2b_status.rc == 0
+
+    - name: Read the ignore list of the sshd jail
+      ansible.builtin.command:
+        argv: [fail2ban-client, get, sshd, ignoreip]
+      register: xvpn_verify_f2b_ignoreip
+      changed_when: false
+
+    - name: Read the action chain of the sshd jail
+      ansible.builtin.command:
+        argv: [fail2ban-client, get, sshd, actions]
+      register: xvpn_verify_f2b_actions
+      changed_when: false
+
+    - name: Read the client side of the Ansible session
+      ansible.builtin.command: printenv SSH_CONNECTION
+      become: false
+      register: xvpn_verify_f2b_conn
+      changed_when: false
+
+    - name: Show the status, the action chain and the controller address
+      ansible.builtin.debug:
+        msg:
+          - "{{ xvpn_verify_f2b_status.stdout_lines }}"
+          - "actions: {{ xvpn_verify_f2b_actions.stdout_lines }}"
+          - "ignoreip: {{ xvpn_verify_f2b_ignoreip.stdout_lines }}"
+          - "controller address: {{ (xvpn_verify_f2b_conn.stdout | trim).split()[0] }}"
+
+    - name: Assert the jail, the runner ignore range and the action
+      ansible.builtin.assert:
+        that:
+          - "'sshd' in xvpn_verify_f2b_status.stdout"
+          - "'192.168.121.0/24' in xvpn_verify_f2b_ignoreip.stdout"
+          - (xvpn_verify_f2b_conn.stdout | trim).split()[0] is match('^192\\.168\\.121\\.')
+          - "'firewallcmd-rich-rules' in xvpn_verify_f2b_actions.stdout or 'firewallcmd' in xvpn_verify_f2b_actions.stdout"
+        fail_msg: >-
+          fail2ban sshd jail missing, or the controller address {{ (xvpn_verify_f2b_conn.stdout | trim).split()[0] }}
+          is outside the ignore range 192.168.121.0/24 (CI self-ban, T-05-22): {{ xvpn_verify_f2b_ignoreip.stdout }}
+        quiet: true
+
+    - name: Ban a TEST-NET-3 address
+      ansible.builtin.command:
+        argv: [fail2ban-client, set, sshd, banip, 203.0.113.9]
+      changed_when: true
+
+    - name: Wait for the rich rule of the banned address
+      ansible.builtin.command:
+        argv: [firewall-cmd, "--zone={{ xvpn_se_zone }}", --list-rich-rules]
+      register: xvpn_verify_f2b_rules
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: "'203.0.113.9' in xvpn_verify_f2b_rules.stdout"
+
+    - name: Show the rich rule line
+      ansible.builtin.debug:
+        msg: "{{ xvpn_verify_f2b_rules.stdout_lines | select('search', '203.0.113.9') | list }}"
+
+    - name: Unban the address
+      ansible.builtin.command:
+        argv: [fail2ban-client, set, sshd, unbanip, 203.0.113.9]
+      changed_when: true
+
+    - name: Wait until the rich rule is gone
+      ansible.builtin.command:
+        argv: [firewall-cmd, "--zone={{ xvpn_se_zone }}", --list-rich-rules]
+      register: xvpn_verify_f2b_rules_after
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: "'203.0.113.9' not in xvpn_verify_f2b_rules_after.stdout"
+
+    - name: Check the sendmail subpackage is not installed
+      ansible.builtin.command:
+        argv: [rpm, -q, fail2ban-sendmail]
+      register: xvpn_verify_f2b_sendmail
+      changed_when: false
+      failed_when: xvpn_verify_f2b_sendmail.rc == 0
