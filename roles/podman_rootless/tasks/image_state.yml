@@ -1,0 +1,82 @@
+---
+# Record which image refs a component runs (OPS-03, OPS-04, D-06). The state file is root-only host state; the rollback
+# of Plan 05-11 reads it. Format 1:
+#   format: 1
+#   components:
+#     <panel|edge|node>:
+#       current:   {key: ref}
+#       previous:  {key: ref}      absent before the first change
+#       predump:   archive file name of the pre-update dump, or ''
+#       changed_at: UTC timestamp of the change
+#       rolled_back: bool
+# Inputs:
+#   xvpn_podman_rootless_image_component  panel, edge or node
+#   xvpn_podman_rootless_image_desired    mapping {key: ref} of the refs about to be deployed
+#   xvpn_podman_rootless_image_predump    archive file name written by the pre-update dump, default ''
+#   xvpn_podman_rootless_image_rollback   true while a rollback runs (keeps previous and predump)
+# Fact read: xvpn_podman_rootless_image_deployed (from image_deployed.yml, called first by the caller).
+# The file is written only when the entry changes, so a run with unchanged refs writes nothing. The reads run in check
+# mode; the single write task keeps normal check-mode semantics (reports changed, writes nothing).
+- name: Image state | create the state directory
+  ansible.builtin.file:
+    path: "{{ xvpn_podman_rootless_home_root }}/state"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Image state | stat the state file
+  ansible.builtin.stat:
+    path: "{{ xvpn_podman_rootless_image_state_file }}"
+  register: xvpn_podman_rootless_image_state_stat
+
+- name: Image state | read the state file
+  ansible.builtin.slurp:
+    src: "{{ xvpn_podman_rootless_image_state_file }}"
+  register: xvpn_podman_rootless_image_state_slurp
+  when: xvpn_podman_rootless_image_state_stat.stat.exists
+  check_mode: false
+
+- name: Image state | compute the new entry of the component
+  ansible.builtin.set_fact:
+    xvpn_podman_rootless_image_state_new: "{{ xvpn_podman_rootless_image_state_calc | from_json }}"
+  vars:
+    xvpn_podman_rootless_image_state_old: >-
+      {{ (xvpn_podman_rootless_image_state_slurp.content | b64decode | from_yaml)
+         if xvpn_podman_rootless_image_state_stat.stat.exists else {'format': 1, 'components': {}} }}
+    xvpn_podman_rootless_image_state_calc: >-
+      {%- set old = xvpn_podman_rootless_image_state_old -%}
+      {%- set comp = (old.components | default({})).get(xvpn_podman_rootless_image_component, {}) -%}
+      {%- set deployed = xvpn_podman_rootless_image_deployed | default({}) -%}
+      {%- set desired = xvpn_podman_rootless_image_desired -%}
+      {%- set ns = namespace(changed=[]) -%}
+      {%- for k, v in deployed.items() -%}
+      {%- if k in desired and desired[k] != v -%}{%- set ns.changed = ns.changed + [k] -%}{%- endif -%}
+      {%- endfor -%}
+      {%- set now_utc = now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ') -%}
+      {%- if ns.changed | length > 0 and xvpn_podman_rootless_image_rollback | default(false) | bool -%}
+      {%- set entry = {'previous': comp.get('previous', {}), 'current': desired, 'predump': comp.get('predump', ''),
+                       'changed_at': now_utc, 'rolled_back': true} -%}
+      {%- set write = true -%}
+      {%- elif ns.changed | length > 0 -%}
+      {%- set entry = {'previous': deployed, 'current': desired, 'predump': xvpn_podman_rootless_image_predump | default(''),
+                       'changed_at': now_utc, 'rolled_back': false} -%}
+      {%- set write = true -%}
+      {%- elif comp.get('current', {}) != desired -%}
+      {%- set entry = dict(comp, current=desired) -%}
+      {%- set write = true -%}
+      {%- else -%}
+      {%- set entry = comp -%}
+      {%- set write = false -%}
+      {%- endif -%}
+      {{ {'write': write, 'format': 1,
+          'components': dict(old.components | default({}), **{xvpn_podman_rootless_image_component: entry})} | to_json }}
+
+- name: Image state | write the state file
+  ansible.builtin.copy:
+    content: "{{ {'format': 1, 'components': xvpn_podman_rootless_image_state_new.components} | to_nice_yaml }}"
+    dest: "{{ xvpn_podman_rootless_image_state_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: xvpn_podman_rootless_image_state_new.write | bool

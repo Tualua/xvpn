@@ -1,0 +1,214 @@
+---
+# Plan 05-10 (OPS-03, OPS-04, D-05, D-06): a backend tag change on a Panel host that predates the backup role dumps
+# first, recreates the unit and records previous/current/predump in the state file. Imported in side_effect.yml after
+# ops/restore_new_host.yml, before the reboot play. Path rule: an imported ops file resolves relative paths against
+# <scenario>/ops/, so every scenario path is built from playbook_dir. No role runs here: the stand's literal paths
+# are used (the role default of the backup directory is undefined in this play).
+#
+# The Phases 2-4 host is simulated in the Panel VM: the backup directory (archives, .deployed marker) and the dump
+# script are removed. A local alias of the pinned backend image (a podman tag, no pull, RESEARCH A13) lets the tag change
+# run offline.
+#
+# Hand-off state after this file (Plan 05-11 inherits it):
+#   - remnawave.container runs the alias localhost/xvpn-test/backend:3.4.12 (the same image as before);
+#   - the state file components.panel has previous.backend (the ref before), current.backend (the alias) and predump
+#     (the name of the one -pre-update archive in the backup directory);
+#   - the backup directory, the .deployed marker and the script are back (the nested converge ran the backup role);
+#   - the recorded backend InvocationID and token checksum are re-pointed to the restarted state.
+- name: Update ops on the enforcing Panel VM
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+    xvpn_ops_ur_dir: /var/lib/xvpn/rw-panel/backups
+    xvpn_ops_ur_unit: /var/lib/xvpn/rw-panel/.config/containers/systemd/remnawave.container
+    xvpn_ops_ur_state: /var/lib/xvpn/state/image-tags.yml
+    xvpn_ops_ur_alias: localhost/xvpn-test/backend:3.4.12
+    xvpn_ops_ur_converge: "{{ playbook_dir }}/../converge.yml"
+  tasks:
+    # Q5 budget decision: heavy file (one nested converge with a unit recreation), alma10 leg only.
+    - name: Update | end the play on every leg but AlmaLinux
+      ansible.builtin.meta: end_play
+      when: ansible_facts['distribution'] != 'AlmaLinux'
+
+    - name: Update | read the uid of the Panel service user
+      ansible.builtin.command:
+        argv: [id, -u, rw-panel]
+      register: xvpn_ops_ur_uid
+      changed_when: false
+
+    - name: Update | set the Panel user manager environment
+      ansible.builtin.set_fact:
+        xvpn_ops_ur_env:
+          XDG_RUNTIME_DIR: "/run/user/{{ xvpn_ops_ur_uid.stdout | trim }}"
+
+    - name: Update | read the deployed backend unit
+      ansible.builtin.slurp:
+        src: "{{ xvpn_ops_ur_unit }}"
+      register: xvpn_ops_ur_unit_before
+
+    - name: Update | name the deployed backend ref
+      ansible.builtin.set_fact:
+        xvpn_ops_ur_ref_before: "{{ xvpn_ops_ur_unit_before.content | b64decode | regex_search('(?m)^Image=(.+)$', '\\1') | first }}"
+
+    - name: Update | stat the deployed backend unit
+      ansible.builtin.stat:
+        path: "{{ xvpn_ops_ur_unit }}"
+      register: xvpn_ops_ur_stat_before
+
+    # A Phases 2-4 host has no backup directory and no dump script.
+    - name: Update | remove the backup directory and the dump script
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ xvpn_ops_ur_dir }}"
+        - /usr/local/sbin/xvpn-panel-backup
+
+    - name: Update | remove the state file of an earlier run
+      ansible.builtin.file:
+        path: "{{ xvpn_ops_ur_state }}"
+        state: absent
+
+    - name: Update | tag the deployed image with the alias
+      ansible.builtin.command:
+        argv: [podman, tag, "{{ xvpn_ops_ur_ref_before }}", "{{ xvpn_ops_ur_alias }}"]
+        chdir: /var/lib/xvpn/rw-panel
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_ur_env }}"
+      changed_when: true
+
+    - name: Update | converge with the alias as the backend image
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ xvpn_ops_ur_converge }}"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags:
+          - -e
+          - "xvpn_panel_backend_image={{ xvpn_ops_ur_alias }}"
+          - -e
+          - ansible_pipelining=true
+
+    - name: Update | assert the converge succeeded
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_failed | length == 0
+        fail_msg: "update converge rc={{ xvpn_nested.rc }}, failed tasks: {{ xvpn_nested_failed }}"
+        quiet: true
+
+    - name: Update | stat the backup directory and the dump script
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ xvpn_ops_ur_dir }}"
+        - /usr/local/sbin/xvpn-panel-backup
+      register: xvpn_ops_ur_recreated
+
+    - name: Update | find the pre-update archives
+      ansible.builtin.find:
+        paths: "{{ xvpn_ops_ur_dir }}"
+        patterns: ['^xvpn-panel-[0-9TZ]+-pre-update[.]tar$']
+        use_regex: true
+      register: xvpn_ops_ur_archives
+
+    - name: Update | stat the new backend unit
+      ansible.builtin.stat:
+        path: "{{ xvpn_ops_ur_unit }}"
+      register: xvpn_ops_ur_stat_after
+
+    - name: Update | read the new backend unit
+      ansible.builtin.slurp:
+        src: "{{ xvpn_ops_ur_unit }}"
+      register: xvpn_ops_ur_unit_after
+
+    - name: Update | read the state file
+      ansible.builtin.slurp:
+        src: "{{ xvpn_ops_ur_state }}"
+      register: xvpn_ops_ur_state_slurp
+
+    - name: Update | stat the state file
+      ansible.builtin.stat:
+        path: "{{ xvpn_ops_ur_state }}"
+      register: xvpn_ops_ur_state_stat
+
+    - name: Update | read the health of the backend container
+      ansible.builtin.command:
+        argv: [podman, inspect, --format, "{% raw %}{{.State.Health.Status}}{% endraw %}", remnawave]
+        chdir: /var/lib/xvpn/rw-panel
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_ur_env }}"
+      register: xvpn_ops_ur_health
+      changed_when: false
+
+    - name: Update | assert the dump came first and the state file records the change
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_ur_recreated.results[0].stat.exists
+          - xvpn_ops_ur_recreated.results[0].stat.pw_name == 'rw-panel'
+          - xvpn_ops_ur_recreated.results[0].stat.mode == '0700'
+          - xvpn_ops_ur_recreated.results[1].stat.exists
+          - xvpn_ops_ur_archives.files | length == 1
+          - xvpn_ops_ur_archives.files[0].mtime | float <= xvpn_ops_ur_stat_after.stat.mtime | float
+          - xvpn_ops_ur_stat_after.stat.mtime | float > xvpn_ops_ur_stat_before.stat.mtime | float
+          - (xvpn_ops_ur_unit_after.content | b64decode) is search('(?m)^Image=' ~ (xvpn_ops_ur_alias | regex_escape) ~ '$')
+          - xvpn_ops_ur_health.stdout | trim == 'healthy'
+          - xvpn_ops_ur_state_stat.stat.pw_name == 'root'
+          - xvpn_ops_ur_state_stat.stat.mode == '0600'
+          - xvpn_ops_ur_panel.previous.backend == xvpn_ops_ur_ref_before
+          - xvpn_ops_ur_panel.current.backend == xvpn_ops_ur_alias
+          - xvpn_ops_ur_panel.predump == xvpn_ops_ur_archives.files[0].path | basename
+          - xvpn_ops_ur_panel.rolled_back | bool == false
+        fail_msg: >-
+          update: backup dir {{ xvpn_ops_ur_recreated.results[0].stat.exists }}, archives
+          {{ xvpn_ops_ur_archives.files | map(attribute='path') | list }}, health {{ xvpn_ops_ur_health.stdout | trim }},
+          panel state {{ xvpn_ops_ur_panel }}
+        quiet: true
+      vars:
+        xvpn_ops_ur_panel: "{{ (xvpn_ops_ur_state_slurp.content | b64decode | from_yaml).components.panel }}"
+
+    - name: Update | show the state refs (refs only)
+      ansible.builtin.debug:
+        msg: "{{ (xvpn_ops_ur_state_slurp.content | b64decode | from_yaml).components.panel }}"
+
+    # side_effect.yml and verify.yml compare the backend InvocationID and the token checksum with the values
+    # recorded after the first converge; the update recreated the backend on purpose.
+    - name: Update | read the backend InvocationID after the update
+      ansible.builtin.command:
+        argv: [systemctl, --user, show, -p, InvocationID, --value, remnawave.service]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_ur_env }}"
+      register: xvpn_ops_ur_inv
+      changed_when: false
+      check_mode: false
+
+    - name: Update | re-point the recorded backend InvocationID
+      ansible.builtin.copy:
+        content: "{{ xvpn_ops_ur_inv.stdout | trim }}\n"
+        dest: /var/lib/xvpn-molecule/invocation_backend_after_first_converge
+        owner: root
+        group: root
+        mode: "0600"
+        force: true
+
+    - name: Update | stat the API token file
+      ansible.builtin.stat:
+        path: /var/lib/xvpn/rw-panel/secrets/api-token
+        checksum_algorithm: sha256
+      register: xvpn_ops_ur_token
+
+    - name: Update | re-point the recorded token checksum
+      ansible.builtin.copy:
+        content: "{{ xvpn_ops_ur_token.stat.checksum }}\n"
+        dest: /var/lib/xvpn-molecule/token_checksum_after_first_converge
+        owner: root
+        group: root
+        mode: "0600"
+        force: true

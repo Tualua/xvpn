@@ -78,3 +78,18 @@ argument_specs:
   restore_subpage:
     short_description: Start the subscription page after the restore when its unit file exists
     options: {}
+  pre_update:
+    short_description: Dump the Panel database before a Panel-stack image ref changes and record the refs
+    description:
+      - Called by the panel role between the secrets and the stack. Reads the deployed refs from the rendered Quadlet files,
+        refuses a changed Postgres major (manual dump/restore procedure), takes a pre-update dump when a backend, Postgres,
+        Valkey or subscription page ref changes, and records the refs in the image state file.
+    options:
+      xvpn_backup_panel_user:
+        description: Service user that owns the Panel stack and runs the dump.
+        type: str
+        default: rw-panel
+      xvpn_backup_dir:
+        description: Archive directory, created with the dump script when it is missing.
+        type: str
+        default: "<Panel home>/backups"

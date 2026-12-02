@@ -16,6 +16,10 @@
 - name: New-host restore ops (OPS-02)
   ansible.builtin.import_playbook: ops/restore_new_host.yml
 
+# Plan 05-10: backend tag change on a host without a backup directory (OPS-03, OPS-04), alma10 leg only.
+- name: Update ops (OPS-03, OPS-04)
+  ansible.builtin.import_playbook: ops/update_rollback.yml
+
 - name: Reboot the VM and re-prove the runtime (FND-04)
   hosts: all
   become: true

@@ -49,6 +49,12 @@
 - name: Panel | generate-once secrets file
   ansible.builtin.include_tasks: secrets.yml
 
+# OPS-03, OPS-04, D-05: a changed image ref of the stack is preceded by a dump; the refs are recorded in the state file.
+- name: Panel | dump before an image change and record the refs
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.backup
+    tasks_from: pre_update
+
 - name: Panel | deploy the Postgres, Valkey and backend stack
   ansible.builtin.include_tasks: stack.yml
 

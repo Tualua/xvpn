@@ -1,0 +1,139 @@
+---
+# Entry point pre_update (OPS-03, OPS-04, D-05, D-07, D-08, D-09), called by the panel role between the secrets and the
+# stack. It compares the refs the rendered Quadlet files run with the refs about to be deployed:
+#   - a changed Postgres major stops the run before any file or unit changes (the data directory does not survive a major
+#     change, so the update is manual, see the fail message);
+#   - a changed backend, Postgres, Valkey or subscription page ref is preceded by a dump
+#     (/usr/local/sbin/xvpn-panel-backup --kind pre-update); a failed dump fails the run before any unit changes;
+#   - the refs are recorded in the image state file with the name of the dump (D-06).
+# Nothing is dumped on a first installation (no unit files yet) or while a rollback runs
+# (xvpn_podman_rootless_image_rollback). Check mode: the dump and the database check are skipped, the debug message
+# says what a real run would do, and the state file write reports changed without writing.
+- name: Pre-update | read the deployed image refs
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.podman_rootless
+    tasks_from: image_deployed
+  vars:
+    xvpn_podman_rootless_image_user: "{{ xvpn_backup_panel_user }}"
+    xvpn_podman_rootless_image_units:
+      backend: remnawave.container
+      postgres: remnawave-db.container
+      valkey: remnawave-redis.container
+      subscription: remnawave-subscription-page.container
+
+- name: Pre-update | work out the refs to deploy and the changed ones
+  ansible.builtin.set_fact:
+    xvpn_backup_pre_update_desired: "{{ xvpn_backup_pre_update_desired_calc | from_json }}"
+    xvpn_backup_pre_update_changed: "{{ xvpn_backup_pre_update_changed_calc | from_json }}"
+  vars:
+    xvpn_backup_pre_update_desired_calc: >-
+      {{ ({'backend': xvpn_panel_backend_image, 'postgres': xvpn_panel_postgres_image, 'valkey': xvpn_panel_valkey_image}
+          | combine({'subscription': xvpn_panel_subscription_image} if (xvpn_panel_subscription_enabled | default(true) | bool) else {}))
+         | to_json }}
+    xvpn_backup_pre_update_changed_calc: >-
+      {%- set ns = namespace(keys=[]) -%}
+      {%- set want = xvpn_backup_pre_update_desired_calc | from_json -%}
+      {%- for k, v in (xvpn_podman_rootless_image_deployed | default({})).items() -%}
+      {%- if k in want and want[k] != v -%}{%- set ns.keys = ns.keys + [k] -%}{%- endif -%}
+      {%- endfor -%}
+      {{ ns.keys | to_json }}
+
+# D-09: the major is the first number of the tag. The deployed Postgres data directory belongs to that major.
+- name: Pre-update | refuse a changed Postgres major
+  ansible.builtin.assert:
+    that:
+      - xvpn_backup_pre_update_major_deployed == xvpn_backup_pre_update_major_desired
+    fail_msg: >-
+      The Postgres major changes from {{ xvpn_backup_pre_update_major_deployed }} to
+      {{ xvpn_backup_pre_update_major_desired }} ({{ xvpn_podman_rootless_image_deployed['postgres'] }} to
+      {{ xvpn_panel_postgres_image }}). A Postgres major upgrade is not in place: it needs the
+      manual dump/restore procedure (take a dump, start a new cluster of the new major, restore the dump with
+      playbooks/restore.yml), see the update guide. Nothing was changed; revert xvpn_panel_postgres_image to a tag of
+      major {{ xvpn_backup_pre_update_major_deployed }}.
+    quiet: true
+  when: "'postgres' in (xvpn_podman_rootless_image_deployed | default({}))"
+  vars:
+    xvpn_backup_pre_update_major_deployed: >-
+      {{ xvpn_podman_rootless_image_deployed['postgres'] | split('/') | last | split(':') | last | split('.') | first | regex_replace('^v', '') }}
+    xvpn_backup_pre_update_major_desired: >-
+      {{ xvpn_panel_postgres_image | split('/') | last | split(':') | last | split('.') | first | regex_replace('^v', '') }}
+
+- name: Pre-update | decide whether a dump is needed
+  ansible.builtin.set_fact:
+    xvpn_backup_pre_update_dump: >-
+      {{ xvpn_backup_pre_update_changed | length > 0
+         and not (xvpn_podman_rootless_image_rollback | default(false) | bool)
+         and (xvpn_panel_activate | default(true) | bool) }}
+    xvpn_backup_pre_update_name: ""
+
+# Self-sufficient: creates the archive directory and the script, so the first update of an installation of Phases 2-4
+# (no backup directory, no script yet) dumps successfully. In check mode it reports would-change and writes nothing.
+- name: Pre-update | install the archive directory and the dump script
+  ansible.builtin.include_tasks: script.yml
+  when: xvpn_backup_pre_update_dump | bool
+
+- name: Pre-update | report the dump a real run would take
+  ansible.builtin.debug:
+    msg: "check mode: would dump before changing {{ xvpn_backup_pre_update_changed | join(', ') }}"
+  when:
+    - xvpn_backup_pre_update_dump | bool
+    - ansible_check_mode
+
+- name: Pre-update | check that the database container is running
+  ansible.builtin.command:
+    argv: [systemctl, --user, is-active, remnawave-db.service]
+  become: true
+  become_user: "{{ xvpn_backup_panel_user }}"
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][1] }}"
+  register: xvpn_backup_pre_update_db
+  changed_when: false
+  failed_when: false
+  when:
+    - xvpn_backup_pre_update_dump | bool
+    - not ansible_check_mode
+
+- name: Pre-update | refuse to change the stack without a dump
+  ansible.builtin.assert:
+    that:
+      - xvpn_backup_pre_update_db.stdout | trim == 'active'
+    fail_msg: >-
+      remnawave-db.service is not running in the {{ xvpn_backup_panel_user }} user manager, so the pre-update dump
+      cannot run. Start the Panel stack with the currently deployed refs (converge playbooks/panel.yml without the tag
+      change), then re-run the update; or revert the image refs in the inventory
+    quiet: true
+  when:
+    - xvpn_backup_pre_update_dump | bool
+    - not ansible_check_mode
+
+- name: Pre-update | dump the database before the units change
+  ansible.builtin.command:
+    argv: [/usr/local/sbin/xvpn-panel-backup, --kind, pre-update]
+    chdir: "{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][4] }}"
+  become: true
+  become_user: "{{ xvpn_backup_panel_user }}"
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][1] }}"
+  register: xvpn_backup_pre_update_run
+  changed_when: true
+  when:
+    - xvpn_backup_pre_update_dump | bool
+    - not ansible_check_mode
+
+- name: Pre-update | take the archive name from the last output line
+  ansible.builtin.set_fact:
+    xvpn_backup_pre_update_name: "{{ xvpn_backup_pre_update_run.stdout_lines | last | trim }}"
+  when:
+    - xvpn_backup_pre_update_dump | bool
+    - not ansible_check_mode
+
+- name: Pre-update | record the Panel refs and the dump
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.podman_rootless
+    tasks_from: image_state
+  vars:
+    xvpn_podman_rootless_image_component: panel
+    xvpn_podman_rootless_image_desired: "{{ xvpn_backup_pre_update_desired }}"
+    xvpn_podman_rootless_image_predump: "{{ xvpn_backup_pre_update_name }}"

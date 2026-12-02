@@ -119,3 +119,38 @@ argument_specs:
             description: The image reference.
             type: str
             required: true
+  image_deployed:
+    short_description: Read the image refs of the rendered Quadlet files of a service user
+    description:
+      - Sets the fact C(xvpn_podman_rootless_image_deployed), a mapping of key to ref for the unit files that exist.
+    options:
+      xvpn_podman_rootless_image_user:
+        description: Service user whose Quadlet directory is read.
+        type: str
+        required: true
+      xvpn_podman_rootless_image_units:
+        description: Mapping of a key (for example backend) to the Quadlet unit file name (for example remnawave.container).
+        type: dict
+        required: true
+  image_state:
+    short_description: Record the image refs a component runs in the root-only state file
+    description:
+      - Call C(image_deployed) first; the file is written only when the entry of the component changes.
+    options:
+      xvpn_podman_rootless_image_component:
+        description: Component name.
+        type: str
+        required: true
+        choices: [panel, edge, node]
+      xvpn_podman_rootless_image_desired:
+        description: Mapping of key to the ref about to be deployed.
+        type: dict
+        required: true
+      xvpn_podman_rootless_image_predump:
+        description: File name of the pre-update archive taken before this change, empty when none was taken.
+        type: str
+        default: ""
+      xvpn_podman_rootless_image_rollback:
+        description: True while a rollback runs; the entry keeps previous and predump and is marked rolled back.
+        type: bool
+        default: false

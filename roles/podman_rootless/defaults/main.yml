@@ -27,3 +27,8 @@ xvpn_podman_rootless_manage_user_manager: true
 xvpn_podman_rootless_quadlet_user: ""
 xvpn_podman_rootless_quadlet_specs: []
 xvpn_podman_rootless_quadlet_activate: true
+# Image state (OPS-03, OPS-04, D-06): root-only file with the refs every component runs, written by tasks_from image_state.
+xvpn_podman_rootless_image_state_file: "{{ xvpn_podman_rootless_home_root }}/state/image-tags.yml"
+# Internal inputs of image_state / pre_update: a rollback keeps previous and predump and takes no dump. Do not override.
+xvpn_podman_rootless_image_rollback: false
+xvpn_podman_rootless_image_predump: ""
