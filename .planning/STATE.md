@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 05
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: executing
-stopped_at: Completed 05-01-PLAN.md
-last_updated: "2026-12-02T01:52:54.403Z"
+stopped_at: Completed 05-02-PLAN.md
+last_updated: "2026-12-02T02:33:46.257Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 05 execution started
-state_head: 7a173e1443a79f110ca7a4b3333d9f2ccdada059
+state_head: d32e8c7bf34da78f822d937133ddcb9ad102c0eb
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 62
-  completed_plans: 45
+  completed_plans: 46
 ---
 
 # Project State
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 05 (Эксплуатация, hardening и готовность к публикации) — EXECUTING
-Plan: 2 of 18
+Plan: 3 of 18
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 05 execution started
 
@@ -104,6 +104,7 @@ Progress: [████████░░] 80%
 | Phase 04 P03 | 4h | 2 tasks | 9 files |
 | Phase 04 P04 | 3h | 2 tasks | 7 files |
 | Phase 05 P01 | 70 min | 2 tasks | 5 files |
+| Phase 05 P02 | 95 min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -164,6 +165,7 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-04: verify files avoid regex backslashes (Jinja does not decode escapes in folded scalars): character classes and backreference-free replacements
 - [Phase 04]: Post-phase fix: remnawave_node never trusts isConnected after a change (Panel 3.4.11 applies profiles through async start jobs); wait_applied re-syncs with a non-forced restart and waits for a new start job; a pending-apply marker on the Panel host (xvpn_node_panel_pending_dir) carries an unconfirmed apply to the next run
 - [Phase 05]: 05-01: ansible-core range >=2.21,<2.23; each CI leg pins its line and asserts it; 2.22 legs use Python 3.13
+- [Phase 05]: notify: URL validity computed into booleans under no_log; static assert messages may name secret variables (check_no_log); webhook_url gitleaks keyword
 
 ### Pending Todos
 
@@ -209,6 +211,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T01:52:53.515Z
-Stopped at: Completed 05-01-PLAN.md
+Last session: 2026-12-02T02:33:45.139Z
+Stopped at: Completed 05-02-PLAN.md
 Resume file: None
