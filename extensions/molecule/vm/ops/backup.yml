@@ -1,0 +1,231 @@
+---
+# Plan 05-03 (OPS-01, D-01, D-02): the rw-panel user timer service writes self-contained archives on the enforcing
+# VM. Imported at the top of side_effect.yml, before the reboot play, so the post-reboot verify compares the state
+# these ops left. Path rule: an imported ops file resolves relative paths against <scenario>/ops/, so every
+# scenario path is built from playbook_dir. No role runs here unless noted: the stand's literal paths are used.
+- name: Backup ops on the enforcing Panel VM
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+    xvpn_ops_backup_dir: /var/lib/xvpn/rw-panel/backups
+    xvpn_ops_work_dir: /var/lib/xvpn/rw-panel/ops-backup-work
+  tasks:
+    - name: Load the VM-tier Panel values
+      ansible.builtin.include_vars: "{{ playbook_dir }}/../vars/panel.yml"
+
+    - name: Read the uid of the Panel service user
+      ansible.builtin.command:
+        argv:
+          - id
+          - -u
+          - rw-panel
+      register: xvpn_ops_backup_uid
+      changed_when: false
+
+    - name: Set the Panel user manager runtime directory
+      ansible.builtin.set_fact:
+        xvpn_ops_backup_env:
+          XDG_RUNTIME_DIR: "/run/user/{{ xvpn_ops_backup_uid.stdout | trim }}"
+
+    - name: Backup ops | the Panel user manager part
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_backup_env }}"
+      block:
+        - name: Read the enablement of the backup timer
+          ansible.builtin.command:
+            argv: [systemctl, --user, is-enabled, xvpn-panel-backup.timer]
+          register: xvpn_ops_backup_enabled
+          changed_when: false
+
+        - name: Read the calendar and persistence of the backup timer
+          ansible.builtin.command:
+            argv: [systemctl, --user, show, -p, TimersCalendar, -p, Persistent, xvpn-panel-backup.timer]
+          register: xvpn_ops_backup_timer
+          changed_when: false
+
+        - name: Assert the timer is enabled with the configured calendar and Persistent=yes
+          ansible.builtin.assert:
+            that:
+              - xvpn_ops_backup_enabled.stdout | trim == 'enabled'
+              - xvpn_ops_backup_timer.stdout is search('OnCalendar=daily')
+              - xvpn_ops_backup_timer.stdout is search('Persistent=yes')
+            fail_msg: "backup timer state: {{ xvpn_ops_backup_enabled.stdout }} / {{ xvpn_ops_backup_timer.stdout }}"
+            quiet: true
+
+        - name: Run the backup service in the user manager
+          ansible.builtin.command:
+            argv: [systemctl, --user, start, xvpn-panel-backup.service]
+          changed_when: true
+
+    - name: List the scheduled archives
+      ansible.builtin.find:
+        paths: "{{ xvpn_ops_backup_dir }}"
+        patterns: ["xvpn-panel-*Z.tar"]
+      register: xvpn_ops_backup_found
+
+    - name: Stat the archive directory
+      ansible.builtin.stat:
+        path: "{{ xvpn_ops_backup_dir }}"
+      register: xvpn_ops_backup_dirstat
+
+    - name: Assert one private archive exists in a private directory
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_backup_found.files | length >= 1
+          - xvpn_ops_backup_found.files | map(attribute='mode') | unique | list == ['0600']
+          - xvpn_ops_backup_found.files | map(attribute='pw_name') | unique | list == ['rw-panel']
+          - xvpn_ops_backup_dirstat.stat.mode == '0700'
+          - xvpn_ops_backup_dirstat.stat.pw_name == 'rw-panel'
+        fail_msg: "archive set or modes are wrong: {{ xvpn_ops_backup_found.files | map(attribute='path') | list }}"
+        quiet: true
+
+    - name: Remember the newest archive
+      ansible.builtin.set_fact:
+        xvpn_ops_backup_newest: "{{ (xvpn_ops_backup_found.files | map(attribute='path') | sort | last) }}"
+
+    - name: Prove the archive content, the dump and the restore flags
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_backup_env }}"
+      block:
+        - name: Create a private work directory
+          ansible.builtin.file:
+            path: "{{ xvpn_ops_work_dir }}"
+            state: directory
+            mode: "0700"
+
+        - name: List the archive members
+          ansible.builtin.command:
+            argv: [tar, -tf, "{{ xvpn_ops_backup_newest }}"]
+          register: xvpn_ops_backup_members
+          changed_when: false
+
+        - name: Show the archive and its members
+          ansible.builtin.debug:
+            msg: "{{ xvpn_ops_backup_newest }}: {{ xvpn_ops_backup_members.stdout_lines }}"
+
+        - name: Assert exactly the three archive members
+          ansible.builtin.assert:
+            that:
+              - xvpn_ops_backup_members.stdout_lines | sort == ['db.dump', 'manifest.yml', 'panel-secrets.yml']
+            fail_msg: "unexpected archive members: {{ xvpn_ops_backup_members.stdout_lines }}"
+            quiet: true
+
+        - name: Read the manifest
+          ansible.builtin.command:
+            argv: [tar, -xOf, "{{ xvpn_ops_backup_newest }}", manifest.yml]
+          register: xvpn_ops_backup_manifest
+          changed_when: false
+
+        - name: Assert the manifest format
+          ansible.builtin.assert:
+            that:
+              - xvpn_ops_backup_manifest.stdout is search('(?m)^format: 1$')
+              - xvpn_ops_backup_manifest.stdout is search('(?m)^kind: scheduled$')
+            fail_msg: "manifest: {{ xvpn_ops_backup_manifest.stdout }}"
+            quiet: true
+
+        - name: Extract the dump
+          ansible.builtin.command:
+            argv: [tar, -xf, "{{ xvpn_ops_backup_newest }}", -C, "{{ xvpn_ops_work_dir }}", db.dump]
+          changed_when: true
+
+        - name: Let pg_restore list the dump inside the database container
+          ansible.builtin.shell:
+            cmd: podman exec -i remnawave-db pg_restore --list < {{ xvpn_ops_work_dir }}/db.dump > /dev/null
+          changed_when: false
+
+        - name: Read the pg_hba method of the local socket
+          ansible.builtin.command:
+            argv:
+              - podman
+              - exec
+              - remnawave-db
+              - sh
+              - -c
+              - 'grep -E "^local" "$(PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "show hba_file")"'
+          register: xvpn_ops_backup_hba
+          changed_when: false
+
+        - name: Show the pg_hba method of the local socket
+          ansible.builtin.debug:
+            msg: "{{ xvpn_ops_backup_hba.stdout_lines }}"
+
+        # xvpn_case: a8-restore-flags-spike
+        # RESEARCH A8, proven early at wave 3: pg_restore --clean --if-exists --no-owner -1 against a scratch
+        # database, twice (the second run exercises --clean on existing objects). The live database is untouched.
+        - name: Restore the dump into a scratch database
+          block:
+            - name: Copy the dump into the database container
+              ansible.builtin.command:
+                argv: [podman, cp, "{{ xvpn_ops_work_dir }}/db.dump", "remnawave-db:/tmp/xvpn-a8.dump"]
+              changed_when: true
+
+            - name: Create the scratch database
+              ansible.builtin.command:
+                argv:
+                  - podman
+                  - exec
+                  - remnawave-db
+                  - sh
+                  - -c
+                  - 'PGPASSWORD="$POSTGRES_PASSWORD" createdb -U "$POSTGRES_USER" xvpn_a8_probe'
+              changed_when: true
+
+            - name: Restore into the scratch database, first and second run
+              ansible.builtin.command:
+                argv:
+                  - podman
+                  - exec
+                  - remnawave-db
+                  - sh
+                  - -c
+                  - 'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --clean --if-exists --no-owner -1 -U "$POSTGRES_USER" -d xvpn_a8_probe /tmp/xvpn-a8.dump'
+              loop: [first, second]
+              changed_when: true
+          always:
+            - name: Drop the scratch database
+              ansible.builtin.command:
+                argv:
+                  - podman
+                  - exec
+                  - remnawave-db
+                  - sh
+                  - -c
+                  - 'PGPASSWORD="$POSTGRES_PASSWORD" dropdb --if-exists -U "$POSTGRES_USER" xvpn_a8_probe'
+              changed_when: true
+
+            - name: Remove the copied dump from the database container
+              ansible.builtin.command:
+                argv: [podman, exec, remnawave-db, rm, -f, /tmp/xvpn-a8.dump]
+              changed_when: true
+
+            - name: Remove the work directory
+              ansible.builtin.file:
+                path: "{{ xvpn_ops_work_dir }}"
+                state: absent
+
+        - name: List the databases
+          ansible.builtin.command:
+            argv:
+              - podman
+              - exec
+              - remnawave-db
+              - sh
+              - -c
+              - 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -lqt'
+          register: xvpn_ops_backup_dbs
+          changed_when: false
+
+        - name: Assert the scratch database is gone and the live one remains
+          ansible.builtin.assert:
+            that:
+              - xvpn_ops_backup_dbs.stdout is not search('xvpn_a8_probe')
+              - xvpn_ops_backup_dbs.stdout is search('remnawave')
+            fail_msg: "scratch database left behind or live database missing: {{ xvpn_ops_backup_dbs.stdout }}"
+            quiet: true

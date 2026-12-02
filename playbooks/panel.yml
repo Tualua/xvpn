@@ -43,3 +43,4 @@
     - xvpn.remnawave.podman_rootless
     - xvpn.remnawave.edge
     - xvpn.remnawave.panel
+    - xvpn.remnawave.backup

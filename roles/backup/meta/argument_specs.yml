@@ -1,0 +1,29 @@
+---
+argument_specs:
+  main:
+    short_description: Daily Panel database dump by a user timer, self-contained rotated archives
+    options:
+      xvpn_backup_panel_user:
+        description: Service user that owns the Panel stack and runs the dump.
+        type: str
+        default: rw-panel
+      xvpn_backup_dir:
+        description: Archive directory, mode 0700, owned by the Panel user. Archives hold the database and the Panel secrets.
+        type: str
+        default: "<Panel home>/backups"
+      xvpn_backup_keep:
+        description: Newest scheduled archives kept after a successful run, at least 1.
+        type: int
+        default: 7
+      xvpn_backup_keep_pre_update:
+        description: Newest pre-update archives kept, at least 1, counted separately.
+        type: int
+        default: 3
+      xvpn_backup_calendar:
+        description: systemd OnCalendar expression of the dump timer, a single line.
+        type: str
+        default: daily
+      xvpn_backup_activate:
+        description: Reload the user manager and enable the timer; false only renders the files.
+        type: bool
+        default: true

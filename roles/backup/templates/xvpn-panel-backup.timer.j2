@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=xvpn Panel database backup timer
+
+[Timer]
+OnCalendar={{ xvpn_backup_calendar }}
+Persistent=true
+RandomizedDelaySec=15m
+
+[Install]
+WantedBy=timers.target

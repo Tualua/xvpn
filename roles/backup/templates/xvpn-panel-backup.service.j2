@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+[Unit]
+Description=xvpn Panel database backup
+After=remnawave-db.service
+OnFailure=xvpn-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/xvpn-panel-backup --kind scheduled
+TimeoutStartSec=1800

@@ -1,4 +1,9 @@
 ---
+# Plan 05-03: the backup ops run before the reboot, so the post-reboot verify records and compares the state
+# they left, and the AVC window of the prepare marker covers them.
+- name: Backup ops (OPS-01)
+  ansible.builtin.import_playbook: ops/backup.yml
+
 - name: Reboot the VM and re-prove the runtime (FND-04)
   hosts: all
   become: true

@@ -1,0 +1,13 @@
+---
+# Service user that owns the Panel stack; the dump runs in its user manager.
+xvpn_backup_panel_user: "{{ xvpn_panel_user | default('rw-panel') }}"
+# Archive directory (0700, owned by the Panel user). Holds DB dumps and a copy of the Panel secrets: keep it private.
+xvpn_backup_dir: "{{ xvpn_panel_home | default((xvpn_podman_rootless_home_root | default('/var/lib/xvpn')) ~ '/' ~ xvpn_backup_panel_user) }}/backups"
+# Number of newest scheduled archives kept after a successful run.
+xvpn_backup_keep: 7
+# Number of newest pre-update archives kept (counted separately from the scheduled ones).
+xvpn_backup_keep_pre_update: 3
+# systemd OnCalendar expression of the dump timer.
+xvpn_backup_calendar: daily
+# Reload and enable the user timer; false renders only (container tier).
+xvpn_backup_activate: "{{ xvpn_panel_activate | default(true) }}"

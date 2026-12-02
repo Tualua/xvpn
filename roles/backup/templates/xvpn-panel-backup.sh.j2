@@ -1,0 +1,115 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Dump of the Remnawave Panel database into one self-contained archive (D-01, D-02, OPS-01).
+# Archive xvpn-panel-<UTC timestamp>[-pre-update].tar holds exactly: db.dump (pg_dump custom format),
+# panel-secrets.yml and manifest.yml (format: 1). This layout is the restore contract.
+# Usage: xvpn-panel-backup [--kind scheduled|pre-update]; the last stdout line is the archive file name.
+#
+# Authentication (RESEARCH A7): pg_dump runs inside remnawave-db over the container-local socket. With local
+# trust in pg_hba the password is ignored; with scram it is used. The password comes from the 0600 EnvironmentFile
+# of the database container and is handed to podman exec by variable name only, so it never appears in argv.
+# No tracing (no set -x) in this script: it handles the password.
+set -euo pipefail
+umask 077
+
+BACKUP_DIR={{ xvpn_backup_dir | quote }}
+KEEP={{ xvpn_backup_keep | int }}
+KEEP_PRE_UPDATE={{ xvpn_backup_keep_pre_update | int }}
+SECRETS_FILE={{ xvpn_panel_secrets_file | default(xvpn_backup_dir | dirname ~ '/secrets/panel-secrets.yml') | quote }}
+PG_ENV_FILE={{ xvpn_backup_pg_env_file | quote }}
+PG_USER={{ xvpn_panel_postgres_user | default('remnawave') | quote }}
+PG_DB={{ xvpn_panel_postgres_db | default('remnawave') | quote }}
+IMAGE_BACKEND={{ xvpn_panel_backend_image | default('unknown') | quote }}
+IMAGE_POSTGRES={{ xvpn_panel_postgres_image | default('unknown') | quote }}
+IMAGE_VALKEY={{ xvpn_panel_valkey_image | default('unknown') | quote }}
+IMAGE_SUBPAGE={{ xvpn_panel_subscription_image | default('unknown') | quote }}
+POSTGRES_MAJOR={{ (xvpn_panel_postgres_image | default('postgres:0')).split(':')[-1] | regex_search('^[0-9]+') | default('0', true) | quote }}
+
+KIND=scheduled
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --kind)
+      KIND="${2:-}"
+      shift 2 || { echo "xvpn-panel-backup: --kind needs a value" >&2; exit 2; }
+      ;;
+    *)
+      echo "usage: xvpn-panel-backup [--kind scheduled|pre-update]" >&2
+      exit 2
+      ;;
+  esac
+done
+case "$KIND" in
+  scheduled) SUFFIX=""; KEEP_N="$KEEP"; PATTERN='xvpn-panel-*Z.tar' ;;
+  pre-update) SUFFIX="-pre-update"; KEEP_N="$KEEP_PRE_UPDATE"; PATTERN='xvpn-panel-*-pre-update.tar' ;;
+  *) echo "xvpn-panel-backup: unknown kind '$KIND' (scheduled or pre-update)" >&2; exit 2 ;;
+esac
+
+if [ ! -d "$BACKUP_DIR" ]; then
+  echo "xvpn-panel-backup: backup directory $BACKUP_DIR is missing" >&2
+  exit 1
+fi
+if [ ! -r "$PG_ENV_FILE" ]; then
+  echo "xvpn-panel-backup: cannot read $PG_ENV_FILE" >&2
+  exit 1
+fi
+PG_PASSWORD="$(sed -n 's/^POSTGRES_PASSWORD=//p' "$PG_ENV_FILE" | head -n 1)"
+if [ -z "$PG_PASSWORD" ]; then
+  echo "xvpn-panel-backup: no POSTGRES_PASSWORD line in $PG_ENV_FILE" >&2
+  exit 1
+fi
+if [ ! -r "$SECRETS_FILE" ]; then
+  echo "xvpn-panel-backup: cannot read $SECRETS_FILE" >&2
+  exit 1
+fi
+
+TMP="$(mktemp -d "$BACKUP_DIR/.partial.XXXXXX")"
+trap 'rm -rf -- "$TMP"' EXIT
+
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+FINAL_NAME="xvpn-panel-${STAMP}${SUFFIX}.tar"
+FINAL="$BACKUP_DIR/$FINAL_NAME"
+if [ -e "$FINAL" ]; then
+  echo "xvpn-panel-backup: $FINAL_NAME already exists, not overwriting" >&2
+  exit 1
+fi
+
+PGPASSWORD="$PG_PASSWORD" podman exec --env PGPASSWORD remnawave-db pg_dump -Fc -U "$PG_USER" -d "$PG_DB" > "$TMP/db.dump"
+if [ ! -s "$TMP/db.dump" ]; then
+  echo "xvpn-panel-backup: the database dump is empty" >&2
+  exit 1
+fi
+podman exec -i remnawave-db pg_restore --list < "$TMP/db.dump" > /dev/null
+
+install -m 0600 "$SECRETS_FILE" "$TMP/panel-secrets.yml"
+cat > "$TMP/manifest.yml" <<MANIFEST
+format: 1
+created: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+kind: $KIND
+hostname: $(hostname)
+images:
+  backend: $IMAGE_BACKEND
+  postgres: $IMAGE_POSTGRES
+  valkey: $IMAGE_VALKEY
+  subscription_page: $IMAGE_SUBPAGE
+postgres_major: $POSTGRES_MAJOR
+MANIFEST
+
+tar -C "$TMP" -cf "$TMP/archive.tar" db.dump panel-secrets.yml manifest.yml
+mv -n -- "$TMP/archive.tar" "$FINAL"
+if [ ! -f "$FINAL" ]; then
+  echo "xvpn-panel-backup: could not place $FINAL_NAME" >&2
+  exit 1
+fi
+
+# Rotation runs only here, after the archive is in place: the newest KEEP_N finalized archives of this kind stay.
+ARCHIVES="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name "$PATTERN" -printf '%f\n' | sort)"
+TOTAL=0
+for _ in $ARCHIVES; do TOTAL=$((TOTAL + 1)); done
+DROP=$((TOTAL - KEEP_N))
+for NAME in $ARCHIVES; do
+  [ "$DROP" -gt 0 ] || break
+  rm -f -- "$BACKUP_DIR/$NAME"
+  DROP=$((DROP - 1))
+done
+
+echo "$FINAL_NAME"

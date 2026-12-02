@@ -1,0 +1,80 @@
+---
+# Daily Panel database dump by a user timer of the Panel service user (OPS-01, D-01, D-13).
+- name: Backup | validate the inputs
+  ansible.builtin.assert:
+    that:
+      - xvpn_backup_keep | int >= 1
+      - xvpn_backup_keep_pre_update | int >= 1
+      - xvpn_backup_calendar | string | length > 0
+      - xvpn_backup_calendar | string is regex('^[ -~]+$')
+    fail_msg: >-
+      xvpn_backup_keep and xvpn_backup_keep_pre_update must be at least 1 and xvpn_backup_calendar must be a
+      single-line printable ASCII systemd calendar expression
+    quiet: true
+
+- name: Backup | install the archive directory and the dump script
+  ansible.builtin.include_tasks: script.yml
+
+- name: Backup | create the user unit directories
+  ansible.builtin.file:
+    path: "{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][4] }}/{{ item }}"
+    state: directory
+    owner: "{{ xvpn_backup_panel_user }}"
+    group: "{{ xvpn_backup_panel_user }}"
+    mode: "{{ '0700' if item == '.config' else '0755' }}"
+  loop:
+    - .config
+    - .config/systemd
+    - .config/systemd/user
+
+- name: Backup | install the user service
+  ansible.builtin.template:
+    src: xvpn-panel-backup.service.j2
+    dest: "{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][4] }}/.config/systemd/user/xvpn-panel-backup.service"
+    owner: "{{ xvpn_backup_panel_user }}"
+    group: "{{ xvpn_backup_panel_user }}"
+    mode: "0644"
+  register: xvpn_backup_service_unit
+
+- name: Backup | install the user timer
+  ansible.builtin.template:
+    src: xvpn-panel-backup.timer.j2
+    dest: "{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][4] }}/.config/systemd/user/xvpn-panel-backup.timer"
+    owner: "{{ xvpn_backup_panel_user }}"
+    group: "{{ xvpn_backup_panel_user }}"
+    mode: "0644"
+  register: xvpn_backup_timer_unit
+
+- name: Backup | install the failure hook for the user manager
+  ansible.builtin.include_role:
+    name: xvpn.remnawave.notify
+    tasks_from: user_hook
+  vars:
+    xvpn_notify_user: "{{ xvpn_backup_panel_user }}"
+    xvpn_notify_user_activate: "{{ xvpn_backup_activate }}"
+
+- name: Backup | reload the user manager
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+  become: true
+  become_user: "{{ xvpn_backup_panel_user }}"
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][1] }}"
+  when:
+    - xvpn_backup_activate | bool
+    - xvpn_backup_service_unit is changed or xvpn_backup_timer_unit is changed
+
+- name: Backup | enable and start the timer
+  ansible.builtin.systemd_service:
+    name: xvpn-panel-backup.timer
+    scope: user
+    enabled: true
+    state: started
+  become: true
+  become_user: "{{ xvpn_backup_panel_user }}"
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][1] }}"
+  when: xvpn_backup_activate | bool
