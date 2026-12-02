@@ -1,14 +1,14 @@
 ---
 gsd_state_version: "1.0"
 milestone: v1.0
-current_phase: 5
+current_phase: 05
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: executing
 stopped_at: Phase 5 context gathered
-last_updated: "2026-12-01T14:03:00.888Z"
-last_activity: 2026-11-30
-last_activity_desc: Phase 04 complete, transitioned to Phase 5
-state_head: 1d2c24e222889e7975b94de1df29e91874447974
+last_updated: "2026-12-02T00:42:21.015Z"
+last_activity: 2026-12-02
+last_activity_desc: Phase 05 execution started
+state_head: 8bbbd9b5eb53e26416c4b4a029066866cf95c544
 progress:
   total_phases: 5
   completed_phases: 4
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-29)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** Phase 5 — Эксплуатация, hardening и готовность к публикации
+**Current focus:** Phase 05 — Эксплуатация, hardening и готовность к публикации
 
 ## Current Position
 
-Phase: 5 (Эксплуатация, hardening и готовность к публикации) — READY TO EXECUTE
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-11-30 - Completed quick task 261130-fwi: refuse any DNS path in a profile override when no LAN DNS is declared
+Phase: 05 (Эксплуатация, hardening и готовность к публикации) — EXECUTING
+Plan: 1 of 18
+Status: Executing Phase 05
+Last activity: 2026-12-02 — Phase 05 execution started
 
 Progress: [████████░░] 80%
 
