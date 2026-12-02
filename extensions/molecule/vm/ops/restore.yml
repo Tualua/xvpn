@@ -199,11 +199,12 @@
         url: https://sub.xvpn.test/
         validate_certs: false
         use_proxy: false
-        status_code: [200, 301, 302, 400, 401, 403, 404]
+        status_code: [-1, 200, 301, 302, 400, 401, 403, 404, 500, 502, 503, 504]
       register: xvpn_ops_restore_sub
-      until: xvpn_ops_restore_sub.status | default(-1) > 0
+      until: xvpn_ops_restore_sub.status | default(-1) in [200, 301, 302, 400, 401, 403, 404]
       retries: 24
       delay: 5
+      failed_when: xvpn_ops_restore_sub.status | default(-1) not in [200, 301, 302, 400, 401, 403, 404]
       changed_when: false
 
     # The restore leaves the declared state: the converge reports no changed task.
