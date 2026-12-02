@@ -145,6 +145,31 @@
       environment: "{{ xvpn_ops_nh_env }}"
       changed_when: true
 
+    # A new host has no Panel units either, and the Quadlet deployment of the panel role starts a unit only when its
+    # file changed, so the unit files of the stack are removed too.
+    - name: New-host restore | find the Quadlet files of the Panel stack
+      ansible.builtin.find:
+        paths: /var/lib/xvpn/rw-panel/.config/containers/systemd
+        patterns: ['remnawave*']
+      register: xvpn_ops_nh_quadlets
+
+    - name: New-host restore | remove the Quadlet files of the Panel stack
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ xvpn_ops_nh_quadlets.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+
+    - name: New-host restore | reload the user manager of the Panel service user
+      ansible.builtin.command:
+        argv: [systemctl, --user, daemon-reload]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_nh_env }}"
+      changed_when: true
+
     - name: New-host restore | remove the secrets, the API token and the admin URL
       ansible.builtin.file:
         path: "/var/lib/xvpn/rw-panel/secrets/{{ item }}"
