@@ -1,0 +1,494 @@
+---
+# Plan 05-08 (OPS-02, D-03b, D-03): new-host restore of the Panel from a controller-side archive, then five crafted
+# archives that must be refused without any change. Imported in side_effect.yml after ops/restore.yml, before the
+# reboot play. Path rule: an imported ops file resolves relative paths against <scenario>/ops/, so every scenario
+# path is built from playbook_dir. No role runs here: the stand's literal paths are used.
+#
+# The new host is simulated in the same Panel VM (RESEARCH Open Question 3): the stack is stopped, the database
+# volume, the secrets file, the API token and the admin URL file are removed, and playbooks/restore.yml restores
+# from an archive fetched to the controller.
+#
+# Hand-off state after this file (Plans 05-10 and 05-11 inherit it):
+#   - identical to before the loss: panel-secrets.yml (byte-identical, so the admin password, app_secret, postgres
+#     password and gate values are unchanged and still equal what the stand converge generated; vars/panel.yml holds
+#     no secret values, so later nested converges with the stand vars see no secret divergence), the image refs and
+#     the Quadlet units;
+#   - re-created: the database volume remnawave-db-data (new volume holding the archive-time data), secrets/api-token
+#     (new value, valid, written by the bootstrap reconcile) and secrets/admin-url;
+#   - the archive was taken while the marker internal squad existed, so the restored database held it; the marker is
+#     deleted at the end of this file so later ops see the original Panel;
+#   - the recorded backend InvocationID and token checksum are re-pointed to the restarted state.
+- name: New-host restore ops on the enforcing Panel VM
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+    xvpn_ops_nh_dir: /var/lib/xvpn/rw-panel/backups
+    xvpn_ops_nh_secrets: /var/lib/xvpn/rw-panel/secrets/panel-secrets.yml
+    xvpn_ops_nh_work: "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') | default('/tmp', true) }}/restore"
+    xvpn_ops_nh_playbook: "{{ playbook_dir }}/../../../../playbooks/restore.yml"
+    xvpn_ops_nh_flags:
+      - -e
+      - "@{{ playbook_dir }}/../vars/panel.yml"
+      - -e
+      - ansible_pipelining=true
+    # Rewrites a copy of the fetched archive (argv: source, destination, case). Standard library only.
+    xvpn_ops_nh_craft: |
+      import io, re, sys, tarfile
+      src, dst, case = sys.argv[1:4]
+      with tarfile.open(src) as tf:
+          files = {m.name: tf.extractfile(m).read() for m in tf.getmembers()}
+      if case == 'restore-manifest-format':
+          files['manifest.yml'] = re.sub(rb'(?m)^format: 1$', b'format: 2', files['manifest.yml'])
+      elif case == 'restore-postgres-major':
+          files['manifest.yml'] = re.sub(rb'(?m)^postgres_major: .*$', b'postgres_major: 17', files['manifest.yml'])
+      elif case == 'restore-secrets-mismatch':
+          files['panel-secrets.yml'] = re.sub(rb'(?m)^(app_secret: ).*$', rb'\1' + b'x' * 64, files['panel-secrets.yml'])
+      elif case == 'restore-extra-member':
+          files['extra.txt'] = b'extra\n'
+      elif case == 'restore-traversal-member':
+          files['../evil'] = b'evil\n'
+      else:
+          raise SystemExit('unknown case ' + case)
+      with tarfile.open(dst, 'w') as out:
+          for name, data in files.items():
+              info = tarfile.TarInfo(name)
+              info.size = len(data)
+              info.mode = 0o600
+              out.addfile(info, io.BytesIO(data))
+  tasks:
+    # Q5 budget decision: heavy file (one full restore and five refused nested runs), alma10 leg only.
+    - name: New-host restore | end the play on every leg but AlmaLinux
+      ansible.builtin.meta: end_play
+      when: ansible_facts['distribution'] != 'AlmaLinux'
+
+    - name: New-host restore | load the VM-tier Panel values
+      ansible.builtin.include_vars: "{{ playbook_dir }}/../vars/panel.yml"
+
+    - name: New-host restore | read the uid of the Panel service user
+      ansible.builtin.command:
+        argv: [id, -u, rw-panel]
+      register: xvpn_ops_nh_uid
+      changed_when: false
+
+    - name: New-host restore | set the Panel user manager environment
+      ansible.builtin.set_fact:
+        xvpn_ops_nh_env:
+          XDG_RUNTIME_DIR: "/run/user/{{ xvpn_ops_nh_uid.stdout | trim }}"
+
+    - name: New-host restore | create the marker
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/panel_marker.yml"
+      vars:
+        xvpn_marker_action: create
+
+    - name: New-host restore | run the backup service
+      ansible.builtin.command:
+        argv: [sh, -c, "systemctl --user start xvpn-panel-backup.service && sleep 2"]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_nh_env }}"
+      changed_when: true
+
+    - name: New-host restore | find the newest scheduled archive
+      ansible.builtin.find:
+        paths: "{{ xvpn_ops_nh_dir }}"
+        patterns: ['^xvpn-panel-[0-9TZ]+[.]tar$']
+        use_regex: true
+      register: xvpn_ops_nh_archives
+
+    - name: New-host restore | name the newest archive
+      ansible.builtin.set_fact:
+        xvpn_ops_nh_archive: "{{ xvpn_ops_nh_archives.files | map(attribute='path') | sort | last }}"
+
+    - name: New-host restore | fetch the archive to the controller
+      ansible.builtin.fetch:
+        src: "{{ xvpn_ops_nh_archive }}"
+        dest: "{{ xvpn_ops_nh_work }}/"
+        flat: true
+
+    - name: New-host restore | name the controller copy
+      ansible.builtin.set_fact:
+        xvpn_ops_nh_src: "{{ xvpn_ops_nh_work }}/{{ xvpn_ops_nh_archive | basename }}"
+
+    - name: New-host restore | record the secrets checksum before the loss
+      ansible.builtin.stat:
+        path: "{{ xvpn_ops_nh_secrets }}"
+        checksum_algorithm: sha256
+      register: xvpn_ops_nh_secrets_before
+
+    # Host loss: the stack is stopped, the database volume and the secrets are gone.
+    - name: New-host restore | stop the Panel stack
+      ansible.builtin.command:
+        argv: [systemctl, --user, stop, "{{ item }}"]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_nh_env }}"
+      loop:
+        - remnawave-subscription-page.service
+        - remnawave.service
+        - remnawave-redis.service
+        - remnawave-db.service
+        - remnawave-db-volume.service
+      changed_when: true
+      failed_when: false
+
+    - name: New-host restore | remove the database volume
+      ansible.builtin.command:
+        argv: [podman, volume, rm, -f, remnawave-db-data]
+        chdir: /var/lib/xvpn/rw-panel
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_nh_env }}"
+      changed_when: true
+
+    - name: New-host restore | remove the secrets, the API token and the admin URL
+      ansible.builtin.file:
+        path: "/var/lib/xvpn/rw-panel/secrets/{{ item }}"
+        state: absent
+      loop: [panel-secrets.yml, api-token, admin-url]
+
+    - name: New-host restore | run the restore from the controller archive
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ xvpn_ops_nh_playbook }}"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags: >-
+          {{ xvpn_ops_nh_flags + ['-e', 'xvpn_backup_restore_confirm=true', '-e', 'xvpn_backup_restore_src=' ~ xvpn_ops_nh_src] }}
+
+    - name: New-host restore | assert the restore succeeded
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_failed | length == 0
+        fail_msg: "new-host restore rc={{ xvpn_nested.rc }}, failed tasks: {{ xvpn_nested_failed }}"
+        quiet: true
+
+    - name: New-host restore | read the marker after the restore
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/panel_marker.yml"
+      vars:
+        xvpn_marker_action: read
+
+    - name: New-host restore | read the new API token
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn/rw-panel/secrets/api-token
+      register: xvpn_ops_nh_token
+      no_log: true
+
+    - name: New-host restore | the new API token answers GET /api/nodes
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/nodes
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_ops_nh_token.content | b64decode | trim }}"
+        status_code: 200
+      changed_when: false
+      no_log: true
+
+    - name: New-host restore | stat the secrets and the admin URL file
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop:
+        - "{{ xvpn_ops_nh_secrets }}"
+        - /var/lib/xvpn/rw-panel/secrets/admin-url
+      register: xvpn_ops_nh_after
+
+    - name: New-host restore | read the admin credentials of the archive
+      ansible.builtin.command:
+        argv: [sh, -c, 'tar -xOf "$1" panel-secrets.yml | sed -n "s/^admin_password: //p"', sh, "{{ xvpn_ops_nh_src }}"]
+      delegate_to: localhost
+      become: false
+      register: xvpn_ops_nh_admin_password
+      changed_when: false
+      no_log: true
+
+    - name: New-host restore | log in with the admin password of the archive
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/auth/login
+        method: POST
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+        body_format: json
+        body:
+          username: rwoperator
+          password: "{{ xvpn_ops_nh_admin_password.stdout | trim | regex_replace('^[\"\\']|[\"\\']$', '') }}"
+        return_content: true
+        status_code: [200, 201]
+      register: xvpn_ops_nh_login
+      changed_when: false
+      no_log: true
+
+    - name: New-host restore | assert the new host carries the archive
+      ansible.builtin.assert:
+        that:
+          - xvpn_marker_present | bool
+          - xvpn_ops_nh_after.results[0].stat.checksum == xvpn_ops_nh_secrets_before.stat.checksum
+          - xvpn_ops_nh_after.results[1].stat.exists
+          - xvpn_ops_nh_login.json.response.accessToken | length > 0
+        fail_msg: >-
+          new-host restore: marker present={{ xvpn_marker_present }},
+          secrets unchanged={{ xvpn_ops_nh_after.results[0].stat.checksum == xvpn_ops_nh_secrets_before.stat.checksum }},
+          admin URL file present={{ xvpn_ops_nh_after.results[1].stat.exists }}
+        quiet: true
+
+    # Reference values for the refusals: the state after the successful restore.
+    - name: New-host restore | read the backend InvocationID after the restore
+      ansible.builtin.command:
+        argv: [systemctl, --user, show, -p, InvocationID, --value, remnawave.service]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_nh_env }}"
+      register: xvpn_ops_nh_inv
+      changed_when: false
+      check_mode: false
+
+    - name: New-host restore | set the reference values of the refusals
+      ansible.builtin.set_fact:
+        xvpn_ops_nh_ref_sha: "{{ xvpn_ops_nh_secrets_before.stat.checksum }}"
+        xvpn_ops_nh_ref_inv: "{{ xvpn_ops_nh_inv.stdout | trim }}"
+
+    - name: New-host restore | create the directory of the crafted archives
+      ansible.builtin.file:
+        path: "{{ xvpn_ops_nh_work }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+
+    # xvpn_negative_case: restore-traversal-member
+    # A member named ../evil is refused before extraction.
+    - name: Restore-traversal-member | craft the archive
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - -c
+          - "{{ xvpn_ops_nh_craft }}"
+          - "{{ xvpn_ops_nh_src }}"
+          - "{{ xvpn_ops_nh_work }}/restore-traversal-member.tar"
+          - restore-traversal-member
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: Restore-traversal-member | run the refused restore
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/restore_refusal.yml"
+      vars:
+        xvpn_refusal_case: restore-traversal-member
+        xvpn_refusal_src: "{{ xvpn_ops_nh_work }}/restore-traversal-member.tar"
+        xvpn_refusal_reason: plain regular files named without a path
+        xvpn_refusal_playbook: "{{ xvpn_ops_nh_playbook }}"
+        xvpn_refusal_flags: "{{ xvpn_ops_nh_flags }}"
+        xvpn_refusal_env: "{{ xvpn_ops_nh_env }}"
+        xvpn_refusal_secrets_sha: "{{ xvpn_ops_nh_ref_sha }}"
+        xvpn_refusal_invocation: "{{ xvpn_ops_nh_ref_inv }}"
+
+    # xvpn_negative_case: restore-extra-member
+    # A fourth member is refused by the allowlist.
+    - name: Restore-extra-member | craft the archive
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - -c
+          - "{{ xvpn_ops_nh_craft }}"
+          - "{{ xvpn_ops_nh_src }}"
+          - "{{ xvpn_ops_nh_work }}/restore-extra-member.tar"
+          - restore-extra-member
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: Restore-extra-member | run the refused restore
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/restore_refusal.yml"
+      vars:
+        xvpn_refusal_case: restore-extra-member
+        xvpn_refusal_src: "{{ xvpn_ops_nh_work }}/restore-extra-member.tar"
+        xvpn_refusal_reason: are not exactly db.dump
+        xvpn_refusal_playbook: "{{ xvpn_ops_nh_playbook }}"
+        xvpn_refusal_flags: "{{ xvpn_ops_nh_flags }}"
+        xvpn_refusal_env: "{{ xvpn_ops_nh_env }}"
+        xvpn_refusal_secrets_sha: "{{ xvpn_ops_nh_ref_sha }}"
+        xvpn_refusal_invocation: "{{ xvpn_ops_nh_ref_inv }}"
+
+    # xvpn_negative_case: restore-manifest-format
+    # Manifest format 2 is refused.
+    - name: Restore-manifest-format | craft the archive
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - -c
+          - "{{ xvpn_ops_nh_craft }}"
+          - "{{ xvpn_ops_nh_src }}"
+          - "{{ xvpn_ops_nh_work }}/restore-manifest-format.tar"
+          - restore-manifest-format
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: Restore-manifest-format | run the refused restore
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/restore_refusal.yml"
+      vars:
+        xvpn_refusal_case: restore-manifest-format
+        xvpn_refusal_src: "{{ xvpn_ops_nh_work }}/restore-manifest-format.tar"
+        xvpn_refusal_reason: is not format 1
+        xvpn_refusal_playbook: "{{ xvpn_ops_nh_playbook }}"
+        xvpn_refusal_flags: "{{ xvpn_ops_nh_flags }}"
+        xvpn_refusal_env: "{{ xvpn_ops_nh_env }}"
+        xvpn_refusal_secrets_sha: "{{ xvpn_ops_nh_ref_sha }}"
+        xvpn_refusal_invocation: "{{ xvpn_ops_nh_ref_inv }}"
+
+    # xvpn_negative_case: restore-postgres-major
+    # An archive of postgres major 17 is refused by the configured image major.
+    - name: Restore-postgres-major | craft the archive
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - -c
+          - "{{ xvpn_ops_nh_craft }}"
+          - "{{ xvpn_ops_nh_src }}"
+          - "{{ xvpn_ops_nh_work }}/restore-postgres-major.tar"
+          - restore-postgres-major
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: Restore-postgres-major | run the refused restore
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/restore_refusal.yml"
+      vars:
+        xvpn_refusal_case: restore-postgres-major
+        xvpn_refusal_src: "{{ xvpn_ops_nh_work }}/restore-postgres-major.tar"
+        xvpn_refusal_reason: postgres major 17 differs
+        xvpn_refusal_playbook: "{{ xvpn_ops_nh_playbook }}"
+        xvpn_refusal_flags: "{{ xvpn_ops_nh_flags }}"
+        xvpn_refusal_env: "{{ xvpn_ops_nh_env }}"
+        xvpn_refusal_secrets_sha: "{{ xvpn_ops_nh_ref_sha }}"
+        xvpn_refusal_invocation: "{{ xvpn_ops_nh_ref_inv }}"
+
+    # xvpn_negative_case: restore-secrets-mismatch
+    # A valid archive whose app_secret differs from the host file is refused. The host file must exist, which is
+    # the case only after the successful new-host restore above.
+    - name: Restore-secrets-mismatch | stat the host secrets file
+      ansible.builtin.stat:
+        path: "{{ xvpn_ops_nh_secrets }}"
+      register: xvpn_ops_nh_mismatch_stat
+
+    - name: Restore-secrets-mismatch | guard the case order
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_nh_mismatch_stat.stat.exists
+        fail_msg: "case order: restore-secrets-mismatch must run after the successful new-host restore"
+        quiet: true
+
+    - name: Restore-secrets-mismatch | craft the archive
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - -c
+          - "{{ xvpn_ops_nh_craft }}"
+          - "{{ xvpn_ops_nh_src }}"
+          - "{{ xvpn_ops_nh_work }}/restore-secrets-mismatch.tar"
+          - restore-secrets-mismatch
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: Restore-secrets-mismatch | run the refused restore
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/restore_refusal.yml"
+      vars:
+        xvpn_refusal_case: restore-secrets-mismatch
+        xvpn_refusal_src: "{{ xvpn_ops_nh_work }}/restore-secrets-mismatch.tar"
+        xvpn_refusal_reason: differs from the archive
+        xvpn_refusal_playbook: "{{ xvpn_ops_nh_playbook }}"
+        xvpn_refusal_flags: "{{ xvpn_ops_nh_flags }}"
+        xvpn_refusal_env: "{{ xvpn_ops_nh_env }}"
+        xvpn_refusal_secrets_sha: "{{ xvpn_ops_nh_ref_sha }}"
+        xvpn_refusal_invocation: "{{ xvpn_ops_nh_ref_inv }}"
+
+    # Clean up: crafted and fetched archives on the controller, leftovers of the refused runs on the host.
+    - name: New-host restore | remove the crafted and fetched archives from the controller
+      ansible.builtin.file:
+        path: "{{ xvpn_ops_nh_work }}"
+        state: absent
+      delegate_to: localhost
+      become: false
+
+    - name: New-host restore | remove the leftovers of the refused runs from the host
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ xvpn_ops_nh_dir }}/restore-incoming.tar"
+        - "{{ xvpn_ops_nh_dir }}/.restore"
+
+    # Hand-off assertions (see the header): the token is valid and the secrets are the ones before the loss.
+    - name: New-host restore | hand-off, read the API token
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn/rw-panel/secrets/api-token
+      register: xvpn_ops_nh_token_final
+      no_log: true
+
+    - name: New-host restore | hand-off, the API token answers GET /api/nodes
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/nodes
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_ops_nh_token_final.content | b64decode | trim }}"
+        status_code: 200
+      changed_when: false
+      no_log: true
+
+    - name: New-host restore | hand-off, stat the secrets file
+      ansible.builtin.stat:
+        path: "{{ xvpn_ops_nh_secrets }}"
+        checksum_algorithm: sha256
+      register: xvpn_ops_nh_secrets_final
+
+    - name: New-host restore | hand-off, assert the secrets are the ones before the loss
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_nh_secrets_final.stat.checksum == xvpn_ops_nh_ref_sha
+        fail_msg: "the secrets file changed during the new-host restore ops"
+        quiet: true
+
+    # side_effect.yml and verify.yml compare the backend InvocationID and the token checksum with the values
+    # recorded after the first converge; the restore restarted the backend and re-created the token on purpose.
+    - name: New-host restore | re-point the recorded backend InvocationID
+      ansible.builtin.copy:
+        content: "{{ xvpn_ops_nh_ref_inv }}\n"
+        dest: /var/lib/xvpn-molecule/invocation_backend_after_first_converge
+        owner: root
+        group: root
+        mode: "0600"
+        force: true
+
+    - name: New-host restore | stat the API token file
+      ansible.builtin.stat:
+        path: /var/lib/xvpn/rw-panel/secrets/api-token
+        checksum_algorithm: sha256
+      register: xvpn_ops_nh_token_stat
+
+    - name: New-host restore | re-point the recorded token checksum
+      ansible.builtin.copy:
+        content: "{{ xvpn_ops_nh_token_stat.stat.checksum }}\n"
+        dest: /var/lib/xvpn-molecule/token_checksum_after_first_converge
+        owner: root
+        group: root
+        mode: "0600"
+        force: true
+
+    - name: New-host restore | delete the marker so later ops see the original Panel
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/panel_marker.yml"
+      vars:
+        xvpn_marker_action: delete

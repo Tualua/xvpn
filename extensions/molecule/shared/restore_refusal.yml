@@ -1,0 +1,61 @@
+---
+# One refused restore of the vm scenario (Plan 05-08, D-03): runs playbooks/restore.yml with a crafted controller
+# archive through the nested runner, expects a refusal naming the reason, and proves nothing changed: the marker is
+# still present, the secrets sha256 and the backend InvocationID are the recorded ones.
+# Inputs: xvpn_refusal_case (name), xvpn_refusal_src (controller path of the crafted archive), xvpn_refusal_reason
+# (substring of the failure message), xvpn_refusal_playbook (absolute restore.yml), xvpn_refusal_flags (stand flags),
+# xvpn_refusal_env (user manager environment), xvpn_refusal_secrets_sha (recorded sha256),
+# xvpn_refusal_invocation (recorded InvocationID). Output: xvpn_refusal_first_line (first line of the message).
+- name: "Refusal | run the restore with the crafted archive | {{ xvpn_refusal_case }}"
+  ansible.builtin.include_tasks: nested_playbook_run.yml
+  vars:
+    xvpn_nested_playbook: "{{ xvpn_refusal_playbook }}"
+    xvpn_nested_limit: "{{ inventory_hostname }}"
+    xvpn_nested_flags: >-
+      {{ xvpn_refusal_flags + ['-e', 'xvpn_backup_restore_confirm=true', '-e', 'xvpn_backup_restore_src=' ~ xvpn_refusal_src] }}
+
+- name: "Refusal | keep the verdict | {{ xvpn_refusal_case }}"
+  ansible.builtin.set_fact:
+    xvpn_refusal_rc: "{{ xvpn_nested.rc }}"
+    xvpn_refusal_failed: "{{ xvpn_nested_failed }}"
+
+- name: "Refusal | read the backend InvocationID | {{ xvpn_refusal_case }}"
+  ansible.builtin.command:
+    argv: [systemctl, --user, show, -p, InvocationID, --value, remnawave.service]
+  become: true
+  become_user: rw-panel
+  become_method: ansible.builtin.sudo
+  environment: "{{ xvpn_refusal_env }}"
+  register: xvpn_refusal_inv
+  changed_when: false
+  check_mode: false
+
+- name: "Refusal | stat the secrets file | {{ xvpn_refusal_case }}"
+  ansible.builtin.stat:
+    path: /var/lib/xvpn/rw-panel/secrets/panel-secrets.yml
+    checksum_algorithm: sha256
+  register: xvpn_refusal_secrets
+
+- name: "Refusal | read the marker | {{ xvpn_refusal_case }}"
+  ansible.builtin.include_tasks: panel_marker.yml
+  vars:
+    xvpn_marker_action: read
+
+- name: "Refusal | assert the refusal and that nothing changed | {{ xvpn_refusal_case }}"
+  ansible.builtin.assert:
+    that:
+      - xvpn_refusal_rc | int != 0
+      - xvpn_refusal_failed | length > 0
+      - xvpn_refusal_reason in (xvpn_refusal_failed | join(' '))
+      - xvpn_marker_present | bool
+      - xvpn_refusal_secrets.stat.checksum == xvpn_refusal_secrets_sha
+      - xvpn_refusal_inv.stdout | trim == xvpn_refusal_invocation
+    fail_msg: >-
+      {{ xvpn_refusal_case }}: rc={{ xvpn_refusal_rc }}, failed={{ xvpn_refusal_failed }}, marker present={{ xvpn_marker_present }},
+      secrets unchanged={{ xvpn_refusal_secrets.stat.checksum == xvpn_refusal_secrets_sha }},
+      InvocationID unchanged={{ xvpn_refusal_inv.stdout | trim == xvpn_refusal_invocation }}
+    quiet: true
+
+- name: "Refusal | name the refusal | {{ xvpn_refusal_case }}"
+  ansible.builtin.debug:
+    msg: "{{ xvpn_refusal_case }} refused: {{ (xvpn_refusal_failed | first | string).split('\n') | first }}"

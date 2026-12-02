@@ -12,6 +12,10 @@
 - name: Restore ops (OPS-02)
   ansible.builtin.import_playbook: ops/restore.yml
 
+# Plan 05-08: new-host restore from a controller archive and five refused crafted archives (OPS-02), alma10 leg only.
+- name: New-host restore ops (OPS-02)
+  ansible.builtin.import_playbook: ops/restore_new_host.yml
+
 - name: Reboot the VM and re-prove the runtime (FND-04)
   hosts: all
   become: true
