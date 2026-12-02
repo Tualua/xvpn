@@ -1,0 +1,68 @@
+---
+# Restore step 2 (OPS-02, Pitfall 3): the archived Panel secrets must be in place before the panel role runs, because
+# the role's generate-once guard refuses to create new secrets next to an existing database volume. When a secrets
+# file exists already it must agree with the archive on every immutable key; no value is ever printed.
+- name: Restore stage | stat the Panel secrets file
+  ansible.builtin.stat:
+    path: "{{ xvpn_panel_secrets_file }}"
+  register: xvpn_backup_restore_secrets_stat
+  check_mode: false
+
+- name: Restore stage | create the secrets directory
+  ansible.builtin.file:
+    path: "{{ xvpn_panel_secrets_file | dirname }}"
+    state: directory
+    owner: "{{ xvpn_backup_panel_user }}"
+    group: "{{ xvpn_backup_panel_user }}"
+    mode: "0700"
+
+- name: Restore stage | install the archived Panel secrets
+  ansible.builtin.copy:
+    remote_src: true
+    src: "{{ xvpn_backup_restore_stage }}/panel-secrets.yml"
+    dest: "{{ xvpn_panel_secrets_file }}"
+    owner: "{{ xvpn_backup_panel_user }}"
+    group: "{{ xvpn_backup_panel_user }}"
+    mode: "0600"
+  diff: false
+  no_log: true
+  when: not xvpn_backup_restore_secrets_stat.stat.exists
+
+- name: Restore stage | read the stored Panel secrets
+  ansible.builtin.slurp:
+    src: "{{ xvpn_panel_secrets_file }}"
+  register: xvpn_backup_restore_stored
+  no_log: true
+  when: xvpn_backup_restore_secrets_stat.stat.exists
+
+- name: Restore stage | read the archived Panel secrets
+  ansible.builtin.slurp:
+    src: "{{ xvpn_backup_restore_stage }}/panel-secrets.yml"
+  register: xvpn_backup_restore_archived
+  no_log: true
+  when: xvpn_backup_restore_secrets_stat.stat.exists
+
+- name: Restore stage | compare the immutable keys
+  ansible.builtin.set_fact:
+    xvpn_backup_restore_secrets_match: >-
+      {%- set a = xvpn_backup_restore_stored.content | b64decode | from_yaml -%}
+      {%- set b = xvpn_backup_restore_archived.content | b64decode | from_yaml -%}
+      {%- set ns = namespace(ok=(a is mapping and b is mapping)) -%}
+      {%- if ns.ok -%}
+      {%- for k in xvpn_panel_secret_immutable_keys -%}
+      {%- if a.get(k) is none or a.get(k) != b.get(k) -%}{%- set ns.ok = false -%}{%- endif -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {{ ns.ok }}
+  no_log: true
+  when: xvpn_backup_restore_secrets_stat.stat.exists
+
+- name: Restore stage | assert the stored secrets belong to the archive
+  ansible.builtin.assert:
+    that:
+      - xvpn_backup_restore_secrets_match | bool
+    fail_msg: >-
+      the Panel secrets file on this host differs from the archive in a key that belongs to the initialised database;
+      the archive comes from another installation: remove the host secrets file deliberately before restoring it
+    quiet: true
+  when: xvpn_backup_restore_secrets_stat.stat.exists

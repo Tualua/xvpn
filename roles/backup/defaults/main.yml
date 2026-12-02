@@ -16,3 +16,13 @@ xvpn_backup_calendar: daily
 xvpn_backup_max_age_hours: 50
 # Reload and enable the user timer; false renders only (container tier).
 xvpn_backup_activate: "{{ xvpn_panel_activate | default(true) }}"
+
+# Restore (playbooks/restore.yml, Plan 05-07). Destructive: the Panel database is replaced by the archive.
+# Must be true or the run refuses before any change.
+xvpn_backup_restore_confirm: false
+# Source (a), same host: file name inside xvpn_backup_dir. Empty = the newest scheduled archive.
+xvpn_backup_restore_archive: ""
+# Source (b), new host: absolute controller path of an archive (reserved, not implemented yet).
+xvpn_backup_restore_src: ""
+# Internal: staging directory (0700, removed at the end of the restore). Do not override.
+xvpn_backup_restore_stage: "{{ xvpn_backup_dir }}/.restore"

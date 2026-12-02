@@ -1,0 +1,75 @@
+---
+# Marker object of the restore tests: the internal squad named xvpn_marker_name (default xvpn-restore-marker), created
+# and deleted through the Panel API on loopback with the stored API token. Runs on the Panel host.
+# Inputs: xvpn_marker_action (create | delete | read, required), xvpn_marker_name (default xvpn-restore-marker).
+# Output: xvpn_marker_present (bool). Every task that carries the token has no_log.
+- name: Panel marker | resolve the inputs
+  ansible.builtin.set_fact:
+    xvpn_marker_name_eff: "{{ xvpn_marker_name | default('xvpn-restore-marker') }}"
+
+- name: Panel marker | read the API token
+  ansible.builtin.slurp:
+    src: /var/lib/xvpn/rw-panel/secrets/api-token
+  register: xvpn_marker_token
+  no_log: true
+
+- name: Panel marker | list the internal squads
+  ansible.builtin.uri:
+    url: http://127.0.0.1:3000/api/internal-squads
+    headers:
+      X-Forwarded-For: 127.0.0.1
+      X-Forwarded-Proto: https
+      Authorization: "Bearer {{ xvpn_marker_token.content | b64decode | trim }}"
+    return_content: true
+  register: xvpn_marker_list
+  changed_when: false
+  no_log: true
+
+- name: Panel marker | create the marker
+  ansible.builtin.uri:
+    url: http://127.0.0.1:3000/api/internal-squads
+    method: POST
+    headers:
+      X-Forwarded-For: 127.0.0.1
+      X-Forwarded-Proto: https
+      Authorization: "Bearer {{ xvpn_marker_token.content | b64decode | trim }}"
+    body_format: json
+    body:
+      name: "{{ xvpn_marker_name_eff }}"
+      inbounds: []
+    status_code: [200, 201]
+  changed_when: true
+  no_log: true
+  when:
+    - xvpn_marker_action == 'create'
+    - xvpn_marker_list.json.response.internalSquads | selectattr('name', 'equalto', xvpn_marker_name_eff) | list | length == 0
+
+- name: Panel marker | delete the marker
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:3000/api/internal-squads/{{ item }}"
+    method: DELETE
+    headers:
+      X-Forwarded-For: 127.0.0.1
+      X-Forwarded-Proto: https
+      Authorization: "Bearer {{ xvpn_marker_token.content | b64decode | trim }}"
+    status_code: [200, 204]
+  loop: "{{ xvpn_marker_list.json.response.internalSquads | selectattr('name', 'equalto', xvpn_marker_name_eff) | map(attribute='uuid') | list }}"
+  changed_when: true
+  no_log: true
+  when: xvpn_marker_action == 'delete'
+
+- name: Panel marker | read the marker again
+  ansible.builtin.uri:
+    url: http://127.0.0.1:3000/api/internal-squads
+    headers:
+      X-Forwarded-For: 127.0.0.1
+      X-Forwarded-Proto: https
+      Authorization: "Bearer {{ xvpn_marker_token.content | b64decode | trim }}"
+    return_content: true
+  register: xvpn_marker_after
+  changed_when: false
+  no_log: true
+
+- name: Panel marker | publish whether the marker exists
+  ansible.builtin.set_fact:
+    xvpn_marker_present: "{{ (xvpn_marker_after.json.response.internalSquads | selectattr('name', 'equalto', xvpn_marker_name_eff) | list | length) > 0 }}"

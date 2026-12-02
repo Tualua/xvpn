@@ -39,7 +39,9 @@ PATTERN = re.compile("|".join(SENSITIVE))
 BLOCK_KEYS = ("block", "rescue", "always")
 # A template/copy task whose src or dest is an env file or lives under secrets/ renders secrets even when the
 # task itself names no sensitive variable (the values come from the template), so it is checked by path.
-SECRET_FILE = re.compile(r"(\.env(\.j2)?|/secrets/.*|/xvpn/notify/webhook\.curl|notify-webhook\.curl)$")
+# The restore staging directory (/.restore/) holds the copy of panel-secrets.yml taken from an archive, and any path
+# ending in panel-secrets.yml is the Panel secrets file wherever it sits.
+SECRET_FILE = re.compile(r"(\.env(\.j2)?|/secrets/.*|/\.restore/.*|panel-secrets\.yml|/xvpn/notify/webhook\.curl|notify-webhook\.curl)$")
 # The role variables that hold the path of a secret file (the stored secrets and the API token).
 SECRET_FILE_VAR = re.compile(r"\b(?:xvpn_\w*secrets_file|xvpn_\w*api_token_file)\b")
 # Modules that write content into a file. ansible.builtin.file is left out: it only sets mode/owner/state and
@@ -130,6 +132,14 @@ def self_test():
         {"name": "decoy node secret", "ansible.builtin.set_fact": {"x": "{{ xvpn_node_secret.secret_key }}"}},
         {"name": "decoy webhook curl", "ansible.builtin.copy": {"content": "url = x", "dest": "/etc/xvpn/notify/webhook.curl"}},
         {"name": "decoy webhook url", "ansible.builtin.set_fact": {"x": "{{ xvpn_notify_webhook_url }}"}},
+        {
+            "name": "decoy restore staging",
+            "ansible.builtin.copy": {
+                "remote_src": True,
+                "src": "/var/lib/xvpn/rw-panel/backups/.restore/panel-secrets.yml",
+                "dest": "/tmp/xvpn-decoy.yml",
+            },
+        },
         {"name": "decoy webhook message", "ansible.builtin.assert": {"that": ["true"], "fail_msg": "{{ xvpn_notify_webhook_url }}"}},
     ]
     for task in decoys:

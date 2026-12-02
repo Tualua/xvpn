@@ -1,0 +1,69 @@
+---
+# Restore the Panel database from a backup archive (OPS-02, D-03, D-04). Destructive: set
+# xvpn_backup_restore_confirm=true. Same host: xvpn_backup_restore_archive names a file in the backup directory
+# (empty = the newest scheduled archive). The panel and podman_rootless defaults are loaded at the top of the plays
+# that read them (a new play does not see the defaults exposed by another one).
+- name: Restore | validate and stage
+  hosts: "{{ xvpn_panel_hosts_group | default('remnawave_panel') }}"
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  tasks:
+    - name: Restore | load the podman_rootless defaults
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.podman_rootless
+        tasks_from: expose_defaults
+        public: true
+
+    - name: Restore | load the panel defaults
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.panel
+        tasks_from: expose_defaults
+        public: true
+
+    - name: Restore | validate the archive
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+        tasks_from: restore_validate
+
+    - name: Restore | stage the archived secrets
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+        tasks_from: restore_stage
+
+# On a new host this creates an empty database and a bootstrap admin; on the same host it converges nothing.
+- name: Restore | bring the Panel stack to the declared state
+  ansible.builtin.import_playbook: panel.yml
+
+- name: Restore | apply the dump
+  hosts: "{{ xvpn_panel_hosts_group | default('remnawave_panel') }}"
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  tasks:
+    - name: Restore | load the podman_rootless defaults
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.podman_rootless
+        tasks_from: expose_defaults
+        public: true
+
+    - name: Restore | load the panel defaults
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.panel
+        tasks_from: expose_defaults
+        public: true
+
+    - name: Restore | replace the database content
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+        tasks_from: restore_apply
+
+    - name: Restore | reconcile the API token and the subscription page
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.panel
+
+    - name: Restore | reminder
+      ansible.builtin.debug:
+        msg: >-
+          Restore finished. Nodes registered after the archive was taken need xvpn_node_rekey=true;
+          move DNS if the Panel domain moved to another host.

@@ -1,0 +1,265 @@
+---
+# Plan 05-07 (OPS-02, D-03a, D-04): same-host restore of the Panel database through the real playbooks/restore.yml,
+# plus the refusal without the confirmation flag. Imported in side_effect.yml after ops/alerts.yml, before the reboot
+# play. Path rule: an imported ops file resolves relative paths against <scenario>/ops/, so every scenario path is
+# built from playbook_dir. No role runs here: the stand's literal paths are used.
+- name: Restore ops on the enforcing Panel VM
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+    xvpn_ops_restore_dir: /var/lib/xvpn/rw-panel/backups
+    xvpn_ops_restore_repo_playbook: "{{ playbook_dir }}/../../../../playbooks/restore.yml"
+    xvpn_ops_restore_flags:
+      - -e
+      - "@{{ playbook_dir }}/../vars/panel.yml"
+      - -e
+      - ansible_pipelining=true
+  tasks:
+    # Q5 budget decision (RESEARCH Open Question 5): this file is heavy (three nested playbook runs, about 15 minutes),
+    # so it runs on the alma10 leg only. The restore code path has no per-distribution branch.
+    - name: Restore ops | end the play on every leg but AlmaLinux
+      ansible.builtin.meta: end_play
+      when: ansible_facts['distribution'] != 'AlmaLinux'
+
+    - name: Restore ops | load the VM-tier Panel values
+      ansible.builtin.include_vars: "{{ playbook_dir }}/../vars/panel.yml"
+
+    - name: Restore ops | read the uid of the Panel service user
+      ansible.builtin.command:
+        argv: [id, -u, rw-panel]
+      register: xvpn_ops_restore_uid
+      changed_when: false
+
+    - name: Restore ops | set the Panel user manager environment
+      ansible.builtin.set_fact:
+        xvpn_ops_restore_env:
+          XDG_RUNTIME_DIR: "/run/user/{{ xvpn_ops_restore_uid.stdout | trim }}"
+
+    - name: Restore ops | create the marker
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/panel_marker.yml"
+      vars:
+        xvpn_marker_action: create
+
+    - name: Restore ops | assert the marker exists before the backup
+      ansible.builtin.assert:
+        that:
+          - xvpn_marker_present | bool
+        fail_msg: "the marker xvpn-restore-marker was not created"
+        quiet: true
+
+    - name: Restore ops | run the backup service
+      ansible.builtin.command:
+        argv: [sh, -c, "systemctl --user start xvpn-panel-backup.service && sleep 2"]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_restore_env }}"
+      changed_when: true
+
+    - name: Restore ops | find the newest scheduled archive
+      ansible.builtin.find:
+        paths: "{{ xvpn_ops_restore_dir }}"
+        patterns: ['^xvpn-panel-[0-9TZ]+[.]tar$']
+        use_regex: true
+      register: xvpn_ops_restore_archives
+
+    - name: Restore ops | name the archive the restore will use
+      ansible.builtin.set_fact:
+        xvpn_ops_restore_archive: "{{ xvpn_ops_restore_archives.files | map(attribute='path') | map('basename') | sort | last }}"
+
+    - name: Restore ops | delete the marker after the backup
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/panel_marker.yml"
+      vars:
+        xvpn_marker_action: delete
+
+    - name: Restore ops | assert the marker is gone
+      ansible.builtin.assert:
+        that:
+          - not (xvpn_marker_present | bool)
+        fail_msg: "the marker was not deleted"
+        quiet: true
+
+    # xvpn_negative_case: restore-unconfirmed
+    # Without xvpn_backup_restore_confirm the playbook refuses before any change: the backend unit keeps its
+    # InvocationID and the marker stays absent.
+    - name: Restore-unconfirmed | read the backend InvocationID
+      ansible.builtin.command:
+        argv: [systemctl, --user, show, -p, InvocationID, --value, remnawave.service]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_restore_env }}"
+      register: xvpn_ops_restore_inv_before
+      changed_when: false
+      check_mode: false
+
+    - name: Restore-unconfirmed | run the restore playbook without the flag
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ xvpn_ops_restore_repo_playbook }}"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags: "{{ xvpn_ops_restore_flags }}"
+
+    - name: Restore-unconfirmed | keep the verdict of the refused run
+      ansible.builtin.set_fact:
+        xvpn_ops_restore_refusal_rc: "{{ xvpn_nested.rc }}"
+        xvpn_ops_restore_refusal_names_flag: "{{ 'xvpn_backup_restore_confirm' in xvpn_nested.stdout }}"
+
+    - name: Restore-unconfirmed | read the backend InvocationID again
+      ansible.builtin.command:
+        argv: [systemctl, --user, show, -p, InvocationID, --value, remnawave.service]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_restore_env }}"
+      register: xvpn_ops_restore_inv_after_refusal
+      changed_when: false
+      check_mode: false
+
+    - name: Restore-unconfirmed | read the marker
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/panel_marker.yml"
+      vars:
+        xvpn_marker_action: read
+
+    - name: Restore-unconfirmed | assert the refusal changed nothing
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_restore_refusal_rc | int != 0
+          - xvpn_ops_restore_refusal_names_flag | bool
+          - not (xvpn_marker_present | bool)
+          - xvpn_ops_restore_inv_before.stdout | trim | length > 0
+          - xvpn_ops_restore_inv_before.stdout | trim == xvpn_ops_restore_inv_after_refusal.stdout | trim
+        fail_msg: >-
+          restore-unconfirmed: rc={{ xvpn_ops_restore_refusal_rc }}, names the flag={{ xvpn_ops_restore_refusal_names_flag }},
+          marker present={{ xvpn_marker_present }}, InvocationID before={{ xvpn_ops_restore_inv_before.stdout | trim }},
+          after={{ xvpn_ops_restore_inv_after_refusal.stdout | trim }}
+        quiet: true
+
+    # Confirmed restore of the newest scheduled archive.
+    - name: Restore | run the confirmed restore
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ xvpn_ops_restore_repo_playbook }}"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags: "{{ xvpn_ops_restore_flags + ['-e', 'xvpn_backup_restore_confirm=true'] }}"
+
+    - name: Restore | keep the verdict of the restore run
+      ansible.builtin.set_fact:
+        xvpn_ops_restore_rc: "{{ xvpn_nested.rc }}"
+        xvpn_ops_restore_failed: "{{ xvpn_nested_failed }}"
+        xvpn_ops_restore_plays: "{{ xvpn_nested_json.get('plays', []) | map(attribute='play') | map(attribute='name') | list }}"
+
+    - name: Restore | assert the restore succeeded and the preflight ran mid-restore
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_restore_rc | int == 0
+          - xvpn_ops_restore_failed | length == 0
+          - "'Panel preflight (read-only)' in xvpn_ops_restore_plays"
+        fail_msg: "restore run rc={{ xvpn_ops_restore_rc }}, failed tasks: {{ xvpn_ops_restore_failed }}, plays: {{ xvpn_ops_restore_plays }}"
+        quiet: true
+
+    - name: Restore | name the restored archive
+      ansible.builtin.debug:
+        msg: "restored archive {{ xvpn_ops_restore_archive }}"
+
+    - name: Restore | read the marker after the restore
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/panel_marker.yml"
+      vars:
+        xvpn_marker_action: read
+
+    - name: Restore | assert the deleted marker is back
+      ansible.builtin.assert:
+        that:
+          - xvpn_marker_present | bool
+        fail_msg: "the marker deleted after the backup is not back after the restore"
+        quiet: true
+
+    - name: Restore | read the API token
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn/rw-panel/secrets/api-token
+      register: xvpn_ops_restore_token
+      no_log: true
+
+    - name: Restore | the API token answers GET /api/nodes
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/nodes
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_ops_restore_token.content | b64decode | trim }}"
+        status_code: 200
+      register: xvpn_ops_restore_nodes
+      changed_when: false
+      no_log: true
+
+    - name: Restore | the subscription page answers through Traefik
+      ansible.builtin.uri:
+        url: https://sub.xvpn.test/
+        validate_certs: false
+        use_proxy: false
+        status_code: [200, 301, 302, 400, 401, 403, 404]
+      register: xvpn_ops_restore_sub
+      until: xvpn_ops_restore_sub.status | default(-1) > 0
+      retries: 24
+      delay: 5
+      changed_when: false
+
+    # The restore leaves the declared state: the converge reports no changed task.
+    - name: Restore | converge the Panel again
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ playbook_dir }}/../converge.yml"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags: [-e, ansible_pipelining=true]
+
+    - name: Restore | assert the converge after the restore changed nothing
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_changed_tasks | length == 0
+        fail_msg: "converge after the restore: rc={{ xvpn_nested.rc }}, changed: {{ xvpn_nested_changed_tasks }}, failed: {{ xvpn_nested_failed }}"
+        quiet: true
+
+    # side_effect.yml and verify.yml compare the backend InvocationID and the token checksum with the values recorded
+    # after the first converge; the restore restarted the backend on purpose, so re-point them.
+    - name: Restore | read the InvocationID of the restarted backend unit
+      ansible.builtin.command:
+        argv: [systemctl, --user, show, -p, InvocationID, --value, remnawave.service]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_restore_env }}"
+      register: xvpn_ops_restore_inv_new
+      changed_when: false
+      check_mode: false
+
+    - name: Restore | re-point the recorded backend InvocationID
+      ansible.builtin.copy:
+        content: "{{ xvpn_ops_restore_inv_new.stdout | trim }}\n"
+        dest: /var/lib/xvpn-molecule/invocation_backend_after_first_converge
+        owner: root
+        group: root
+        mode: "0600"
+        force: true
+
+    - name: Restore | stat the API token file
+      ansible.builtin.stat:
+        path: /var/lib/xvpn/rw-panel/secrets/api-token
+        checksum_algorithm: sha256
+      register: xvpn_ops_restore_token_stat
+
+    - name: Restore | re-point the recorded token checksum
+      ansible.builtin.copy:
+        content: "{{ xvpn_ops_restore_token_stat.stat.checksum }}\n"
+        dest: /var/lib/xvpn-molecule/token_checksum_after_first_converge
+        owner: root
+        group: root
+        mode: "0600"
+        force: true
+
+    - name: Restore | delete the marker so later ops see the original Panel
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/panel_marker.yml"
+      vars:
+        xvpn_marker_action: delete

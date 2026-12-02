@@ -8,6 +8,10 @@
 - name: Alert ops (OPS-05, OPS-01)
   ansible.builtin.import_playbook: ops/alerts.yml
 
+# Plan 05-07: same-host restore of the Panel database (OPS-02), heavy ops file, alma10 leg only.
+- name: Restore ops (OPS-02)
+  ansible.builtin.import_playbook: ops/restore.yml
+
 - name: Reboot the VM and re-prove the runtime (FND-04)
   hosts: all
   become: true

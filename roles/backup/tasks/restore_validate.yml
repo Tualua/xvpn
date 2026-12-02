@@ -1,0 +1,155 @@
+---
+# Restore step 1 (OPS-02, D-03, D-04): refuse before any change unless the operator confirmed, then validate the
+# archive and extract it into the staging directory. Order is fixed: confirm, inputs, sources, archive path.
+# Nothing here stops the Panel or touches its database.
+- name: Restore validate | require the confirmation flag
+  ansible.builtin.assert:
+    that:
+      - xvpn_backup_restore_confirm | bool
+    fail_msg: >-
+      the restore replaces the Panel database and loses every change made after the archive;
+      set xvpn_backup_restore_confirm: true to proceed
+    quiet: true
+
+- name: Restore validate | require the exposed Panel defaults
+  ansible.builtin.assert:
+    that:
+      - xvpn_backup_dir | string | length > 0
+      - xvpn_panel_secrets_file | string | length > 0
+      - xvpn_panel_postgres_image | string | length > 0
+      - xvpn_panel_postgres_user | string | length > 0
+      - xvpn_panel_postgres_db | string | length > 0
+      - xvpn_panel_secret_keys | length > 0
+      - xvpn_panel_secret_immutable_keys | length > 0
+    fail_msg: >-
+      the calling play must include_role xvpn.remnawave.panel tasks_from expose_defaults public true
+      (and podman_rootless) before the backup restore entry points
+    quiet: true
+
+- name: Restore validate | accept exactly one archive source
+  ansible.builtin.assert:
+    that:
+      - xvpn_backup_restore_src | default('') | length == 0
+      - xvpn_backup_restore_archive | default('') == '' or xvpn_backup_restore_archive is match('^xvpn-panel-[0-9TZ]+(-pre-update)?[.]tar$')
+    fail_msg: >-
+      xvpn_backup_restore_src (restore from a controller path) is not available yet, leave it empty;
+      xvpn_backup_restore_archive must be a file name like xvpn-panel-20260101T000000Z.tar
+    quiet: true
+
+- name: Restore validate | find the scheduled archives
+  ansible.builtin.find:
+    paths: "{{ xvpn_backup_dir }}"
+    patterns: ['^xvpn-panel-[0-9TZ]+[.]tar$']
+    use_regex: true
+    file_type: file
+  register: xvpn_backup_restore_found
+  check_mode: false
+  when: xvpn_backup_restore_archive | default('') == ''
+
+- name: Restore validate | resolve the host path of the archive
+  ansible.builtin.set_fact:
+    xvpn_backup_restore_host_archive: >-
+      {{ (xvpn_backup_restore_found.files | map(attribute='path') | sort | last | default(''))
+         if xvpn_backup_restore_archive | default('') == ''
+         else xvpn_backup_dir ~ '/' ~ xvpn_backup_restore_archive }}
+
+- name: Restore validate | require an archive
+  ansible.builtin.assert:
+    that:
+      - xvpn_backup_restore_host_archive | length > 0
+    fail_msg: "no backup archive to restore in {{ xvpn_backup_dir }}"
+    quiet: true
+
+- name: Restore validate | stat the archive
+  ansible.builtin.stat:
+    path: "{{ xvpn_backup_restore_host_archive }}"
+  register: xvpn_backup_restore_stat
+  check_mode: false
+
+- name: Restore validate | require the archive file
+  ansible.builtin.assert:
+    that:
+      - xvpn_backup_restore_stat.stat.exists
+      - xvpn_backup_restore_stat.stat.isreg | default(false)
+    fail_msg: "the archive {{ xvpn_backup_restore_host_archive }} does not exist"
+    quiet: true
+
+- name: Restore validate | list the archive member names
+  ansible.builtin.command:
+    argv: [tar, -tf, "{{ xvpn_backup_restore_host_archive }}"]
+  register: xvpn_backup_restore_names
+  changed_when: false
+  check_mode: false
+
+- name: Restore validate | list the archive member types
+  ansible.builtin.command:
+    argv: [tar, -tvf, "{{ xvpn_backup_restore_host_archive }}"]
+  register: xvpn_backup_restore_types
+  changed_when: false
+  check_mode: false
+
+# T-05-10: exactly the three regular files. The verbose listing is used for the type column only (a name with a
+# space would confuse parsing it), the plain listing for the names.
+- name: Restore validate | assert the member allowlist
+  ansible.builtin.assert:
+    that:
+      - xvpn_backup_restore_names.stdout_lines | sort == ['db.dump', 'manifest.yml', 'panel-secrets.yml']
+      - xvpn_backup_restore_types.stdout_lines | length == 3
+      - xvpn_backup_restore_types.stdout_lines | select('match', '^-') | list | length == 3
+    fail_msg: >-
+      the archive members are not exactly db.dump, panel-secrets.yml and manifest.yml as regular files:
+      {{ xvpn_backup_restore_names.stdout_lines | join(', ') }}
+    quiet: true
+
+- name: Restore validate | read the manifest from the archive
+  ansible.builtin.command:
+    argv: [tar, -xOf, "{{ xvpn_backup_restore_host_archive }}", manifest.yml]
+  register: xvpn_backup_restore_manifest_raw
+  changed_when: false
+  check_mode: false
+
+- name: Restore validate | parse the manifest
+  ansible.builtin.set_fact:
+    xvpn_backup_restore_manifest: "{{ xvpn_backup_restore_manifest_raw.stdout | from_yaml }}"
+
+- name: Restore validate | assert the manifest format and the postgres major
+  ansible.builtin.assert:
+    that:
+      - xvpn_backup_restore_manifest is mapping
+      - "xvpn_backup_restore_manifest.format | default('') | string == '1'"
+      - xvpn_backup_restore_manifest.postgres_major | default('') | string == (xvpn_panel_postgres_image.split(':')[-1] | regex_search('^[0-9]+'))
+    fail_msg: >-
+      the archive manifest is not format 1 or its postgres major differs from the configured image
+      {{ xvpn_panel_postgres_image }}
+    quiet: true
+
+- name: Restore validate | recreate the staging directory
+  ansible.builtin.file:
+    path: "{{ xvpn_backup_restore_stage }}"
+    state: "{{ item }}"
+    owner: "{{ xvpn_backup_panel_user }}"
+    group: "{{ xvpn_backup_panel_user }}"
+    mode: "0700"
+  loop: [absent, directory]
+
+- name: Restore validate | extract the three members
+  ansible.builtin.command:
+    argv:
+      - tar
+      - --no-same-owner
+      - --no-same-permissions
+      - -xf
+      - "{{ xvpn_backup_restore_host_archive }}"
+      - -C
+      - "{{ xvpn_backup_restore_stage }}"
+      - db.dump
+      - panel-secrets.yml
+      - manifest.yml
+  become: true
+  become_user: "{{ xvpn_backup_panel_user }}"
+  become_method: ansible.builtin.sudo
+  changed_when: true
+
+- name: Restore validate | keep the host archive path for the apply step
+  ansible.builtin.set_fact:
+    xvpn_backup_restore_dump_archive: "{{ xvpn_backup_restore_host_archive }}"

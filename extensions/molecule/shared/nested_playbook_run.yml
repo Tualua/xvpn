@@ -1,0 +1,78 @@
+---
+# Runs a repository playbook as a nested ansible-playbook on the controller (ops files of the vm scenario).
+# The inventory comes from the magic variable ansible_inventory_sources of the running side_effect play (one -i per
+# entry); the ANSIBLE_* environment that Molecule set for the side_effect process is inherited.
+# Inputs: xvpn_nested_playbook (absolute path, required: build it from playbook_dir of the ops file),
+#         xvpn_nested_limit (host pattern, default none), xvpn_nested_flags (list of extra arguments, default []).
+# Output facts (never echoed by this file): xvpn_nested (command result: rc, stdout), xvpn_nested_json (dict or {}),
+#         xvpn_nested_failed (list of "play / task" for the tasks that failed on any host),
+#         xvpn_nested_changed_tasks (names of the tasks that reported changed for any host).
+- name: Nested run | require an absolute playbook path and an inventory source
+  ansible.builtin.assert:
+    that:
+      - xvpn_nested_playbook is abs
+      - ansible_inventory_sources | default([]) | length > 0
+    fail_msg: >-
+      pass an absolute xvpn_nested_playbook (built from playbook_dir of the ops file, ops path rule) and run with an
+      inventory source
+    quiet: true
+
+- name: Nested run | run ansible-playbook
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ansible-playbook']
+         + (ansible_inventory_sources | product(['-i']) | map('reverse') | map('list') | flatten)
+         + [xvpn_nested_playbook]
+         + (['--limit', xvpn_nested_limit] if (xvpn_nested_limit | default('')) | length > 0 else [])
+         + (xvpn_nested_flags | default([])) }}
+  environment:
+    ANSIBLE_STDOUT_CALLBACK: ansible.posix.json
+    ANSIBLE_FORCE_COLOR: "0"
+  delegate_to: localhost
+  become: false
+  register: xvpn_nested
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Nested run | reset the parsed output
+  ansible.builtin.set_fact:
+    xvpn_nested_json: {}
+    xvpn_nested_failed: []
+    xvpn_nested_changed_tasks: []
+
+- name: Nested run | parse the JSON callback output
+  when: "'{' in xvpn_nested.stdout"
+  block:
+    - name: Nested run | read the JSON document
+      ansible.builtin.set_fact:
+        xvpn_nested_json: "{{ xvpn_nested.stdout[xvpn_nested.stdout.index('{') :] | from_json }}"
+      no_log: true
+  rescue:
+    - name: Nested run | the output was not JSON
+      ansible.builtin.set_fact:
+        xvpn_nested_json: {}
+
+- name: Nested run | list the failed and the changed tasks
+  ansible.builtin.set_fact:
+    xvpn_nested_summary: |-
+      {%- set failed = [] -%}
+      {%- set changed = [] -%}
+      {%- for p in xvpn_nested_json.get('plays', []) -%}
+      {%- for t in p.tasks -%}
+      {%- for h in t.hosts.values() -%}
+      {%- if h.failed | default(false) -%}
+      {%- set _ = failed.append(p.play.name ~ ' / ' ~ t.task.name ~ ': ' ~ (h.msg | default('') | string)[:300]) -%}
+      {%- endif -%}
+      {%- if h.changed | default(false) -%}{%- set _ = changed.append(p.play.name ~ ' / ' ~ t.task.name) -%}{%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ {'failed': failed, 'changed': changed} | to_json }}
+  no_log: true
+
+- name: Nested run | publish the lists
+  ansible.builtin.set_fact:
+    xvpn_nested_failed: "{{ (xvpn_nested_summary | from_json).failed }}"
+    xvpn_nested_changed_tasks: "{{ (xvpn_nested_summary | from_json).changed }}"
+  no_log: true

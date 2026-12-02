@@ -36,3 +36,34 @@ argument_specs:
         description: Reload the user manager and enable the timer; false only renders the files.
         type: bool
         default: true
+  restore_validate:
+    short_description: Check the confirmation flag and the archive, then extract it into the staging directory
+    description:
+      - The calling play loads the panel and podman_rootless defaults first (include_role tasks_from expose_defaults, public true).
+    options:
+      xvpn_backup_restore_confirm:
+        description: Must be true; the restore replaces the Panel database and loses every change made after the archive.
+        type: bool
+        default: false
+      xvpn_backup_restore_archive:
+        description: Archive file name inside the backup directory; empty selects the newest scheduled archive.
+        type: str
+        default: ""
+      xvpn_backup_restore_src:
+        description: Reserved for restoring from a controller path on a new host; must stay empty.
+        type: str
+        default: ""
+  restore_stage:
+    short_description: Place the archived Panel secrets or compare them with the stored ones
+    options:
+      xvpn_backup_restore_confirm:
+        description: Must be true.
+        type: bool
+        default: false
+  restore_apply:
+    short_description: Stop the backend, pg_restore the staged dump, start the backend and wait for it
+    options:
+      xvpn_backup_restore_confirm:
+        description: Must be true.
+        type: bool
+        default: false
