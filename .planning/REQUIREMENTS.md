@@ -68,7 +68,7 @@
 
 ### Operations (OPS)
 
-- [ ] **OPS-01**: Postgres панели бэкапится по systemd-таймеру с ротацией (хранятся последние N успешных дампов)
+- [x] **OPS-01**: Postgres панели бэкапится по systemd-таймеру с ротацией (хранятся последние N успешных дампов)
 - [ ] **OPS-02**: Отдельный restore-playbook восстанавливает Panel из дампа и проверен в тестах
 - [ ] **OPS-03**: Оператор обновляет компоненты сменой закреплённых тегов образов в переменных; `latest` не используется
 - [ ] **OPS-04**: Перед сменой тега образа автоматически снимается дамп БД; есть playbook отката на предыдущий тег
@@ -170,7 +170,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | LAN-02 | Phase 4 | Complete |
 | LAN-03 | Phase 4 | Complete |
 | LAN-04 | Phase 4 | Complete |
-| OPS-01 | Phase 5 | Pending |
+| OPS-01 | Phase 5 | Complete |
 | OPS-02 | Phase 5 | Pending |
 | OPS-03 | Phase 5 | Pending |
 | OPS-04 | Phase 5 | Pending |
