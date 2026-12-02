@@ -131,8 +131,8 @@
         - name: Assert the manifest format
           ansible.builtin.assert:
             that:
-              - xvpn_ops_backup_manifest.stdout is search('(?m)^format: 1$')
-              - xvpn_ops_backup_manifest.stdout is search('(?m)^kind: scheduled$')
+              - "xvpn_ops_backup_manifest.stdout is search('(?m)^format: 1$')"
+              - "xvpn_ops_backup_manifest.stdout is search('(?m)^kind: scheduled$')"
             fail_msg: "manifest: {{ xvpn_ops_backup_manifest.stdout }}"
             quiet: true
 
