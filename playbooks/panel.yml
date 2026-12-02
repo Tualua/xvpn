@@ -39,6 +39,7 @@
       - name: rw-panel
   roles:
     - xvpn.remnawave.common
+    - xvpn.remnawave.notify
     - xvpn.remnawave.podman_rootless
     - xvpn.remnawave.edge
     - xvpn.remnawave.panel

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# Failure hook: xvpn-notify <unit> [--config <file>.curl]
+#
+# Message contract (D-10, D-13): "<short hostname>: <unit>: failed (result=<systemd Result>)", always written to the
+# journal with the tag xvpn-notify. The message carries the raw systemd Result after a reduction to [A-Za-z0-9._-]:
+# possible values include exit-code, signal, core-dump, timeout, watchdog, start-limit-hit, oom-kill and resources.
+# A consumer that forces a non-zero exit may match "failed (result=exit-code)"; every other consumer matches the
+# prefix "failed (result=". Journal lines of the failed unit are never sent.
+#
+# When <file>.curl exists the message is also POSTed. The URL lives only in that curl config (read with -K, never on
+# a command line); the body template and the Content-Type are read from <file>.body and <file>.content-type.
+set -euo pipefail
+
+safe() { printf '%s' "$1" | tr -c "$2" '_'; }
+
+unit="$(safe "${1:-unknown}" 'A-Za-z0-9@._-')"
+config=""
+if [ "${2:-}" = "--config" ]; then
+  config="${3:-}"
+fi
+host="$(safe "$(uname -n | cut -d. -f1)" 'A-Za-z0-9._-')"
+
+if [ "$(id -u)" -eq 0 ]; then
+  result="$(systemctl show -p Result --value -- "$unit" 2>/dev/null || true)"
+else
+  result="$(systemctl --user show -p Result --value -- "$unit" 2>/dev/null || true)"
+fi
+result="$(safe "${result:-unknown}" 'A-Za-z0-9._-')"
+message="failed (result=${result})"
+
+logger -t xvpn-notify -p user.err "${host}: ${unit}: ${message}"
+
+if [ -z "$config" ] || [ ! -f "$config" ]; then
+  exit 0
+fi
+
+body_file="${config%.curl}.body"
+type_file="${config%.curl}.content-type"
+for f in "$body_file" "$type_file"; do
+  if [ ! -f "$f" ]; then
+    logger -t xvpn-notify -p user.err "${host}: ${unit}: hook error (missing $(basename "$f"))"
+    exit 1
+  fi
+done
+
+body="$(head -n 1 "$body_file")"
+body="${body//\{host\}/$host}"
+body="${body//\{unit\}/$unit}"
+body="${body//\{message\}/$message}"
+content_type="$(head -n 1 "$type_file")"
+
+rc=0
+printf '%s' "$body" | curl --fail --silent --show-error --max-time 15 --proto '=http,https' --proto-redir '=https' -K "$config" -H "Content-Type: ${content_type}" --data-binary @- >/dev/null 2>&1 || rc=$?
+if [ "$rc" -ne 0 ]; then
+  logger -t xvpn-notify -p user.err "${host}: ${unit}: hook error (webhook delivery failed, curl exit ${rc})"
+  exit 1
+fi

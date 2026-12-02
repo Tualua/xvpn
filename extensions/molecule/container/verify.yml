@@ -833,6 +833,66 @@
         fail_msg: "toggle on did not restore the sub-page unit file and the subscription route"
         quiet: true
 
+    # xvpn_negative_case: notify-hook-probe
+    # Positive end-to-end check of the shared failure hook (OPS-05): a failing transient unit with OnFailure on the
+    # hook template unit must leave the safe-alphabet line in the journal under the tag xvpn-notify.
+    - name: Notify hook probe | record the journal cursor
+      ansible.builtin.command:
+        argv: [journalctl, -n, "1", --show-cursor, -o, cat]
+      register: xvpn_verify_notify_cursor
+      changed_when: false
+
+    - name: Notify hook probe | run a failing transient unit with OnFailure on the hook
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - --unit
+          - xvpn-molecule-hook-probe
+          - -p
+          - OnFailure=xvpn-notify@xvpn-molecule-hook-probe.service.service
+          - /bin/false
+      changed_when: true
+
+    - name: Notify hook probe | wait for the hook line in the journal
+      ansible.builtin.command:
+        argv:
+          - journalctl
+          - -t
+          - xvpn-notify
+          - --after-cursor
+          - "{{ xvpn_verify_notify_cursor.stdout_lines | select('match', '^-- cursor: ') | first | regex_replace('^-- cursor: ', '') }}"
+          - -o
+          - cat
+      register: xvpn_verify_notify_journal
+      until: "xvpn_verify_notify_journal.stdout is search('xvpn-molecule-hook-probe[.]service: failed [(]result=exit-code[)]')"
+      retries: 30
+      delay: 1
+      changed_when: false
+
+    - name: Notify hook probe | show the hook line
+      ansible.builtin.debug:
+        msg: "{{ xvpn_verify_notify_journal.stdout_lines }}"
+
+    - name: Notify hook probe | assert the exact safe-alphabet line
+      ansible.builtin.assert:
+        that:
+          - >-
+            xvpn_verify_notify_journal.stdout_lines
+            | select('match', '^[A-Za-z0-9._-]+: xvpn-molecule-hook-probe[.]service: failed [(]result=exit-code[)]$')
+            | list | length == 1
+        fail_msg: "the hook line for xvpn-molecule-hook-probe.service is missing or not in the safe alphabet"
+        quiet: true
+
+    - name: Notify hook probe | reset the probe units
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - reset-failed
+          - xvpn-molecule-hook-probe.service
+          - xvpn-notify@xvpn-molecule-hook-probe.service.service
+      changed_when: false
+      failed_when: false
+
     - name: Assert every negative case was rejected for the expected reason
       ansible.builtin.assert:
         that:

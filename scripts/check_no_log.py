@@ -32,12 +32,14 @@ SENSITIVE = [
     r"\bSECRET_KEY\b",
     r"\bprivateKey\b",
     r"\bxvpn_node_reality\w*\b",
+    r"\bxvpn_notify_webhook_url\b",
+    r"\bwebhook_\w+\b",
 ]
 PATTERN = re.compile("|".join(SENSITIVE))
 BLOCK_KEYS = ("block", "rescue", "always")
 # A template/copy task whose src or dest is an env file or lives under secrets/ renders secrets even when the
 # task itself names no sensitive variable (the values come from the template), so it is checked by path.
-SECRET_FILE = re.compile(r"(\.env(\.j2)?|/secrets/.*)$")
+SECRET_FILE = re.compile(r"(\.env(\.j2)?|/secrets/.*|/xvpn/notify/webhook\.curl|notify-webhook\.curl)$")
 # The role variables that hold the path of a secret file (the stored secrets and the API token).
 SECRET_FILE_VAR = re.compile(r"\b(?:xvpn_\w*secrets_file|xvpn_\w*api_token_file)\b")
 # Modules that write content into a file. ansible.builtin.file is left out: it only sets mode/owner/state and
@@ -47,6 +49,9 @@ WRITER_MODULES = ("template", "copy", "lineinfile", "blockinfile", "ini_file", "
 # (diff does not apply to them).
 READER_MODULES = ("slurp", "fetch")
 PATH_KEYS = ("src", "dest", "path")
+# Message keys of assert/fail: static text (no Jinja) cannot carry a value, so a refusal may name a secret variable
+# there without hiding the message behind no_log. A message with a Jinja expression is checked like any other key.
+MESSAGE_KEYS = ("fail_msg", "success_msg")
 FREE_FORM = re.compile(r"\b(?:src|dest|path)=(.+?)(?=\s+\w+=|$)")
 
 
@@ -59,6 +64,13 @@ def targets_secret_file(args):
     else:
         return False
     return any(SECRET_FILE.search(v.strip().strip("'\"")) or SECRET_FILE_VAR.search(v) for v in values)
+
+
+def without_static_messages(value):
+    """Module arguments of a task minus the assert/fail messages that are static text."""
+    if isinstance(value, dict):
+        return {k: v for k, v in value.items() if not (k in MESSAGE_KEYS and isinstance(v, str) and "{{" not in v)}
+    return value
 
 
 def no_log_set(value):
@@ -87,6 +99,7 @@ def walk(tasks, inherited, path, problems):
             keys = {k: v for k, v in task.items() if k not in ("name", *BLOCK_KEYS)}
         else:
             keys = {k: v for k, v in task.items() if k != "name"}
+        keys = {k: without_static_messages(v) for k, v in keys.items()}
         text = json.dumps(keys, default=str)
         module = next((k for k in task if k.split(".")[-1] in WRITER_MODULES + READER_MODULES), None)
         args = task.get(module) if module else None
@@ -115,6 +128,9 @@ def self_test():
         {"name": "decoy replace", "ansible.builtin.replace": {"path": "{{ home }}/a.env", "regexp": "a", "replace": "b"}},
         {"name": "decoy token", "ansible.builtin.set_fact": {"x": "{{ xvpn_panel_sp_token }}"}},
         {"name": "decoy node secret", "ansible.builtin.set_fact": {"x": "{{ xvpn_node_secret.secret_key }}"}},
+        {"name": "decoy webhook curl", "ansible.builtin.copy": {"content": "url = x", "dest": "/etc/xvpn/notify/webhook.curl"}},
+        {"name": "decoy webhook url", "ansible.builtin.set_fact": {"x": "{{ xvpn_notify_webhook_url }}"}},
+        {"name": "decoy webhook message", "ansible.builtin.assert": {"that": ["true"], "fail_msg": "{{ xvpn_notify_webhook_url }}"}},
     ]
     for task in decoys:
         problems = []

@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Failure notification for %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/xvpn-notify %i --config {{ xvpn_notify_unit_config }}

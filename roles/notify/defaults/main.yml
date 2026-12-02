@@ -1,0 +1,16 @@
+---
+# Webhook URL for failure alerts (secret, D-10). Empty means: the journal only. https:// only, unless
+# xvpn_notify_webhook_allow_http is true. Keep the value in an Ansible Vault; it is stored only in a 0600 curl config.
+xvpn_notify_webhook_url: ""
+# Accept an http:// URL (a loopback sink of a test stand). Never needed for a real receiver.
+xvpn_notify_webhook_allow_http: false
+# Request body. {host}, {unit} and {message} are replaced literally; single line, printable ASCII (D-10).
+xvpn_notify_webhook_body_template: "{host}: {unit}: {message}"
+# Content-Type of the request (a JSON receiver such as Slack or Telegram needs application/json plus a JSON body template).
+xvpn_notify_webhook_content_type: "text/plain; charset=utf-8"
+# Reload systemd after the hook unit changed. false only for image builds without a running systemd.
+xvpn_notify_activate: true
+
+# Inputs of the user_hook entrypoint: the service user that gets the same hook unit for its user timers.
+xvpn_notify_user: ""
+xvpn_notify_user_activate: true

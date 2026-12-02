@@ -1,0 +1,108 @@
+---
+# Shared failure hook (OPS-05, D-10, D-11, D-13). The webhook URL is a secret: it is validated into booleans under
+# no_log, stored only in a 0600 curl config and never printed. The message names the variable, never its value.
+- name: Notify | validate the webhook inputs
+  ansible.builtin.set_fact:
+    xvpn_notify_url_empty: "{{ xvpn_notify_webhook_url | string | length == 0 }}"
+    xvpn_notify_url_ok: >-
+      {{ (xvpn_notify_webhook_url | string | length == 0)
+         or ((xvpn_notify_webhook_url | string is regex('^https://[^\s<>{}]+$')
+              or (xvpn_notify_webhook_allow_http | bool and xvpn_notify_webhook_url | string is regex('^http://[^\s<>{}]+$')))
+             and not (xvpn_notify_webhook_url | string is regex('(?i)change_?me|[<>{}]|[.]?example[.](com|org|net)([:/?#]|$)'))) }}
+  no_log: true
+
+- name: Notify | refuse an invalid webhook URL (DOC-04)
+  ansible.builtin.assert:
+    that:
+      - xvpn_notify_url_ok | bool
+    fail_msg: >-
+      xvpn_notify_webhook_url must be an https:// URL (http:// only with xvpn_notify_webhook_allow_http set to true),
+      without whitespace, placeholders (angle brackets, CHANGE_ME, template braces) or an example.com/org/net host
+    quiet: true
+
+- name: Notify | validate the body template and the content type
+  ansible.builtin.assert:
+    that:
+      - xvpn_notify_webhook_body_template | string is regex('^[ -~]+$')
+      - xvpn_notify_webhook_content_type | string is regex('^[ -~]+$')
+    fail_msg: "xvpn_notify_webhook_body_template and xvpn_notify_webhook_content_type must be single-line printable ASCII"
+    quiet: true
+
+- name: Notify | install the packages the hook needs
+  ansible.builtin.dnf:
+    name:
+      - curl
+      - util-linux
+    state: present
+
+- name: Notify | install the hook script
+  ansible.builtin.template:
+    src: xvpn-notify.sh.j2
+    dest: /usr/local/sbin/xvpn-notify
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Notify | install the hook unit
+  ansible.builtin.template:
+    src: xvpn-notify@.service.j2
+    dest: /etc/systemd/system/xvpn-notify@.service
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    xvpn_notify_unit_config: /etc/xvpn/notify/webhook.curl
+  register: xvpn_notify_unit
+
+- name: Notify | reload systemd after the hook unit changed
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when:
+    - xvpn_notify_activate | bool
+    - xvpn_notify_unit is changed
+
+- name: Notify | create the configuration directory
+  ansible.builtin.file:
+    path: /etc/xvpn/notify
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Notify | write the body template
+  ansible.builtin.copy:
+    content: "{{ xvpn_notify_webhook_body_template }}\n"
+    dest: /etc/xvpn/notify/webhook.body
+    owner: root
+    group: root
+    mode: "0644"
+  diff: false
+  no_log: true
+
+- name: Notify | write the content type
+  ansible.builtin.copy:
+    content: "{{ xvpn_notify_webhook_content_type }}\n"
+    dest: /etc/xvpn/notify/webhook.content-type
+    owner: root
+    group: root
+    mode: "0644"
+  diff: false
+  no_log: true
+
+- name: Notify | write the curl config
+  ansible.builtin.copy:
+    content: "url = \"{{ xvpn_notify_webhook_url }}\"\n"
+    dest: /etc/xvpn/notify/webhook.curl
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+  no_log: true
+  when: not (xvpn_notify_url_empty | bool)
+
+- name: Notify | remove the curl config when no URL is set
+  ansible.builtin.file:
+    path: /etc/xvpn/notify/webhook.curl
+    state: absent
+  no_log: true
+  when: xvpn_notify_url_empty | bool

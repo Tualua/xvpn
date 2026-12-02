@@ -1,0 +1,54 @@
+---
+argument_specs:
+  main:
+    short_description: Failure hook for systemd units (OnFailure=), journal always and an optional webhook
+    options:
+      xvpn_notify_webhook_url:
+        description: >-
+          Secret. Webhook URL for failure alerts; empty means journal only. Must be https://, or http:// together with
+          C(xvpn_notify_webhook_allow_http). Placeholders and example domains are refused.
+        type: str
+        default: ""
+      xvpn_notify_webhook_allow_http:
+        description: Accept an http:// webhook URL (loopback sink of a test stand).
+        type: bool
+        default: false
+      xvpn_notify_webhook_body_template:
+        description: Request body, single line of printable ASCII; C({host}), C({unit}) and C({message}) are replaced.
+        type: str
+        default: "{host}: {unit}: {message}"
+      xvpn_notify_webhook_content_type:
+        description: Content-Type of the webhook request, single line of printable ASCII.
+        type: str
+        default: "text/plain; charset=utf-8"
+      xvpn_notify_activate:
+        description: Reload systemd after the hook unit changed.
+        type: bool
+        default: true
+  user_hook:
+    short_description: Install the failure hook unit and its webhook files for a service user (user timers)
+    options:
+      xvpn_notify_user:
+        description: Service user that gets the user-scope hook unit; required.
+        type: str
+        default: ""
+      xvpn_notify_user_activate:
+        description: Reload the user systemd manager after the hook unit changed.
+        type: bool
+        default: true
+      xvpn_notify_webhook_url:
+        description: Secret. Same value and rules as for the main entrypoint.
+        type: str
+        default: ""
+      xvpn_notify_webhook_allow_http:
+        description: Accept an http:// webhook URL (loopback sink of a test stand).
+        type: bool
+        default: false
+      xvpn_notify_webhook_body_template:
+        description: Request body, single line of printable ASCII.
+        type: str
+        default: "{host}: {unit}: {message}"
+      xvpn_notify_webhook_content_type:
+        description: Content-Type of the webhook request, single line of printable ASCII.
+        type: str
+        default: "text/plain; charset=utf-8"
