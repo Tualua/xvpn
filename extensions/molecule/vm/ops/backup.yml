@@ -34,6 +34,33 @@
         xvpn_ops_backup_env:
           XDG_RUNTIME_DIR: "/run/user/{{ xvpn_ops_backup_uid.stdout | trim }}"
 
+    # The failure case below restarts the backend unit (it depends on the database unit). side_effect.yml compares
+    # the backend InvocationID with the value recorded after the first converge to prove the idempotence re-run left
+    # the unit alone; this ops play runs before that comparison, so it proves the same fact itself first and
+    # re-points the recorded value after the restart.
+    - name: Read the backend InvocationID recorded after the first converge
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn-molecule/invocation_backend_after_first_converge
+      register: xvpn_ops_backup_invocation_recorded
+
+    - name: Read the current InvocationID of the backend unit
+      ansible.builtin.command:
+        argv: [systemctl, --user, show, -p, InvocationID, --value, remnawave.service]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_backup_env }}"
+      register: xvpn_ops_backup_invocation_before
+      changed_when: false
+      check_mode: false
+
+    - name: Assert the idempotence re-run left the backend unit alone
+      ansible.builtin.assert:
+        that:
+          - (xvpn_ops_backup_invocation_recorded.content | b64decode | trim) == (xvpn_ops_backup_invocation_before.stdout | trim)
+        fail_msg: "the idempotence re-run restarted the unchanged unit remnawave.service (PANEL-02)"
+        quiet: true
+
     - name: Backup ops | the Panel user manager part
       become: true
       become_user: rw-panel
@@ -412,3 +439,23 @@
       environment: "{{ xvpn_ops_backup_env }}"
       changed_when: false
       failed_when: false
+
+    - name: Read the InvocationID of the restarted backend unit
+      ansible.builtin.command:
+        argv: [systemctl, --user, show, -p, InvocationID, --value, remnawave.service]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_backup_env }}"
+      register: xvpn_ops_backup_invocation_after
+      changed_when: false
+      check_mode: false
+
+    - name: Re-point the recorded backend InvocationID at the restarted unit
+      ansible.builtin.copy:
+        content: "{{ xvpn_ops_backup_invocation_after.stdout | trim }}\n"
+        dest: /var/lib/xvpn-molecule/invocation_backend_after_first_converge
+        owner: root
+        group: root
+        mode: "0600"
+        force: true
