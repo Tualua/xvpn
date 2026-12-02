@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 05
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: executing
-stopped_at: Completed 05-11-PLAN.md
-last_updated: "2026-12-02T21:47:33.942Z"
+stopped_at: Completed 05-12-PLAN.md
+last_updated: "2026-12-02T23:17:53.120Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 05 execution started
-state_head: 9f00fff0fc561b8e375e28add55e9eec8d988d6e
+state_head: 9272a074de46942a983c548be72f7e27d8d37d8c
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 62
-  completed_plans: 55
+  completed_plans: 56
 ---
 
 # Project State
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 05 (Эксплуатация, hardening и готовность к публикации) — EXECUTING
-Plan: 12 of 18
+Plan: 13 of 18
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 05 execution started
 
@@ -114,6 +114,7 @@ Progress: [████████░░] 80%
 | Phase 05 P09 | 240min | 2 tasks | 12 files |
 | Phase 05 P10 | 3h | 2 tasks | 12 files |
 | Phase 05 P11 | 4h | 2 tasks | 9 files |
+| Phase 5 P12 | 3h | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -184,6 +185,7 @@ Recent decisions affecting current work:
 - [Phase 05]: Image refs: shared validator, tag-only floating-word check, valkey 9.2.1-alpine and nginx-unprivileged 1.31.7-alpine pinned
 - [Phase 05]: pre_update includes script.yml before the dump; no skip variable for a stopped DB; image state file written only when the component entry changes
 - [Phase 05]: 05-11: rollback.yml computes a per-host rollback set from the state file; hosts or components without an un-rolled-back previous ref never block, a run with an empty set on every host refuses
+- [Phase 5]: 05-12: SSH lockout guard stays strict (no assume-key-auth variable); toggle false means not managed
 
 ### Pending Todos
 
@@ -229,6 +231,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T21:47:33.024Z
-Stopped at: Completed 05-11-PLAN.md
+Last session: 2026-12-02T23:17:52.155Z
+Stopped at: Completed 05-12-PLAN.md
 Resume file: None
