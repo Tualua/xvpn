@@ -36,17 +36,12 @@
     quiet: true
 
 # The subscription page requires remnawave.service, so stopping the backend stops it too and nothing else starts it
-# again: remember whether it runs now and start it after the backend is healthy.
-- name: Restore apply | read the state of the subscription page unit
-  ansible.builtin.command:
-    argv: [systemctl, --user, is-active, remnawave-subscription-page.service]
-  become: true
-  become_user: "{{ xvpn_backup_panel_user }}"
-  become_method: ansible.builtin.sudo
-  environment: "{{ xvpn_backup_restore_env }}"
-  register: xvpn_backup_restore_sub_state
-  changed_when: false
-  failed_when: false
+# again: it is started after the backend is healthy whenever its unit file exists (it is removed when the page is
+# disabled).
+- name: Restore apply | stat the subscription page unit file
+  ansible.builtin.stat:
+    path: "{{ xvpn_backup_restore_home }}/.config/containers/systemd/remnawave-subscription-page.container"
+  register: xvpn_backup_restore_sub_unit
   check_mode: false
 
 - name: Restore apply | announce the Panel downtime
@@ -157,7 +152,7 @@
   become_user: "{{ xvpn_backup_panel_user }}"
   become_method: ansible.builtin.sudo
   environment: "{{ xvpn_backup_restore_env }}"
-  when: xvpn_backup_restore_sub_state.stdout | trim == 'active'
+  when: xvpn_backup_restore_sub_unit.stat.exists
 
 - name: Restore apply | remove the staging directory and the incoming archive
   ansible.builtin.file:
