@@ -72,7 +72,7 @@
 - [ ] **OPS-02**: Отдельный restore-playbook восстанавливает Panel из дампа и проверен в тестах
 - [ ] **OPS-03**: Оператор обновляет компоненты сменой закреплённых тегов образов в переменных; `latest` не используется
 - [ ] **OPS-04**: Перед сменой тега образа автоматически снимается дамп БД; есть playbook отката на предыдущий тег
-- [ ] **OPS-05**: Оператор получает оповещение (systemd OnFailure или документированный механизм), если сертификат ноды/Panel скоро истечёт или продление не удалось
+- [x] **OPS-05**: Оператор получает оповещение (systemd OnFailure или документированный механизм), если сертификат ноды/Panel скоро истечёт или продление не удалось
 
 ### Hardening (HARD)
 
@@ -174,7 +174,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | OPS-02 | Phase 5 | Pending |
 | OPS-03 | Phase 5 | Pending |
 | OPS-04 | Phase 5 | Pending |
-| OPS-05 | Phase 5 | Pending |
+| OPS-05 | Phase 5 | Complete |
 | HARD-01 | Phase 5 | Pending |
 | HARD-02 | Phase 5 | Pending |
 | HARD-03 | Phase 5 | Pending |
