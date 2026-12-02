@@ -12,6 +12,11 @@
     xvpn_ops_backup_dir: /var/lib/xvpn/rw-panel/backups
     xvpn_ops_work_dir: /var/lib/xvpn/rw-panel/ops-backup-work
   tasks:
+    # The role needs the Panel defaults (image refs, paths), which no role loads in an ops play: load them first,
+    # then the stand values, so the stand values win.
+    - name: Load the Panel role defaults for the backup role
+      ansible.builtin.include_vars: "{{ playbook_dir }}/../../../../roles/panel/defaults/main.yml"
+
     - name: Load the VM-tier Panel values
       ansible.builtin.include_vars: "{{ playbook_dir }}/../vars/panel.yml"
 
@@ -47,11 +52,12 @@
           register: xvpn_ops_backup_timer
           changed_when: false
 
+        # systemd shows the normalized form of the configured calendar "daily"
         - name: Assert the timer is enabled with the configured calendar and Persistent=yes
           ansible.builtin.assert:
             that:
               - xvpn_ops_backup_enabled.stdout | trim == 'enabled'
-              - xvpn_ops_backup_timer.stdout is search('OnCalendar=daily')
+              - xvpn_ops_backup_timer.stdout is search('OnCalendar=[*]-[*]-[*] +00:00:00')
               - xvpn_ops_backup_timer.stdout is search('Persistent=yes')
             fail_msg: "backup timer state: {{ xvpn_ops_backup_enabled.stdout }} / {{ xvpn_ops_backup_timer.stdout }}"
             quiet: true
