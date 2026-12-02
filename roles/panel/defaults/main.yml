@@ -61,3 +61,21 @@ xvpn_panel_api_token_probe_route: /api/nodes
 xvpn_panel_home: "{{ xvpn_podman_rootless_home_root | default('/var/lib/xvpn') }}/{{ xvpn_panel_user }}"
 xvpn_panel_secrets_file: "{{ xvpn_panel_home }}/secrets/panel-secrets.yml"
 xvpn_panel_env_dir: "{{ xvpn_panel_home }}/env"
+
+# Internal constants shared with the backup role's restore staging (Plan 05-06): the keys panel-secrets.yml may hold
+# and the keys that belong to an initialised database. Do not override.
+xvpn_panel_secret_keys:
+  - app_secret
+  - postgres_password
+  - metrics_user
+  - metrics_password
+  - admin_password
+  - gate_path
+  - gate_cookie_name
+  - gate_cookie_value
+xvpn_panel_secret_immutable_keys:
+  - app_secret
+  - postgres_password
+  - metrics_user
+  - metrics_password
+  - admin_password

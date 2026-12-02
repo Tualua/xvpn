@@ -1,0 +1,9 @@
+---
+# Entry point for multi-play playbooks (restore.yml, rollback.yml): include_role with tasks_from expose_defaults and
+# public true makes the defaults of this role visible to the calling play at role-default precedence, so inventory
+# variables and -e still win. It runs nothing on the host.
+# KEEP THIS ENTRY POINT WITHOUT a meta/argument_specs.yml entry: include_role validates the entry point named in
+# tasks_from against its argument_specs, so a spec here would make every restore/rollback include, which passes no
+# inputs, fail validation. scripts/check.sh enforces this.
+- name: Podman rootless | expose the role defaults to the calling play
+  ansible.builtin.meta: noop

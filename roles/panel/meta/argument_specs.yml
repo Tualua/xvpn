@@ -139,3 +139,13 @@ argument_specs:
         description: Directory of the rendered environment files (internal).
         type: str
         default: "{{ xvpn_panel_home }}/env"
+      xvpn_panel_secret_keys:
+        description: Keys panel-secrets.yml may hold (internal constant shared with the restore staging, do not override).
+        type: list
+        elements: str
+        default: [app_secret, postgres_password, metrics_user, metrics_password, admin_password, gate_path, gate_cookie_name, gate_cookie_value]
+      xvpn_panel_secret_immutable_keys:
+        description: Keys that belong to an initialised database (internal constant shared with the restore staging, do not override).
+        type: list
+        elements: str
+        default: [app_secret, postgres_password, metrics_user, metrics_password, admin_password]

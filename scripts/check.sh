@@ -59,6 +59,14 @@ for d in roles/*/; do
   fi
 done
 
+# expose_defaults is a spec-less entry point (include_role validates the entry point named in tasks_from).
+for spec in roles/*/meta/argument_specs.yml; do
+  if grep -Eq '^[[:space:]]+expose_defaults:' "$spec"; then
+    echo "expose_defaults must stay without an argument_specs entry ($(dirname "$(dirname "$spec")"))" >&2
+    exit 1
+  fi
+done
+
 ansible-lint
 
 if [ "$RUN_YAMLLINT" -eq 1 ]; then
