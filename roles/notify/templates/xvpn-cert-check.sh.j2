@@ -20,6 +20,7 @@ probe() {
 
 while read -r address name; do
   [ -n "$address" ] || continue
+  [ "${address#\#}" = "$address" ] || continue
   out=$(probe "$address" "$name")
   if ! grep -q 'BEGIN CERTIFICATE' <<<"$out"; then
     # the daily timer can fire while Traefik is still starting after a reboot: one bounded retry

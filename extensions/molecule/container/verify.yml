@@ -1099,7 +1099,7 @@
     - name: Notify units | assert the targets file lists the Panel and subscription domains
       ansible.builtin.assert:
         that:
-          - (xvpn_verify_cert_targets.content | b64decode).splitlines() | sort == ['127.0.0.1:443 panel.xvpn.test', '127.0.0.1:443 sub.xvpn.test']
+          - (xvpn_verify_cert_targets.content | b64decode).splitlines() | reject('match', '^#') | sort == ['127.0.0.1:443 panel.xvpn.test', '127.0.0.1:443 sub.xvpn.test']
         fail_msg: "cert-targets: {{ xvpn_verify_cert_targets.content | b64decode }}"
         quiet: true
 

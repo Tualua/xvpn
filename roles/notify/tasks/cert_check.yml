@@ -4,6 +4,7 @@
 - name: Notify cert check | write the targets file
   ansible.builtin.copy:
     content: |
+      # address servername
       {% for target in xvpn_notify_cert_targets %}
       {{ target.address }} {{ target.servername }}
       {% endfor %}
