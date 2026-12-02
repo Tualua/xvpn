@@ -313,7 +313,7 @@
             xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['node-image-untagged'] }}"
           when:
             - not (ansible_failed_result.msg | string).startswith('negative case')
-            - "'xvpn_node_image' in (ansible_failed_result.msg | string)"
+            - "'xvpn_node_image' in (ansible_failed_result | to_json)"
 
     # xvpn_negative_case: node-name-short
     - name: Negative case node-name-short
