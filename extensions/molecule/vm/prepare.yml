@@ -100,6 +100,10 @@
         group: root
         mode: "0700"
 
+    # TEST STAND ONLY: loopback HTTP receiver for the failure-hook webhook (Plan 05-04, OPS-05).
+    - name: Start the webhook sink (test stand only)
+      ansible.builtin.include_tasks: ../shared/webhook_sink.yml
+
     - name: Check for an existing AVC marker
       ansible.builtin.stat:
         path: /var/lib/xvpn-molecule/avc_marker

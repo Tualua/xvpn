@@ -1,0 +1,68 @@
+---
+# TEST STAND ONLY: installs and starts the webhook sink (transient unit xvpn-molecule-webhook-sink) on
+# 127.0.0.1:18099. Every POST is logged to /var/lib/xvpn-molecule/webhook.log as "<content-type>TAB<body>".
+# Included from a play with become: the VM stand prepare plays (Plan 05-04, reused by the node-vm stand later).
+- name: Webhook sink | create the state and helper directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ '0700' if item == '/var/lib/xvpn-molecule' else '0755' }}"
+  loop:
+    - /var/lib/xvpn-molecule
+    - /usr/local/libexec/xvpn-molecule
+
+- name: Webhook sink | install the sink
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../shared/files/xvpn_webhook_sink.py"
+    dest: /usr/local/libexec/xvpn-molecule/xvpn_webhook_sink.py
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Webhook sink | make sure the log exists
+  ansible.builtin.file:
+    path: /var/lib/xvpn-molecule/webhook.log
+    state: touch
+    owner: root
+    group: root
+    mode: "0600"
+    modification_time: preserve
+    access_time: preserve
+
+- name: Webhook sink | label the helper directory
+  ansible.builtin.command:
+    argv: [restorecon, -R, /usr/local/libexec/xvpn-molecule]
+  changed_when: false
+
+- name: Webhook sink | check whether the unit is active
+  ansible.builtin.command:
+    argv: [systemctl, is-active, xvpn-molecule-webhook-sink.service]
+  register: xvpn_webhook_sink_active
+  changed_when: false
+  failed_when: false
+
+- name: Webhook sink | start the sink
+  ansible.builtin.command:
+    argv:
+      - systemd-run
+      - --unit
+      - xvpn-molecule-webhook-sink
+      - /usr/bin/python3
+      - -I
+      - /usr/local/libexec/xvpn-molecule/xvpn_webhook_sink.py
+      - --bind
+      - 127.0.0.1
+      - --port
+      - "18099"
+      - --log
+      - /var/lib/xvpn-molecule/webhook.log
+  changed_when: true
+  when: xvpn_webhook_sink_active.stdout | trim != 'active'
+
+- name: Webhook sink | wait for the port
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 18099
+    timeout: 30

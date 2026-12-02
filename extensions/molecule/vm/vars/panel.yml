@@ -8,3 +8,6 @@ xvpn_subscription_domain: sub.xvpn.test
 xvpn_edge_acme_ca: custom
 xvpn_edge_acme_ca_server: https://127.0.0.1:14000/dir
 xvpn_edge_acme_trusted_ca_file: /etc/pebble/certs/pebble.minica.pem
+# Plan 05-04 (OPS-05): failure hooks post to the loopback webhook sink of the test stand (TEST STAND ONLY).
+xvpn_notify_webhook_url: http://127.0.0.1:18099/hook  # xvpn-test-fixture: non-secret
+xvpn_notify_webhook_allow_http: true

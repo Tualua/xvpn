@@ -4,6 +4,10 @@
 - name: Backup ops (OPS-01)
   ansible.builtin.import_playbook: ops/backup.yml
 
+# Plan 05-04: webhook delivery from system and rw-panel user scope, then the backup staleness check.
+- name: Alert ops (OPS-05, OPS-01)
+  ansible.builtin.import_playbook: ops/alerts.yml
+
 - name: Reboot the VM and re-prove the runtime (FND-04)
   hosts: all
   become: true

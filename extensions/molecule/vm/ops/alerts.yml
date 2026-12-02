@@ -1,0 +1,218 @@
+---
+# Plan 05-04 (OPS-05, OPS-01, D-10, D-13): failure hooks reach an external HTTP receiver from the enforcing Panel VM,
+# in system and rw-panel user scope, and the webhook URL never appears at runtime. The receiver is the loopback sink
+# of the test stand (shared/webhook_sink.yml, started by prepare.yml). Imported in side_effect.yml after
+# ops/backup.yml, before the reboot play, so the AVC window of the prepare marker covers it.
+# Path rule: an imported ops file resolves relative paths against <scenario>/ops/, so every scenario path is built
+# from playbook_dir. No role runs here: the stand's literal paths are used.
+- name: Alert ops on the enforcing Panel VM
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+    xvpn_ops_alerts_sink_log: /var/lib/xvpn-molecule/webhook.log
+    xvpn_ops_alerts_home: /var/lib/xvpn/rw-panel
+    xvpn_ops_alerts_text_type: "text/plain; charset=utf-8"
+  tasks:
+    - name: Load the VM-tier Panel values
+      ansible.builtin.include_vars: "{{ playbook_dir }}/../vars/panel.yml"
+
+    - name: Read the uid of the Panel service user
+      ansible.builtin.command:
+        argv: [id, -u, rw-panel]
+      register: xvpn_ops_alerts_uid
+      changed_when: false
+
+    - name: Set the Panel user manager runtime directory
+      ansible.builtin.set_fact:
+        xvpn_ops_alerts_env:
+          XDG_RUNTIME_DIR: "/run/user/{{ xvpn_ops_alerts_uid.stdout | trim }}"
+
+    # System scope: a failed transient unit with the hook posts its line to the sink (OPS-05, D-10, D-13).
+    - name: System hook | record the sink line count
+      ansible.builtin.command:
+        argv: [wc, -l, "{{ xvpn_ops_alerts_sink_log }}"]
+      register: xvpn_ops_alerts_count_system
+      changed_when: false
+
+    - name: System hook | run a failing transient unit with the hook
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - --unit
+          - xvpn-molecule-hook-probe
+          - -p
+          - OnFailure=xvpn-notify@xvpn-molecule-hook-probe.service.service
+          - /bin/false
+      changed_when: true
+
+    - name: System hook | wait for the sink line of the probe
+      ansible.builtin.command:
+        argv: [tail, -n, "+{{ (xvpn_ops_alerts_count_system.stdout.split()[0] | int) + 1 }}", "{{ xvpn_ops_alerts_sink_log }}"]
+      register: xvpn_ops_alerts_sink_system
+      until: "xvpn_ops_alerts_sink_system.stdout is search('xvpn-molecule-hook-probe[.]service: failed [(]result=exit-code[)]')"
+      retries: 30
+      delay: 1
+      changed_when: false
+
+    - name: System hook | assert the content type and the exact line
+      ansible.builtin.assert:
+        that:
+          - >-
+            xvpn_ops_alerts_sink_system.stdout_lines
+            | select('match', '^' ~ xvpn_ops_alerts_text_type ~ '\t[A-Za-z0-9._-]+: xvpn-molecule-hook-probe[.]service: failed [(]result=exit-code[)]$')
+            | list | length >= 1
+        fail_msg: "sink lines of the system probe: {{ xvpn_ops_alerts_sink_system.stdout_lines }}"
+        quiet: true
+
+    - name: System hook | reset the failed probe units
+      ansible.builtin.command:
+        argv: [systemctl, reset-failed, xvpn-molecule-hook-probe.service, "xvpn-notify@xvpn-molecule-hook-probe.service.service"]
+      changed_when: false
+      failed_when: false
+
+    # User scope: the rw-panel hook reads its three companion files next to the curl config (Plan 05-02 user_hook).
+    - name: User hook | stat the companion files
+      ansible.builtin.stat:
+        path: "{{ xvpn_ops_alerts_home }}/secrets/{{ item }}"
+      loop: [notify-webhook.curl, notify-webhook.body, notify-webhook.content-type]
+      register: xvpn_ops_alerts_companions
+
+    - name: User hook | assert the companion files are private and owned by rw-panel
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.pw_name == 'rw-panel'
+          - item.stat.mode == '0600'
+        fail_msg: "{{ item.item }} is missing, not owned by rw-panel or not 0600"
+        quiet: true
+      loop: "{{ xvpn_ops_alerts_companions.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: User hook | record the sink line count
+      ansible.builtin.command:
+        argv: [wc, -l, "{{ xvpn_ops_alerts_sink_log }}"]
+      register: xvpn_ops_alerts_count_user
+      changed_when: false
+
+    - name: User hook | fail the backup service with the database stopped
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_alerts_env }}"
+      block:
+        - name: Stop the database unit
+          ansible.builtin.command:
+            argv: [systemctl, --user, stop, remnawave-db.service]
+          changed_when: true
+
+        - name: Start the backup service, expecting a failure
+          ansible.builtin.command:
+            argv: [systemctl, --user, start, xvpn-panel-backup.service]
+          register: xvpn_ops_alerts_user_start
+          failed_when: false
+          changed_when: true
+      always:
+        - name: Start the Panel backend, which pulls the database unit back
+          ansible.builtin.command:
+            argv: [systemctl, --user, start, remnawave.service]
+          changed_when: true
+
+    - name: User hook | assert the backup service failed
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_alerts_user_start.rc != 0
+        fail_msg: "the backup with a stopped database did not fail"
+        quiet: true
+
+    - name: User hook | wait for the sink line of the backup service
+      ansible.builtin.command:
+        argv: [tail, -n, "+{{ (xvpn_ops_alerts_count_user.stdout.split()[0] | int) + 1 }}", "{{ xvpn_ops_alerts_sink_log }}"]
+      register: xvpn_ops_alerts_sink_user
+      until: "xvpn_ops_alerts_sink_user.stdout is search('xvpn-panel-backup[.]service: failed [(]result=exit-code[)]')"
+      retries: 30
+      delay: 1
+      changed_when: false
+
+    - name: User hook | assert the content type and the exact line
+      ansible.builtin.assert:
+        that:
+          - >-
+            xvpn_ops_alerts_sink_user.stdout_lines
+            | select('match', '^' ~ xvpn_ops_alerts_text_type ~ '\t[A-Za-z0-9._-]+: xvpn-panel-backup[.]service: failed [(]result=exit-code[)]$')
+            | list | length >= 1
+        fail_msg: "sink lines of the user-scope failure: {{ xvpn_ops_alerts_sink_user.stdout_lines }}"
+        quiet: true
+
+    - name: User hook | wait for the backend to answer again
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/auth/status
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+        status_code: 200
+      register: xvpn_ops_alerts_health
+      until: xvpn_ops_alerts_health.status == 200
+      retries: 60
+      delay: 5
+      changed_when: false
+
+    - name: User hook | reset the failed user units
+      ansible.builtin.command:
+        argv: [systemctl, --user, reset-failed, xvpn-panel-backup.service, "xvpn-notify@xvpn-panel-backup.service.service"]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_alerts_env }}"
+      changed_when: false
+      failed_when: false
+
+    # The stopped database restarted the backend unit: re-point the InvocationID that side_effect.yml compares
+    # (same handling as ops/backup.yml).
+    - name: User hook | read the InvocationID of the restarted backend unit
+      ansible.builtin.command:
+        argv: [systemctl, --user, show, -p, InvocationID, --value, remnawave.service]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_alerts_env }}"
+      register: xvpn_ops_alerts_invocation
+      changed_when: false
+      check_mode: false
+
+    - name: User hook | re-point the recorded backend InvocationID
+      ansible.builtin.copy:
+        content: "{{ xvpn_ops_alerts_invocation.stdout | trim }}\n"
+        dest: /var/lib/xvpn-molecule/invocation_backend_after_first_converge
+        owner: root
+        group: root
+        mode: "0600"
+        force: true
+
+    # D-10: the URL lives only in the 0600 curl configs. The patterns use a bracket so that this very command line
+    # (visible in ps and the sudo journal line) never contains the literal sink path 18099/hook.
+    - name: Secrecy | count the sink path in the boot journal
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: set -o pipefail; journalctl -b --no-pager | grep -c '18099/ho[o]k' || true
+      register: xvpn_ops_alerts_journal_hits
+      changed_when: false
+
+    - name: Secrecy | count the sink path in the process arguments
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: set -o pipefail; ps -eo args | grep -c '18099/ho[o]k' || true
+      register: xvpn_ops_alerts_ps_hits
+      changed_when: false
+
+    - name: Secrecy | assert the webhook URL is not exposed at runtime
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_alerts_journal_hits.stdout | trim == '0'
+          - xvpn_ops_alerts_ps_hits.stdout | trim == '0'
+        fail_msg: >-
+          the sink path 18099/hook leaked: journal hits {{ xvpn_ops_alerts_journal_hits.stdout | trim }},
+          process argument hits {{ xvpn_ops_alerts_ps_hits.stdout | trim }}
+        quiet: true
