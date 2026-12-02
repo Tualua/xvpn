@@ -1,0 +1,171 @@
+---
+# Plan 05-11 (OPS-04, D-08): a node ref change records the previous ref in the node host's state file, and
+# playbooks/rollback.yml returns the node to it without any dump and without touching the Panel host. Imported at the
+# end of side_effect.yml, after ops/alerts.yml, with the node present and connected. Path rule: an imported ops file
+# resolves relative paths against <scenario>/ops/, so every scenario path is built from playbook_dir. No role runs here,
+# so the stand's literal paths are used. Heavy file (two nested node converges, about 12 minutes): AlmaLinux legs only.
+- name: Node rollback on the enforcing node VM
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+    xvpn_ops_rb_alias: localhost/xvpn-test/node:3.4.7
+    xvpn_ops_rb_unit: /var/lib/xvpn/rw-node/.config/containers/systemd/remnanode.container
+    xvpn_ops_rb_state: /var/lib/xvpn/state/image-tags.yml
+    xvpn_ops_rb_panel: "{{ groups['remnawave_panel'][0] }}"
+  tasks:
+    - name: Node rollback | end the play on every leg but AlmaLinux
+      ansible.builtin.meta: end_play
+      when: ansible_facts['distribution'] != 'AlmaLinux'
+
+    - name: Node rollback | read the uid of the node service user
+      ansible.builtin.command:
+        argv: [id, -u, rw-node]
+      register: xvpn_ops_rb_uid
+      changed_when: false
+
+    - name: Node rollback | read the deployed node unit
+      ansible.builtin.slurp:
+        src: "{{ xvpn_ops_rb_unit }}"
+      register: xvpn_ops_rb_unit_before
+
+    - name: Node rollback | name the deployed node ref
+      ansible.builtin.set_fact:
+        xvpn_ops_rb_ref_before: "{{ xvpn_ops_rb_unit_before.content | b64decode | regex_search('(?m)^Image=(.+)$', '\\1') | first }}"
+
+    - name: Node rollback | find the archives on the Panel host before the cycle
+      ansible.builtin.find:
+        paths: /var/lib/xvpn/rw-panel/backups
+        patterns: ['^xvpn-panel-.*[.]tar$']
+        use_regex: true
+      delegate_to: "{{ xvpn_ops_rb_panel }}"
+      register: xvpn_ops_rb_archives_before
+
+    - name: Node rollback | tag the deployed image with the alias
+      ansible.builtin.command:
+        argv: [podman, tag, "{{ xvpn_ops_rb_ref_before }}", "{{ xvpn_ops_rb_alias }}"]
+        chdir: /var/lib/xvpn/rw-node
+      become: true
+      become_user: rw-node
+      become_method: ansible.builtin.sudo
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ xvpn_ops_rb_uid.stdout | trim }}"
+      changed_when: true
+
+    - name: Node rollback | converge the node with the alias as the node image
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ playbook_dir }}/../converge.yml"
+        xvpn_nested_limit: remnawave_nodes
+        xvpn_nested_flags:
+          - -e
+          - "xvpn_node_image={{ xvpn_ops_rb_alias }}"
+          - -e
+          - ansible_pipelining=true
+
+    - name: Node rollback | assert the update converge succeeded
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_failed | length == 0
+        fail_msg: "node update converge rc={{ xvpn_nested.rc }}, failed tasks: {{ xvpn_nested_failed }}"
+        quiet: true
+
+    - name: Node rollback | read the node unit and the state file after the update
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - "{{ xvpn_ops_rb_unit }}"
+        - "{{ xvpn_ops_rb_state }}"
+      register: xvpn_ops_rb_after_update
+
+    - name: Node rollback | assert the update recorded the previous ref
+      ansible.builtin.assert:
+        that:
+          - (xvpn_ops_rb_after_update.results[0].content | b64decode) is search('(?m)^Image=' ~ (xvpn_ops_rb_alias | regex_escape) ~ '$')
+          - xvpn_ops_rb_node_state.previous.node == xvpn_ops_rb_ref_before
+          - xvpn_ops_rb_node_state.current.node == xvpn_ops_rb_alias
+          - not (xvpn_ops_rb_node_state.rolled_back | bool)
+        fail_msg: "node update: state {{ xvpn_ops_rb_node_state }}"
+        quiet: true
+      vars:
+        xvpn_ops_rb_node_state: "{{ (xvpn_ops_rb_after_update.results[1].content | b64decode | from_yaml).components.node }}"
+
+    - name: Node rollback | confirmed rollback of the node
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ playbook_dir }}/../../../../playbooks/rollback.yml"
+        xvpn_nested_limit: remnawave_nodes
+        xvpn_nested_flags:
+          - -e
+          - "@{{ playbook_dir }}/../vars/node-vm.yml"
+          - -e
+          - xvpn_rollback_confirm=true
+          - -e
+          - ansible_pipelining=true
+
+    - name: Node rollback | assert the rollback succeeded
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_failed | length == 0
+        fail_msg: "node rollback rc={{ xvpn_nested.rc }}, failed tasks: {{ xvpn_nested_failed }}"
+        quiet: true
+
+    - name: Node rollback | read the node unit and the state file after the rollback
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - "{{ xvpn_ops_rb_unit }}"
+        - "{{ xvpn_ops_rb_state }}"
+      register: xvpn_ops_rb_after_rollback
+
+    - name: Node rollback | find the archives on the Panel host after the cycle
+      ansible.builtin.find:
+        paths: /var/lib/xvpn/rw-panel/backups
+        patterns: ['^xvpn-panel-.*[.]tar$']
+        use_regex: true
+      delegate_to: "{{ xvpn_ops_rb_panel }}"
+      register: xvpn_ops_rb_archives_after
+
+    - name: Node rollback | read the API token on the Panel host
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn/rw-panel/secrets/api-token
+      delegate_to: "{{ xvpn_ops_rb_panel }}"
+      register: xvpn_ops_rb_token
+      no_log: true
+
+    - name: Node rollback | wait for the node to be connected in the Panel
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/nodes
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_ops_rb_token.content | b64decode | trim }}"
+        return_content: true
+      delegate_to: "{{ xvpn_ops_rb_panel }}"
+      register: xvpn_ops_rb_nodes
+      until: >-
+        (xvpn_ops_rb_nodes.json.response | selectattr('name', 'equalto', inventory_hostname) | list | length) == 1
+        and (xvpn_ops_rb_nodes.json.response | selectattr('name', 'equalto', inventory_hostname) | first).isConnected | bool
+      retries: 30
+      delay: 10
+      changed_when: false
+      no_log: true
+
+    - name: Node rollback | assert the node returned to the pinned ref and no archive was created
+      ansible.builtin.assert:
+        that:
+          - (xvpn_ops_rb_after_rollback.results[0].content | b64decode) is search('(?m)^Image=' ~ (xvpn_ops_rb_ref_before | regex_escape) ~ '$')
+          - xvpn_ops_rb_node_state.rolled_back | bool
+          - xvpn_ops_rb_node_state.previous.node == xvpn_ops_rb_ref_before
+          - xvpn_ops_rb_archives_after.files | length == xvpn_ops_rb_archives_before.files | length
+        fail_msg: "node rollback: state {{ xvpn_ops_rb_node_state }}"
+        quiet: true
+      vars:
+        xvpn_ops_rb_node_state: "{{ (xvpn_ops_rb_after_rollback.results[1].content | b64decode | from_yaml).components.node }}"
+
+    - name: Node rollback | show the node state refs (refs only)
+      ansible.builtin.debug:
+        msg: "{{ (xvpn_ops_rb_after_rollback.results[1].content | b64decode | from_yaml).components.node }}"

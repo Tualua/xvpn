@@ -1584,3 +1584,7 @@
 # Plan 05-06 (OPS-05, D-12): the node certificate alert, with the node present and connected again.
 - name: Node alert ops (OPS-05)
   ansible.builtin.import_playbook: ops/alerts.yml
+
+# Plan 05-11 (OPS-04, D-08): the node ref change and its rollback, AlmaLinux legs only.
+- name: Node rollback ops (OPS-04)
+  ansible.builtin.import_playbook: ops/rollback.yml
