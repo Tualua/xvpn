@@ -44,6 +44,16 @@
         regexp: "\\s{{ xvpn_prepare_other_names.split() | first | regex_escape }}(\\s|$)"
         line: "{{ hostvars[xvpn_prepare_other_host]['ansible_facts']['default_ipv4']['address'] }} {{ xvpn_prepare_other_names }}"
 
+# TEST STAND ONLY (Plan 05-06, OPS-05): the failure-hook webhook sink on both VMs. vm/prepare.yml starts it already;
+# the include only checks the unit and starts it when it is missing, so the node-vm stand does not depend on that.
+- name: Webhook sink on both VMs
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Make sure the webhook sink runs
+      ansible.builtin.include_tasks: ../shared/webhook_sink.yml
+
 # Test client and sink (Plan 03-15). The Xray client zip is downloaded once per cache key on the controller (the CI
 # runner restores ~/.cache/xvpn-molecule with actions/cache); get_url verifies the pinned sha256 on every run, so a
 # cache hit skips the network and a corrupted cache file is downloaded again.

@@ -37,8 +37,14 @@
     # D-10: the site of a node is picked from the node domain; STEAL-02: a real 404 page.
     xvpn_edge_decoy_select_key: "{{ xvpn_node_domain }}"
     xvpn_edge_decoy_strict: true
+    # OPS-05, D-12: the daily check probes the self-steal certificate on the loopback TLS entrypoint (never the public 443,
+    # which Xray owns). A decommissioned node gets no target, so the check timer is disabled.
+    xvpn_notify_cert_targets: >-
+      {{ [] if (xvpn_node_state | default('present')) == 'absent'
+         else [{'address': xvpn_edge_https_address, 'servername': xvpn_node_domain}] }}
   roles:
     - xvpn.remnawave.common
+    - xvpn.remnawave.notify
     - xvpn.remnawave.podman_rootless
     - xvpn.remnawave.edge
     - xvpn.remnawave.node

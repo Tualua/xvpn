@@ -24,3 +24,6 @@ xvpn_node_lan_dns:
     servers: [10.77.0.2]
 # No profile override: the scenario uses the profile the role renders (own BLOCK first, LAN-03), enforced by the
 # module on the real Panel. The loopback sink and the public-looking address 198.51.100.20 (prepare.yml) are negatives.
+# Plan 05-06 (OPS-05): failure hooks post to the loopback webhook sink of the test stand (TEST STAND ONLY).
+xvpn_notify_webhook_url: http://127.0.0.1:18099/hook  # xvpn-test-fixture: non-secret
+xvpn_notify_webhook_allow_http: true

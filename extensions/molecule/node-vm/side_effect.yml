@@ -1164,6 +1164,28 @@
         immediate: true
         state: disabled
 
+    - name: Decommission | read the state of the certificate check timer
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, xvpn-cert-check.timer]
+      register: xvpn_se_decommission_timer
+      changed_when: false
+      failed_when: false
+
+    - name: Decommission | read the certificate check targets
+      ansible.builtin.slurp:
+        src: /etc/xvpn/notify/cert-targets
+      register: xvpn_se_decommission_targets
+
+    - name: Decommission | assert the timer and the targets
+      ansible.builtin.assert:
+        that:
+          - xvpn_se_decommission_timer.stdout | trim != 'enabled'
+          - >-
+            (xvpn_se_decommission_targets.content | b64decode).splitlines()
+            | reject('match', '^ *(#|$)') | list | length == 0
+        fail_msg: "the certificate check timer is still enabled or targets remain after the decommission"
+        quiet: true
+
 - name: Decommission, the Panel is clean
   hosts: remnawave_panel
   become: true
@@ -1300,6 +1322,26 @@
         - { key: /var/lib/xvpn-molecule/remnanode_invocation, value: "{{ xvpn_node_state_invocation }}" }
       loop_control:
         label: "{{ item.key }}"
+
+    - name: Re-register | read the state of the certificate check timer
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, xvpn-cert-check.timer]
+      register: xvpn_se_reregister_timer
+      changed_when: false
+      failed_when: false
+
+    - name: Re-register | read the certificate check targets
+      ansible.builtin.slurp:
+        src: /etc/xvpn/notify/cert-targets
+      register: xvpn_se_reregister_targets
+
+    - name: Re-register | assert the timer and the targets
+      ansible.builtin.assert:
+        that:
+          - xvpn_se_reregister_timer.stdout | trim == 'enabled'
+          - xvpn_node_domain in (xvpn_se_reregister_targets.content | b64decode)
+        fail_msg: "the certificate check timer is not enabled again after the re-registration"
+        quiet: true
 
 - name: Re-register, the Panel holds a new connected node
   hosts: remnawave_panel
@@ -1538,3 +1580,7 @@
             argv: [systemctl, stop, xvpn-molecule-a1-http, xvpn-molecule-a1-dns]
           changed_when: false
           failed_when: false
+
+# Plan 05-06 (OPS-05, D-12): the node certificate alert, with the node present and connected again.
+- name: Node alert ops (OPS-05)
+  ansible.builtin.import_playbook: ops/alerts.yml
