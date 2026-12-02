@@ -194,17 +194,56 @@
       changed_when: false
       no_log: true
 
-    - name: Restore | the subscription page answers through Traefik
+    # The page answers a non-browser request for an unknown id by closing the socket (Traefik 502), so the page is
+    # judged by its unit, by the token it holds being accepted by the Panel API, and by the route not falling through
+    # to Traefik's 404 (the authenticated lookup is verify_subpage's probe B after the reboot).
+    - name: Restore | wait for the subscription page unit
+      ansible.builtin.command:
+        argv: [systemctl, --user, is-active, remnawave-subscription-page.service]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_restore_env }}"
+      register: xvpn_ops_restore_sub_unit
+      until: xvpn_ops_restore_sub_unit.stdout | trim == 'active'
+      retries: 24
+      delay: 5
+      changed_when: false
+      failed_when: xvpn_ops_restore_sub_unit.stdout | trim != 'active'
+
+    - name: Restore | read the token held by the subscription page
+      ansible.builtin.command:
+        cmd: podman exec remnawave-subscription-page printenv REMNAWAVE_API_TOKEN
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_restore_env }}"
+      register: xvpn_ops_restore_held
+      changed_when: false
+      no_log: true
+
+    - name: Restore | the token of the subscription page is accepted by the Panel API
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/nodes
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_ops_restore_held.stdout | trim }}"
+        status_code: 200
+      changed_when: false
+      no_log: true
+
+    - name: Restore | the subscription domain is routed to the page through Traefik
       ansible.builtin.uri:
         url: https://sub.xvpn.test/
         validate_certs: false
         use_proxy: false
-        status_code: [-1, 200, 301, 302, 400, 401, 403, 404, 500, 502, 503, 504]
+        status_code: [-1, 200, 400, 401, 403, 404, 500, 502, 503, 504]
       register: xvpn_ops_restore_sub
-      until: xvpn_ops_restore_sub.status | default(-1) in [200, 301, 302, 400, 401, 403, 404]
+      until: xvpn_ops_restore_sub.status | default(-1) in [200, 502]
       retries: 24
       delay: 5
-      failed_when: xvpn_ops_restore_sub.status | default(-1) not in [200, 301, 302, 400, 401, 403, 404]
+      failed_when: xvpn_ops_restore_sub.status | default(-1) not in [200, 502]
       changed_when: false
 
     # The restore leaves the declared state: the converge reports no changed task.
