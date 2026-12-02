@@ -25,7 +25,7 @@
   vars:
     ansible_pipelining: true
     xvpn_ops_nh_dir: /var/lib/xvpn/rw-panel/backups
-    xvpn_ops_nh_secrets: /var/lib/xvpn/rw-panel/secrets/panel-secrets.yml
+    xvpn_ops_nh_panel_file: /var/lib/xvpn/rw-panel/secrets/panel-secrets.yml
     xvpn_ops_nh_work: "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') | default('/tmp', true) }}/restore"
     xvpn_ops_nh_playbook: "{{ playbook_dir }}/../../../../playbooks/restore.yml"
     xvpn_ops_nh_flags:
@@ -114,7 +114,7 @@
 
     - name: New-host restore | record the secrets checksum before the loss
       ansible.builtin.stat:
-        path: "{{ xvpn_ops_nh_secrets }}"
+        path: "{{ xvpn_ops_nh_panel_file }}"
         checksum_algorithm: sha256
       register: xvpn_ops_nh_secrets_before
 
@@ -194,7 +194,7 @@
         path: "{{ item }}"
         checksum_algorithm: sha256
       loop:
-        - "{{ xvpn_ops_nh_secrets }}"
+        - "{{ xvpn_ops_nh_panel_file }}"
         - /var/lib/xvpn/rw-panel/secrets/admin-url
       register: xvpn_ops_nh_after
 
@@ -379,7 +379,7 @@
     # the case only after the successful new-host restore above.
     - name: Restore-secrets-mismatch | stat the host secrets file
       ansible.builtin.stat:
-        path: "{{ xvpn_ops_nh_secrets }}"
+        path: "{{ xvpn_ops_nh_panel_file }}"
       register: xvpn_ops_nh_mismatch_stat
 
     - name: Restore-secrets-mismatch | guard the case order
@@ -451,7 +451,7 @@
 
     - name: New-host restore | hand-off, stat the secrets file
       ansible.builtin.stat:
-        path: "{{ xvpn_ops_nh_secrets }}"
+        path: "{{ xvpn_ops_nh_panel_file }}"
         checksum_algorithm: sha256
       register: xvpn_ops_nh_secrets_final
 
