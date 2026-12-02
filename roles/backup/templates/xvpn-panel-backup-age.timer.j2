@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+[Unit]
+Description=xvpn Panel backup freshness check, hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

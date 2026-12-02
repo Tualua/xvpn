@@ -4,6 +4,8 @@
 # Archive xvpn-panel-<UTC timestamp>[-pre-update].tar holds exactly: db.dump (pg_dump custom format),
 # panel-secrets.yml and manifest.yml (format: 1). This layout is the restore contract.
 # Usage: xvpn-panel-backup [--kind scheduled|pre-update]; the last stdout line is the archive file name.
+#        xvpn-panel-backup --check-age; exits 1 when the newest scheduled archive is older than MAX_AGE_HOURS
+#        (the deploy marker .deployed stands in before the first archive exists), for the hourly age service.
 #
 # Authentication (RESEARCH A7): pg_dump runs inside remnawave-db over the container-local socket. With local
 # trust in pg_hba the password is ignored; with scram it is used. The password comes from the 0600 EnvironmentFile
@@ -15,6 +17,7 @@ umask 077
 BACKUP_DIR={{ xvpn_backup_dir | quote }}
 KEEP={{ xvpn_backup_keep | int }}
 KEEP_PRE_UPDATE={{ xvpn_backup_keep_pre_update | int }}
+MAX_AGE_HOURS={{ xvpn_backup_max_age_hours | int }}
 SECRETS_FILE={{ xvpn_panel_secrets_file | default(xvpn_backup_dir | dirname ~ '/secrets/panel-secrets.yml') | quote }}
 PG_ENV_FILE={{ xvpn_backup_pg_env_file | quote }}
 PG_USER={{ xvpn_panel_postgres_user | default('remnawave') | quote }}
@@ -26,14 +29,19 @@ IMAGE_SUBPAGE={{ xvpn_panel_subscription_image | default('unknown') | quote }}
 POSTGRES_MAJOR={{ (xvpn_panel_postgres_image | default('postgres:0')).split(':')[-1] | regex_search('^[0-9]+') | default('0', true) | quote }}
 
 KIND=scheduled
+CHECK_AGE=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --kind)
       KIND="${2:-}"
       shift 2 || { echo "xvpn-panel-backup: --kind needs a value" >&2; exit 2; }
       ;;
+    --check-age)
+      CHECK_AGE=1
+      shift
+      ;;
     *)
-      echo "usage: xvpn-panel-backup [--kind scheduled|pre-update]" >&2
+      echo "usage: xvpn-panel-backup [--kind scheduled|pre-update | --check-age]" >&2
       exit 2
       ;;
   esac
@@ -47,6 +55,28 @@ esac
 if [ ! -d "$BACKUP_DIR" ]; then
   echo "xvpn-panel-backup: backup directory $BACKUP_DIR is missing" >&2
   exit 1
+fi
+if [ "$CHECK_AGE" -eq 1 ]; then
+  NEWEST="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'xvpn-panel-*Z.tar' -printf '%f\n' | sort | tail -n 1)"
+  if [ -n "$NEWEST" ]; then
+    REF="$BACKUP_DIR/$NEWEST"
+    WHAT="newest scheduled archive $NEWEST"
+  elif [ -f "$BACKUP_DIR/.deployed" ]; then
+    REF="$BACKUP_DIR/.deployed"
+    WHAT="deploy marker (no archive yet)"
+  else
+    logger -t xvpn-panel-backup -p user.err "no backup and no deploy marker in $BACKUP_DIR" || true
+    echo "xvpn-panel-backup: no backup and no deploy marker in $BACKUP_DIR" >&2
+    exit 1
+  fi
+  AGE_SECONDS=$(( $(date +%s) - $(stat -c %Y "$REF") ))
+  if [ "$AGE_SECONDS" -gt $((MAX_AGE_HOURS * 3600)) ]; then
+    MSG="backup is stale: $WHAT is $((AGE_SECONDS / 3600)) h old, the limit is $MAX_AGE_HOURS h"
+    logger -t xvpn-panel-backup -p user.err "$MSG" || true
+    echo "xvpn-panel-backup: $MSG" >&2
+    exit 1
+  fi
+  exit 0
 fi
 if [ ! -r "$PG_ENV_FILE" ]; then
   echo "xvpn-panel-backup: cannot read $PG_ENV_FILE" >&2

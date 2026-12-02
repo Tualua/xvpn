@@ -23,6 +23,15 @@ argument_specs:
         description: systemd OnCalendar expression of the dump timer, a single line.
         type: str
         default: daily
+      xvpn_backup_max_age_hours:
+        description: >-
+          Hours after which the newest scheduled archive counts as stale; the hourly system service
+          xvpn-panel-backup-age then fails and raises the failure hook. Before the first archive the age is measured
+          from the deploy marker written when this role first ran (on an upgraded installation that is the upgrade
+          time, not the last real dump). At least 1. Coupled to xvpn_backup_calendar: keep it above two calendar
+          intervals (the default 50 is two daily intervals plus slack) and lower it when the calendar is hourly.
+        type: int
+        default: 50
       xvpn_backup_activate:
         description: Reload the user manager and enable the timer; false only renders the files.
         type: bool

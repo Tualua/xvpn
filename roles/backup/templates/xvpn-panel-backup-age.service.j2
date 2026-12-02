@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+[Unit]
+Description=xvpn Panel backup freshness check
+OnFailure=xvpn-notify@%n.service
+
+[Service]
+Type=oneshot
+User={{ xvpn_backup_panel_user }}
+ExecStart=/usr/local/sbin/xvpn-panel-backup --check-age

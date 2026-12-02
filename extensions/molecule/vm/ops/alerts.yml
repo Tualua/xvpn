@@ -216,3 +216,117 @@
           the sink path 18099/hook leaked: journal hits {{ xvpn_ops_alerts_journal_hits.stdout | trim }},
           process argument hits {{ xvpn_ops_alerts_ps_hits.stdout | trim }}
         quiet: true
+
+    # Backup staleness (OPS-01, PITFALLS 17, D-13). This case stays the LAST case of the file that mutates archive
+    # mtimes: it records them, ages them, and restores them at the end so later ops files see the originals. The
+    # system age service runs as rw-panel and reads the 0700 backup directory under the Panel home (flagged
+    # SELinux assumption: the AVC check of the three vm legs covers it).
+    - name: Backup age | list the scheduled archives
+      ansible.builtin.find:
+        paths: /var/lib/xvpn/rw-panel/backups
+        patterns: ["xvpn-panel-*Z.tar"]
+      register: xvpn_ops_alerts_age_archives
+
+    - name: Backup age | stat the deploy marker
+      ansible.builtin.stat:
+        path: /var/lib/xvpn/rw-panel/backups/.deployed
+      register: xvpn_ops_alerts_age_marker
+
+    - name: Backup age | assert the deploy marker exists
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_alerts_age_marker.stat.exists
+          - xvpn_ops_alerts_age_marker.stat.pw_name == 'rw-panel'
+          - xvpn_ops_alerts_age_marker.stat.mode == '0600'
+        fail_msg: "the deploy marker .deployed is missing, not owned by rw-panel or not 0600"
+        quiet: true
+
+    - name: Backup age | record the original mtimes
+      ansible.builtin.set_fact:
+        xvpn_ops_alerts_age_recorded: >-
+          {{ (xvpn_ops_alerts_age_archives.files | map(attribute='path') | zip(xvpn_ops_alerts_age_archives.files | map(attribute='mtime') | map('int')) | list)
+             + [['/var/lib/xvpn/rw-panel/backups/.deployed', xvpn_ops_alerts_age_marker.stat.mtime | int]] }}
+
+    - name: Backup age | the aged and fresh cases
+      block:
+        - name: Backup age | age every scheduled archive and the marker by three days
+          ansible.builtin.command:
+            argv: [touch, -d, "-3 days", "{{ item[0] }}"]
+          become: true
+          become_user: rw-panel
+          become_method: ansible.builtin.sudo
+          loop: "{{ xvpn_ops_alerts_age_recorded }}"
+          loop_control:
+            label: "{{ item[0] | basename }}"
+          changed_when: true
+
+        - name: Backup age | record the sink line count
+          ansible.builtin.command:
+            argv: [wc, -l, "{{ xvpn_ops_alerts_sink_log }}"]
+          register: xvpn_ops_alerts_count_age
+          changed_when: false
+
+        - name: Backup age | start the age service, expecting a failure
+          ansible.builtin.command:
+            argv: [systemctl, start, xvpn-panel-backup-age.service]
+          register: xvpn_ops_alerts_age_stale
+          failed_when: false
+          changed_when: true
+
+        - name: Backup age | assert the age service failed on the aged archives
+          ansible.builtin.assert:
+            that:
+              - xvpn_ops_alerts_age_stale.rc != 0
+            fail_msg: "the age service succeeded although every archive is three days old"
+            quiet: true
+
+        - name: Backup age | wait for the sink line of the age service
+          ansible.builtin.command:
+            argv: [tail, -n, "+{{ (xvpn_ops_alerts_count_age.stdout.split()[0] | int) + 1 }}", "{{ xvpn_ops_alerts_sink_log }}"]
+          register: xvpn_ops_alerts_sink_age
+          until: "xvpn_ops_alerts_sink_age.stdout is search('xvpn-panel-backup-age[.]service: failed [(]result=exit-code[)]')"
+          retries: 30
+          delay: 1
+          changed_when: false
+
+        - name: Backup age | assert the content type and the exact line
+          ansible.builtin.assert:
+            that:
+              - >-
+                xvpn_ops_alerts_sink_age.stdout_lines
+                | select('match', '^' ~ xvpn_ops_alerts_text_type ~ '\t[A-Za-z0-9._-]+: xvpn-panel-backup-age[.]service: failed [(]result=exit-code[)]$')
+                | list | length >= 1
+            fail_msg: "sink lines of the age failure: {{ xvpn_ops_alerts_sink_age.stdout_lines }}"
+            quiet: true
+
+        - name: Backup age | reset the failed age units
+          ansible.builtin.command:
+            argv: [systemctl, reset-failed, xvpn-panel-backup-age.service, "xvpn-notify@xvpn-panel-backup-age.service.service"]
+          changed_when: false
+          failed_when: false
+
+        - name: Backup age | run a fresh backup in the user manager
+          ansible.builtin.command:
+            argv: [systemctl, --user, start, xvpn-panel-backup.service]
+          become: true
+          become_user: rw-panel
+          become_method: ansible.builtin.sudo
+          environment: "{{ xvpn_ops_alerts_env }}"
+          changed_when: true
+
+        - name: Backup age | the age service succeeds after the fresh backup
+          ansible.builtin.command:
+            argv: [systemctl, start, xvpn-panel-backup-age.service]
+          changed_when: false
+      always:
+        - name: Backup age | restore the recorded mtimes of the files that still exist
+          ansible.builtin.command:
+            argv: [touch, -d, "@{{ item[1] }}", "{{ item[0] }}"]
+            removes: "{{ item[0] }}"
+          become: true
+          become_user: rw-panel
+          become_method: ansible.builtin.sudo
+          loop: "{{ xvpn_ops_alerts_age_recorded }}"
+          loop_control:
+            label: "{{ item[0] | basename }}"
+          changed_when: true

@@ -5,10 +5,11 @@
     that:
       - xvpn_backup_keep | int >= 1
       - xvpn_backup_keep_pre_update | int >= 1
+      - xvpn_backup_max_age_hours | int >= 1
       - xvpn_backup_calendar | string | length > 0
       - xvpn_backup_calendar | string is regex('^[ -~]+$')
     fail_msg: >-
-      xvpn_backup_keep and xvpn_backup_keep_pre_update must be at least 1 and xvpn_backup_calendar must be a
+      xvpn_backup_keep, xvpn_backup_keep_pre_update and xvpn_backup_max_age_hours must be at least 1 and xvpn_backup_calendar must be a
       single-line printable ASCII systemd calendar expression
     quiet: true
 
@@ -77,4 +78,48 @@
   become_method: ansible.builtin.sudo
   environment:
     XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][1] }}"
+  when: xvpn_backup_activate | bool
+
+# OPS-01 / PITFALLS 17: a backup that silently stops (user timer disabled, linger lost) is noticed by a SYSTEM timer,
+# which keeps firing when the Panel user manager is broken. Before the first archive the age is measured from the
+# deploy marker; force false keeps the first deploy time on re-runs.
+- name: Backup | write the deploy marker
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ xvpn_backup_dir }}/.deployed"
+    owner: "{{ xvpn_backup_panel_user }}"
+    group: "{{ xvpn_backup_panel_user }}"
+    mode: "0600"
+    force: false
+
+- name: Backup | install the age check service
+  ansible.builtin.template:
+    src: xvpn-panel-backup-age.service.j2
+    dest: /etc/systemd/system/xvpn-panel-backup-age.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: xvpn_backup_age_service
+
+- name: Backup | install the age check timer
+  ansible.builtin.template:
+    src: xvpn-panel-backup-age.timer.j2
+    dest: /etc/systemd/system/xvpn-panel-backup-age.timer
+    owner: root
+    group: root
+    mode: "0644"
+  register: xvpn_backup_age_timer
+
+- name: Backup | reload systemd for the age check units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when:
+    - xvpn_backup_activate | bool
+    - xvpn_backup_age_service is changed or xvpn_backup_age_timer is changed
+
+- name: Backup | enable and start the age check timer
+  ansible.builtin.systemd_service:
+    name: xvpn-panel-backup-age.timer
+    enabled: true
+    state: started
   when: xvpn_backup_activate | bool

@@ -9,5 +9,10 @@ xvpn_backup_keep: 7
 xvpn_backup_keep_pre_update: 3
 # systemd OnCalendar expression of the dump timer.
 xvpn_backup_calendar: daily
+# A scheduled archive older than this many hours (or, before the first archive, a deploy marker older than this)
+# makes the hourly xvpn-panel-backup-age system service fail and raise the failure hook. Coupled to
+# xvpn_backup_calendar: keep it above two calendar intervals (50 h = two daily intervals plus slack); an operator who
+# moves the calendar to hourly lowers this value too.
+xvpn_backup_max_age_hours: 50
 # Reload and enable the user timer; false renders only (container tier).
 xvpn_backup_activate: "{{ xvpn_panel_activate | default(true) }}"
