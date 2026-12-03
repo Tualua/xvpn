@@ -89,7 +89,7 @@ human_verification:
 | molecule-node-vm 4 ноги (alma10, rocky10, oracle10, alma10-core222) на f3108ad | success; idempotence changed=0 |
 | gate (docs, примеры, переменные) на ea6a810 | success |
 | Роли/playbooks/extensions после f3108ad | менялись только argument_specs (3fac3e0), VM-тир на них не перезапускался: низкий риск |
-| Локальный `scripts/check.sh` | запущен, не дождался завершения; опираюсь на CI gate |
+| Локальный `scripts/check.sh` | OK (exit 0) |
 
 ### Необходима проверка человеком
 
