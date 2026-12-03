@@ -93,7 +93,7 @@
 ### Documentation (DOC)
 
 - [x] **DOC-01**: README на английском с quickstart; ключевые гайды продублированы на русском
-- [ ] **DOC-02**: Примеры inventory/playbook (Panel + 1 LAN-нода; несколько нод описаны в документации, Ф5 D-20) и пример vault-файла
+- [x] **DOC-02**: Примеры inventory/playbook (Panel + 1 LAN-нода; несколько нод описаны в документации, Ф5 D-20) и пример vault-файла
 - [x] **DOC-03**: Справочник переменных генерируется из `argument_specs`
 - [x] **DOC-04**: Токены и ключи не выводятся в логи (`no_log`); реальные секреты не хранятся в репозитории, placeholder'ы отвергаются assert'ом
 
@@ -186,7 +186,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | QA-05 | Phase 2 | Complete |
 | QA-06 | Phase 5 | Complete |
 | DOC-01 | Phase 5 | Complete |
-| DOC-02 | Phase 5 | Pending |
+| DOC-02 | Phase 5 | Complete |
 | DOC-03 | Phase 5 | Complete |
 | DOC-04 | Phase 2 | Complete |
 
