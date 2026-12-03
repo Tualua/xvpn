@@ -4,16 +4,16 @@ milestone: v1.0
 current_phase: 05
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: executing
-stopped_at: Completed 05-12-PLAN.md
-last_updated: "2026-12-02T23:17:53.120Z"
+stopped_at: Completed 05-13-PLAN.md
+last_updated: "2026-12-03T01:26:56.357Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 05 execution started
-state_head: 9272a074de46942a983c548be72f7e27d8d37d8c
+state_head: 1e2f1f2faad7b584fffebda5ade9ecc81246205c
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 62
-  completed_plans: 56
+  completed_plans: 57
 ---
 
 # Project State
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 05 (Эксплуатация, hardening и готовность к публикации) — EXECUTING
-Plan: 13 of 18
+Plan: 14 of 18
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 05 execution started
 
@@ -186,6 +186,7 @@ Recent decisions affecting current work:
 - [Phase 05]: pre_update includes script.yml before the dump; no skip variable for a stopped DB; image state file written only when the component entry changes
 - [Phase 05]: 05-11: rollback.yml computes a per-host rollback set from the state file; hosts or components without an un-rolled-back previous ref never block, a run with an empty set on every host refuses
 - [Phase 5]: 05-12: SSH lockout guard stays strict (no assume-key-auth variable); toggle false means not managed
+- [Phase 05]: 05-13: VM prepare pre-installs fail2ban before semodule -DB (fail2ban-selinux rebuilds policy)
 
 ### Pending Todos
 
@@ -231,6 +232,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T23:17:52.155Z
-Stopped at: Completed 05-12-PLAN.md
+Last session: 2026-12-03T01:26:53.814Z
+Stopped at: Completed 05-13-PLAN.md
 Resume file: None

@@ -77,7 +77,7 @@
 ### Hardening (HARD)
 
 - [x] **HARD-01**: SSH ужесточается через drop-in с валидацией `sshd -t` без риска потерять доступ
-- [ ] **HARD-02**: fail2ban (EPEL) защищает SSH с firewalld-action
+- [x] **HARD-02**: fail2ban (EPEL) защищает SSH с firewalld-action
 - [ ] **HARD-03**: dnf-automatic применяет security-обновления автоматически
 - [ ] **HARD-04**: Каждый под-компонент hardening включается/выключается отдельной переменной
 
@@ -176,7 +176,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | OPS-04 | Phase 5 | Complete |
 | OPS-05 | Phase 5 | Complete |
 | HARD-01 | Phase 5 | Complete |
-| HARD-02 | Phase 5 | Pending |
+| HARD-02 | Phase 5 | Complete |
 | HARD-03 | Phase 5 | Pending |
 | HARD-04 | Phase 5 | Pending |
 | QA-01 | Phase 1 | Complete |
