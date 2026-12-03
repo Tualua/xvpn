@@ -86,9 +86,9 @@
 - [x] **QA-01**: Каждая роль проходит ansible-lint и yamllint в CI
 - [x] **QA-02**: Molecule: быстрый контейнерный тир (синтаксис, шаблоны, идемпотентность) для каждой роли
 - [x] **QA-03**: Molecule: VM-тир на Alma/Rocky 10 с SELinux enforcing, проверкой нуля AVC, идемпотентности и перезагрузки
-- [ ] **QA-04**: Повторный прогон полного playbook даёт `changed=0`
+- [x] **QA-04**: Повторный прогон полного playbook даёт `changed=0`
 - [x] **QA-05**: CI использует Pebble (или LE staging), никогда не обращаясь к production Let's Encrypt
-- [ ] **QA-06**: CI-матрица покрывает ansible-core 2.21 и 2.22
+- [x] **QA-06**: CI-матрица покрывает ansible-core 2.21 и 2.22
 
 ### Documentation (DOC)
 
@@ -182,9 +182,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | QA-01 | Phase 1 | Complete |
 | QA-02 | Phase 1 | Complete |
 | QA-03 | Phase 1 | Complete |
-| QA-04 | Phase 5 | Pending |
+| QA-04 | Phase 5 | Complete |
 | QA-05 | Phase 2 | Complete |
-| QA-06 | Phase 5 | Pending |
+| QA-06 | Phase 5 | Complete |
 | DOC-01 | Phase 5 | Pending |
 | DOC-02 | Phase 5 | Pending |
 | DOC-03 | Phase 5 | Pending |
