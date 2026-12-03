@@ -1,0 +1,18 @@
+---
+# Values shared by every host. Secrets are references to vault variables (see vault.yml.example).
+
+# One ACME account for every host (Panel and nodes).
+xvpn_edge_acme_email: admin@example.com
+# staging gives untrusted test certificates and avoids Let's Encrypt rate limits.
+# Switch to production once the first run is green:  xvpn_edge_acme_ca: production
+xvpn_edge_acme_ca: staging
+
+# Failure notifications (webhook). Empty disables the webhook; the value must be an https URL.
+xvpn_notify_webhook_url: "{{ vault_xvpn_notify_webhook_url | default('') }}"
+
+# Host hardening is on by default. Uncomment a line to opt out of a component.
+# xvpn_hardening_ssh_enabled: false
+# xvpn_hardening_fail2ban_enabled: false
+# xvpn_hardening_dnf_automatic_enabled: false
+# Addresses fail2ban never bans: put the operator and controller addresses here.
+# xvpn_hardening_fail2ban_ignoreip: ["198.51.100.5"]

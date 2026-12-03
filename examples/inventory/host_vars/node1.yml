@@ -1,0 +1,16 @@
+---
+# Reality self-steal domain of this node: its own A record, ports 80 and 443 free.
+xvpn_node_domain: node1.example.com
+# Two-letter country code shown in the Panel (XX when unknown).
+xvpn_node_country_code: XX
+# Label of the client entry in subscriptions (default: the inventory name).
+# xvpn_node_host_remark: "Node 1"
+
+# LAN behind the node, reachable by the trusted squad only. IPv4 only in v1; the node's own
+# addresses stay blocked even when they lie inside the subnet. An empty list disables LAN access.
+xvpn_node_lan_cidrs:
+  - 192.168.10.0/24
+# Internal names are resolved only by the declared servers.
+xvpn_node_lan_dns:
+  - domains: [corp.example]
+    servers: [192.168.10.53]

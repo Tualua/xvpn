@@ -1,0 +1,5 @@
+---
+# Copy to group_vars/all/vault.yml and encrypt:  ansible-vault create group_vars/all/vault.yml
+# Replace every value. The roles refuse the placeholders if they are left unchanged.
+vault_xvpn_notify_webhook_url: "<from vault>"
+vault_xvpn_panel_admin_password: "<from vault>"

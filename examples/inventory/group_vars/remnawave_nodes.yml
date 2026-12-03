@@ -1,0 +1,7 @@
+---
+# Internal squads that receive the node inbound (created when missing, never deleted).
+xvpn_node_squads:
+  - Default-Squad
+# Uncomment when the Panel reaches the nodes from another address than xvpn_public_ip
+# (IPv4 addresses or CIDRs only).
+# xvpn_node_panel_sources: ["203.0.113.10"]

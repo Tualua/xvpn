@@ -1,0 +1,14 @@
+---
+# Install with:  ansible-galaxy collection install -r requirements.yml
+# Dependencies are pinned to the exact versions the collection is tested with.
+collections:
+  - name: xvpn.remnawave
+    version: 0.1.0
+  - name: fedora.linux_system_roles
+    version: 2.5.0
+  - name: ansible.posix
+    version: 2.2.2
+  - name: community.general
+    version: 14.0.1
+  - name: containers.podman
+    version: 1.21.2

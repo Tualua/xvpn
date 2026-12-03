@@ -1,0 +1,5 @@
+---
+# Run:  ansible-playbook -i inventory/hosts.yml site.yml --ask-vault-pass
+# Panel first, then the nodes (they register themselves through the Panel API).
+- name: Remnawave Panel and nodes
+  ansible.builtin.import_playbook: xvpn.remnawave.site

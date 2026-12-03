@@ -1,0 +1,9 @@
+---
+xvpn_panel_domain: panel.example.com
+xvpn_subscription_domain: sub.example.com
+# Empty: a password is generated on the first run and kept on the host.
+xvpn_panel_admin_password: "{{ vault_xvpn_panel_admin_password | default('') }}"
+
+# Database backup (daily timer by default). Uncomment to change.
+# xvpn_backup_keep: 7
+# xvpn_backup_calendar: "*-*-* 03:15:00"
