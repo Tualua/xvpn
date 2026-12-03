@@ -5,10 +5,10 @@ current_phase: 05
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: verifying
 stopped_at: Completed 05-18-PLAN.md
-last_updated: "2026-12-03T06:30:02.682Z"
+last_updated: "2026-12-03T08:03:46.519Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 05 execution started
-state_head: 60286abba92ea36293656b84aa5da1af162b9471
+state_head: 1b65e33e7a9a60e8721f62217021c733cdae8832
 progress:
   total_phases: 5
   completed_phases: 4
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 Phase: 05 (Эксплуатация, hardening и готовность к публикации) — EXECUTING
 Plan: 18 of 18
 Status: Phase complete — ready for verification
-Last activity: 2026-12-02 — Phase 05 execution started
+Last activity: 2026-12-03 - Completed quick task 261203-a71: Fix WR-03: bound cert-check network calls with a timeout
 
 Progress: [████████░░] 80%
 
@@ -229,6 +229,7 @@ None yet.
 | 11 | Preflight argument_specs default lists OracleLinux (review WR-02) | 2026-11-27 | a7d502a | — |
 | 12 | ci(gate): run gate/gitleaks on every push, lint and Molecule keep the skip (WR-01) | 2026-11-28 | f6f6786 | — |
 | 261130-fwi | Refuse any DNS path in a profile override when no LAN DNS is declared (phase 04 auditor observation) | 2026-11-30 | 42d55ba | [261130-fwi-close-security-auditor-observation-confi](./quick/261130-fwi-close-security-auditor-observation-confi/) |
+| 261203-a71 | Fix WR-03: bound cert-check network calls with a timeout | 2026-12-03 | 1b65e33 | [261203-a71-fix-wr-03-bound-cert-check-network-calls](./quick/261203-a71-fix-wr-03-bound-cert-check-network-calls/) |
 
 ## Deferred Items
 
