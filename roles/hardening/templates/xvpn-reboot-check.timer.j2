@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=xvpn pending reboot check
+
+[Timer]
+OnCalendar={{ xvpn_hardening_reboot_check_calendar }}
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

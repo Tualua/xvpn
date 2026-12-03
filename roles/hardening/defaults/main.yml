@@ -16,3 +16,10 @@ xvpn_hardening_fail2ban_findtime: "10m"
 xvpn_hardening_fail2ban_bantime: "1h"
 # Extra addresses/CIDRs never banned (loopback is always ignored). Put the ranges you administer from here.
 xvpn_hardening_fail2ban_ignoreip: []
+
+# dnf-automatic: security updates only, applied without a reboot (HARD-03, D-18, D-13). false means "not managed".
+xvpn_hardening_dnf_automatic_enabled: true
+# never: the host is never rebooted by this role and a daily check (xvpn-reboot-check) raises the failure hook while a
+# reboot is pending. when-needed: dnf-automatic reboots the host itself after an update that needs it; no daily check.
+xvpn_hardening_dnf_automatic_reboot: never
+xvpn_hardening_reboot_check_calendar: daily

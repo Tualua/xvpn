@@ -153,3 +153,78 @@
       register: xvpn_verify_f2b_sendmail
       changed_when: false
       failed_when: xvpn_verify_f2b_sendmail.rc == 0
+
+- name: Verify dnf-automatic
+  when: xvpn_hardening_dnf_automatic_enabled | default(true) | bool
+  block:
+    - name: Read the enablement of the update timer and the reboot check timer
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, "{{ item }}"]
+      loop: [dnf-automatic.timer, xvpn-reboot-check.timer]
+      register: xvpn_verify_dnf_enabled
+      changed_when: false
+
+    - name: Assert both timers are enabled
+      ansible.builtin.assert:
+        that:
+          - item.stdout | trim == 'enabled'
+        fail_msg: "{{ item.item }} is {{ item.stdout }}"
+        quiet: true
+      loop: "{{ xvpn_verify_dnf_enabled.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Read the failure hook of the update service
+      ansible.builtin.command:
+        argv: [systemctl, show, -p, OnFailure, dnf-automatic.service]
+      register: xvpn_verify_dnf_onfailure
+      changed_when: false
+
+    - name: Show the failure hook of the update service
+      ansible.builtin.debug:
+        msg: "{{ xvpn_verify_dnf_onfailure.stdout }}"
+
+    - name: Assert the failure hook is attached
+      ansible.builtin.assert:
+        that:
+          - "'xvpn-notify@' in xvpn_verify_dnf_onfailure.stdout"
+        fail_msg: "dnf-automatic.service has no OnFailure=xvpn-notify@: {{ xvpn_verify_dnf_onfailure.stdout }}"
+        quiet: true
+
+    - name: Read the update policy
+      ansible.builtin.slurp:
+        src: /etc/dnf/automatic.conf
+      register: xvpn_verify_dnf_conf
+
+    - name: Assert the update policy
+      ansible.builtin.assert:
+        that:
+          - (xvpn_verify_dnf_conf.content | b64decode) is search('(?m)^upgrade_type\s*=\s*security$')
+          - (xvpn_verify_dnf_conf.content | b64decode) is search('(?m)^apply_updates\s*=\s*yes$')
+          - (xvpn_verify_dnf_conf.content | b64decode) is search('(?m)^download_updates\s*=\s*yes$')
+          - (xvpn_verify_dnf_conf.content | b64decode) is search('(?m)^reboot\s*=\s*never$')
+        fail_msg: "/etc/dnf/automatic.conf does not carry the security-only, no-reboot policy"
+        quiet: true
+
+    - name: Start the pending reboot check
+      ansible.builtin.command:
+        argv: [systemctl, start, xvpn-reboot-check.service]
+      register: xvpn_verify_dnf_reboot
+      changed_when: false
+      failed_when: false
+
+    - name: Wait for the hook line when the check failed
+      ansible.builtin.command:
+        argv: [journalctl, -t, xvpn-notify, --no-pager, -n, "200", -o, cat]
+      register: xvpn_verify_dnf_hook
+      changed_when: false
+      retries: 10
+      delay: 3
+      until: "'xvpn-reboot-check.service' in xvpn_verify_dnf_hook.stdout"
+      when: xvpn_verify_dnf_reboot.rc != 0
+
+    - name: Show the outcome of the pending reboot check
+      ansible.builtin.debug:
+        msg: >-
+          start rc={{ xvpn_verify_dnf_reboot.rc }}{{ ', hook: ' ~ (xvpn_verify_dnf_hook.stdout_lines | select('search', 'xvpn-reboot-check') | list | last)
+          if xvpn_verify_dnf_reboot.rc != 0 else ', no reboot pending' }}

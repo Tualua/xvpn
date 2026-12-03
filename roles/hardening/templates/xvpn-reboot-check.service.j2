@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+[Unit]
+Description=xvpn pending reboot check (exit 1 while a reboot is needed)
+OnFailure=xvpn-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/dnf needs-restarting -r

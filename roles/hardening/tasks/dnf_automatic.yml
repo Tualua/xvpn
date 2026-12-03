@@ -1,0 +1,82 @@
+---
+# Security updates without reboots (HARD-03, D-18, D-13). dnf-automatic comes from BaseOS, no third-party source.
+- name: Hardening dnf-automatic | install the packages
+  ansible.builtin.dnf:
+    name:
+      - dnf-automatic
+      - dnf-plugins-core
+    state: present
+
+- name: Hardening dnf-automatic | configure the update policy
+  community.general.ini_file:
+    path: /etc/dnf/automatic.conf
+    section: "{{ item.section }}"
+    option: "{{ item.option }}"
+    value: "{{ item.value }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - {section: commands, option: upgrade_type, value: security}
+    - {section: commands, option: download_updates, value: "yes"}
+    - {section: commands, option: apply_updates, value: "yes"}
+    - {section: commands, option: reboot, value: "{{ xvpn_hardening_dnf_automatic_reboot }}"}
+    - {section: emitters, option: emit_via, value: stdio}
+  loop_control:
+    label: "{{ item.section }}.{{ item.option }}"
+
+- name: Hardening dnf-automatic | create the unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/dnf-automatic.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Hardening dnf-automatic | raise the failure hook when an update run fails
+  ansible.builtin.template:
+    src: 50-xvpn-notify.conf.j2
+    dest: /etc/systemd/system/dnf-automatic.service.d/50-xvpn-notify.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: xvpn_hardening_dnf_dropin
+
+- name: Hardening dnf-automatic | install the pending reboot check service
+  ansible.builtin.template:
+    src: xvpn-reboot-check.service.j2
+    dest: /etc/systemd/system/xvpn-reboot-check.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: xvpn_hardening_reboot_service
+
+- name: Hardening dnf-automatic | install the pending reboot check timer
+  ansible.builtin.template:
+    src: xvpn-reboot-check.timer.j2
+    dest: /etc/systemd/system/xvpn-reboot-check.timer
+    owner: root
+    group: root
+    mode: "0644"
+  register: xvpn_hardening_reboot_timer
+
+- name: Hardening dnf-automatic | reload systemd after the units changed
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when:
+    - not (xvpn_common_firewalld_offline | default(false) | bool)
+    - xvpn_hardening_dnf_dropin is changed or xvpn_hardening_reboot_service is changed or xvpn_hardening_reboot_timer is changed
+
+- name: Hardening dnf-automatic | enable the update timer
+  ansible.builtin.systemd_service:
+    name: dnf-automatic.timer
+    enabled: true
+    state: started
+  when: not (xvpn_common_firewalld_offline | default(false) | bool)
+
+- name: Hardening dnf-automatic | enable the pending reboot check
+  ansible.builtin.systemd_service:
+    name: xvpn-reboot-check.timer
+    enabled: "{{ xvpn_hardening_dnf_automatic_reboot == 'never' }}"
+    state: "{{ 'started' if xvpn_hardening_dnf_automatic_reboot == 'never' else 'stopped' }}"
+  when: not (xvpn_common_firewalld_offline | default(false) | bool)

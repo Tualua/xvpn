@@ -52,3 +52,20 @@ argument_specs:
         type: list
         elements: str
         default: []
+      xvpn_hardening_dnf_automatic_enabled:
+        description: >-
+          Install dnf-automatic, apply security updates only and raise the shared failure hook when an update fails or a
+          reboot is pending. False means not managed: nothing is installed or removed.
+        type: bool
+        default: true
+      xvpn_hardening_dnf_automatic_reboot:
+        description: >-
+          C(never) keeps the host running and checks daily for a pending reboot (the failure hook fires while one is
+          pending). C(when-needed) lets dnf-automatic reboot the host after an update that requires it.
+        type: str
+        default: never
+        choices: [never, when-needed]
+      xvpn_hardening_reboot_check_calendar:
+        description: systemd OnCalendar expression of the pending-reboot check, used only with reboot C(never).
+        type: str
+        default: daily
