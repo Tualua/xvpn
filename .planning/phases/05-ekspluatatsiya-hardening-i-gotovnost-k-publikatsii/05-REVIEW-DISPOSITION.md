@@ -21,7 +21,7 @@ findings:
     title: "Backup directory mode flips between runs (non-idempotent)"
   - id: WR-05
     severity: warning
-    disposition: open
+    disposition: deferred
     title: "Image state `previous` is overwritten on a retry after a partial update, so rollback can target the wrong refs"
   - id: WR-06
     severity: warning
@@ -64,7 +64,7 @@ recorded: 2026-12-03T06:46:24.760Z
 | WR-02 | warning | open | - |
 | WR-03 | warning | open | - |
 | WR-04 | warning | open | - |
-| WR-05 | warning | open | - |
+| WR-05 | warning | deferred | ROADMAP backlog 999.1 |
 | WR-06 | warning | open | - |
 | WR-07 | warning | open | - |
 | IN-01 | info | open | - |
