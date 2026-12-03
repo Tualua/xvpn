@@ -31,7 +31,8 @@ sudo ausearch -m avc -ts recent
   `xvpn_edge_acme_ca: custom` и `xvpn_edge_acme_ca_server`.
 - Логи Traefik читайте у пользователя edge: `sudo journalctl _UID=$(id -u rw-edge) --since today`.
 - Ежедневная проверка сертификатов (`xvpn-cert-check.service`) шлёт алерт за 14 дней до истечения, см.
-  [Hardening и алерты](../en/hardening-alerts.md).
+  [Hardening и алерты](../en/hardening-alerts.md). Цель, не ответившая за `xvpn_notify_cert_probe_timeout` секунд
+  (по умолчанию 15), считается ошибкой (timed out), проверка не зависает.
 
 ## Регистрация ноды
 

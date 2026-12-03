@@ -41,6 +41,12 @@ argument_specs:
             description: Lowercase FQDN sent as SNI and compared with the certificate.
             type: str
             required: true
+      xvpn_notify_cert_probe_timeout:
+        description: >-
+          Seconds one TLS probe of the certificate check may take (1 to 300); a target that does not answer in time is
+          reported as failed.
+        type: int
+        default: 15
       xvpn_notify_cert_warn_days:
         description: Alert when a certificate expires within this many days (1 to 36500).
         type: int

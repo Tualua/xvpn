@@ -2,10 +2,12 @@
 # {{ ansible_managed }}
 # OPS-05, D-12: probe every "address servername" line of the targets file with SNI. A target fails when it gives no TLS
 # answer, serves the Traefik default certificate, a certificate of another host, or one that expires too soon.
+# Every network probe is bounded by timeout (WR-03), so a target that accepts TCP but stalls TLS fails instead of hanging.
 set -uo pipefail
 
 targets=/etc/xvpn/notify/cert-targets
 days=$(cat /etc/xvpn/notify/cert-warn-days)
+probe_timeout={{ xvpn_notify_cert_probe_timeout | int }}
 failed=0
 
 report() {
@@ -15,20 +17,26 @@ report() {
 }
 
 probe() {
-  openssl s_client -connect "$1" -servername "$2" </dev/null 2>/dev/null
+  timeout -k 5 "$probe_timeout" openssl s_client -connect "$1" -servername "$2" </dev/null 2>/dev/null
 }
 
 while read -r address name; do
   [ -n "$address" ] || continue
   [ "${address#\#}" = "$address" ] || continue
   out=$(probe "$address" "$name")
+  rc=$?
   if ! grep -q 'BEGIN CERTIFICATE' <<<"$out"; then
     # the daily timer can fire while Traefik is still starting after a reboot: one bounded retry
     sleep 5
     out=$(probe "$address" "$name")
+    rc=$?
   fi
   if ! grep -q 'BEGIN CERTIFICATE' <<<"$out"; then
-    report "$name: no TLS answer from $address"
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+      report "$name: no TLS answer from $address within ${probe_timeout} s (connection or handshake timed out)"
+    else
+      report "$name: no TLS answer from $address"
+    fi
     continue
   fi
   cert=$(openssl x509 <<<"$out")

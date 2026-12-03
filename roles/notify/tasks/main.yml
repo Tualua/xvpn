@@ -34,6 +34,9 @@
       - xvpn_notify_cert_warn_days | string is regex('^[0-9]+$')
       - (xvpn_notify_cert_warn_days | int) >= 1
       - (xvpn_notify_cert_warn_days | int) <= 36500
+      - xvpn_notify_cert_probe_timeout | string is regex('^[0-9]+$')
+      - (xvpn_notify_cert_probe_timeout | int) >= 1
+      - (xvpn_notify_cert_probe_timeout | int) <= 300
       - xvpn_notify_cert_targets is sequence
       - xvpn_notify_cert_targets is not string
       - >-
@@ -46,7 +49,8 @@
       - xvpn_notify_cert_calendar | string is regex('^[ -~]+$')
     fail_msg: >-
       xvpn_notify_cert_targets must be a list of {address: "host:port", servername: "lowercase.fqdn"} and
-      xvpn_notify_cert_warn_days an integer from 1 to 36500; xvpn_notify_cert_calendar must be printable ASCII
+      xvpn_notify_cert_warn_days an integer from 1 to 36500; xvpn_notify_cert_probe_timeout an integer from 1 to 300;
+      xvpn_notify_cert_calendar must be printable ASCII
     quiet: true
 
 - name: Notify | install the packages the hook needs

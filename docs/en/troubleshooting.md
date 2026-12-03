@@ -27,7 +27,8 @@ Report the AVC (and the Podman and policy package versions) as an issue instead 
   CA; it uses a local Pebble server through `xvpn_edge_acme_ca: custom` and `xvpn_edge_acme_ca_server`.
 - Read the Traefik logs of the edge user: `sudo journalctl _UID=$(id -u rw-edge) --since today`.
 - The daily certificate check (`xvpn-cert-check.service`) alerts 14 days before expiry, see
-  [Hardening and alerts](hardening-alerts.md).
+  [Hardening and alerts](hardening-alerts.md). A target that does not answer within `xvpn_notify_cert_probe_timeout` seconds
+  (default 15) is reported as timed out instead of blocking the check.
 
 ## Node registration
 

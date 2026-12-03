@@ -7,3 +7,6 @@ OnFailure=xvpn-notify@%n.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/xvpn-cert-check
+# Backstop for WR-03: the worst case per target is two bounded probes plus the kill grace and the retry pause; a timeout
+# fails the unit and raises the OnFailure hook.
+TimeoutStartSec={{ [300, (xvpn_notify_cert_targets | length) * (2 * (xvpn_notify_cert_probe_timeout | int) + 15) + 60] | max }}

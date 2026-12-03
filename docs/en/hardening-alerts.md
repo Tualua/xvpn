@@ -58,6 +58,7 @@ the backup age check, the certificate check, the reboot check and dnf-automatic.
 | `xvpn_notify_webhook_url` | Secret. https URL; empty means journal only. Keep it in the vault. `http://` is accepted only together with `xvpn_notify_webhook_allow_http` (test stands). |
 | `xvpn_notify_webhook_body_template` | Request body, one line; `{host}`, `{unit}` and `{message}` are replaced. Default `{host}: {unit}: {message}`. |
 | `xvpn_notify_webhook_content_type` | Default `text/plain; charset=utf-8`. |
+| `xvpn_notify_cert_probe_timeout` | Seconds one TLS probe may take (default 15). A target that accepts the connection but does not answer in time fails the check and raises the hook; the service itself is capped by `TimeoutStartSec`. |
 | `xvpn_notify_cert_warn_days` | Alert when a certificate expires within this many days (default 14). |
 | `xvpn_notify_cert_calendar` | When the certificate check runs (default `daily`). |
 
@@ -81,4 +82,5 @@ The URL of the Telegram bot carries a token: keep the whole URL in the vault.
 
 Test the hook without waiting for a real failure: `sudo systemctl start xvpn-cert-check.service` runs the certificate
 check now; it logs `certificate ok` per target when nothing is wrong (`journalctl -t xvpn-cert-check`). A failing unit
-raises the hook, whose messages carry the tag `xvpn-notify` in the journal.
+raises the hook, whose messages carry the tag `xvpn-notify` in the journal. A hung target is logged as
+`no TLS answer from <address> within <N> s (connection or handshake timed out)`.

@@ -1164,6 +1164,91 @@
         fail_msg: "xvpn-cert-check.timer stays enabled with an empty target list"
         quiet: true
 
+    # xvpn_negative_case: notify-cert-probe-timeout-invalid
+    - name: Negative case notify-cert-probe-timeout-invalid
+      block:
+        - name: Run the notify role with a zero probe timeout
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.notify
+          vars:
+            xvpn_notify_cert_probe_timeout: 0
+        - name: Fail when notify-cert-probe-timeout-invalid was accepted
+          ansible.builtin.fail:
+            msg: "negative case notify-cert-probe-timeout-invalid was accepted"
+      rescue:
+        - name: Record that notify-cert-probe-timeout-invalid was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['notify-cert-probe-timeout-invalid'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_notify_cert_probe_timeout' in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: notify-cert-probe-timeout
+    # WR-03: a target that accepts TCP but never speaks TLS must fail the check within the bound instead of hanging.
+    - name: Notify units | a silent TLS target fails the check within the bound
+      block:
+        - name: Notify units | start a listener that accepts TCP and never answers
+          ansible.builtin.command:
+            argv:
+              - systemd-run
+              - --unit=xvpn-verify-silent-tls
+              - --collect
+              - /usr/bin/python3
+              - -c
+              - >-
+                import socket,time;s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);
+                s.bind(('127.0.0.1',18443));s.listen(8);time.sleep(600)
+          changed_when: false
+
+        - name: Notify units | wait for the silent listener
+          ansible.builtin.wait_for:
+            host: 127.0.0.1
+            port: 18443
+            timeout: 30
+
+        - name: Notify units | render the silent target with a short probe timeout
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.notify
+          vars:
+            xvpn_notify_cert_targets:
+              - {address: "127.0.0.1:18443", servername: silent.xvpn.test}
+            xvpn_notify_cert_probe_timeout: 3
+
+        - name: Notify units | run the certificate check against the silent target
+          ansible.builtin.command:
+            argv: [/usr/local/sbin/xvpn-cert-check]
+          timeout: 120
+          register: xvpn_verify_cert_silent
+          failed_when: false
+          changed_when: false
+
+        - name: Notify units | read the rendered certificate check service
+          ansible.builtin.slurp:
+            src: /etc/systemd/system/xvpn-cert-check.service
+          register: xvpn_verify_cert_service
+
+        - name: Notify units | assert the silent target failed within the bound
+          ansible.builtin.assert:
+            that:
+              - xvpn_verify_cert_silent.rc == 1
+              - "'silent.xvpn.test: no TLS answer from 127.0.0.1:18443 within 3 s' in xvpn_verify_cert_silent.stderr"
+              - "'timed out' in xvpn_verify_cert_silent.stderr"
+              - >-
+                (xvpn_verify_cert_silent.delta.split(':')[0] | float) * 3600
+                + (xvpn_verify_cert_silent.delta.split(':')[1] | float) * 60
+                + (xvpn_verify_cert_silent.delta.split(':')[2] | float) < 40
+              - xvpn_verify_cert_service.content | b64decode is search('(?m)^TimeoutStartSec=300$')
+            fail_msg: >-
+              silent target: rc={{ xvpn_verify_cert_silent.rc }} delta={{ xvpn_verify_cert_silent.delta }}
+              stderr={{ xvpn_verify_cert_silent.stderr }}
+            quiet: true
+      always:
+        - name: Notify units | stop the silent listener
+          ansible.builtin.command:
+            argv: [systemctl, stop, xvpn-verify-silent-tls]
+          failed_when: false
+          changed_when: false
+
     - name: Notify units | restore the scenario targets
       ansible.builtin.include_role:
         name: xvpn.remnawave.notify
@@ -1475,7 +1560,8 @@
             ['bad-user-name', 'broken-unit', 'edge-bad-route-name', 'edge-custom-ca-without-server',
              'hardening-ssh-not-ssh-connection', 'image-ref-edge-no-registry', 'image-ref-floating-word', 'image-ref-latest', 'image-ref-no-registry',
              'image-ref-untagged', 'no-ssh-zone',
-             'notify-cert-target-invalid', 'notify-placeholder-url', 'notify-plain-http', 'panel-divergent-secret', 'panel-placeholder-domain',
+             'notify-cert-probe-timeout-invalid', 'notify-cert-target-invalid', 'notify-placeholder-url', 'notify-plain-http',
+             'panel-divergent-secret', 'panel-placeholder-domain',
              'panel-placeholder-secret', 'panel-same-domains',
              'panel-secrets-corrupt', 'panel-secrets-lost-with-volume', 'panel-weak-admin-password', 'port-without-protocol', 'postgres-major-change',
              'relative-template',

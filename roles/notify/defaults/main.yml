@@ -17,6 +17,9 @@ xvpn_notify_cert_targets: []
 # Alert when a certificate expires within this many days (below Traefik's 30-day renewal window, so a renewal that keeps
 # failing is reported well before the expiry).
 xvpn_notify_cert_warn_days: 14
+# Seconds one TLS probe (connection plus handshake) may take. A target that does not answer in time is reported as failed;
+# the service gets a TimeoutStartSec backstop derived from it (WR-03).
+xvpn_notify_cert_probe_timeout: 15
 # systemd OnCalendar expression of the daily check.
 xvpn_notify_cert_calendar: daily
 

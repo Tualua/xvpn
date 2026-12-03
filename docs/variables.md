@@ -216,6 +216,7 @@ Failure hook for systemd units (OnFailure=), journal always and an optional webh
 |------|------|----------|---------|-------------|
 | `xvpn_notify_activate` | bool | no | `true` | Reload systemd after the hook unit changed. |
 | `xvpn_notify_cert_calendar` | str | no | `daily` | systemd `OnCalendar` expression of the check. |
+| `xvpn_notify_cert_probe_timeout` | int | no | `15` | Seconds one TLS probe of the certificate check may take (1 to 300); a target that does not answer in time is reported as failed. |
 | `xvpn_notify_cert_targets` | list of dict | no | `[]` | Certificates the daily check probes: a list of `{address, servername}`, the address is `host:port` of a local TLS entrypoint, the servername a lowercase FQDN used as SNI and host name check. An empty list disables the timer. |
 | `xvpn_notify_cert_warn_days` | int | no | `14` | Alert when a certificate expires within this many days (1 to 36500). |
 | `xvpn_notify_webhook_allow_http` | bool | no | `false` | Accept an http:// webhook URL (loopback sink of a test stand). |
