@@ -32,6 +32,21 @@
         state: present
       when: xvpn_prepare_passt_selinux.stdout | trim | length > 0
 
+    # fail2ban-server pulls fail2ban-selinux, whose install rebuilds the policy and re-enables dontaudit rules; the
+    # hardening role installs the same packages later, so they must be present before `semodule -DB` (Plan 05-13).
+    - name: Install the EPEL release package the hardening role would install
+      ansible.builtin.dnf:
+        name: "{{ 'oracle-epel-release-el10' if ansible_facts['distribution'] == 'OracleLinux' else 'epel-release' }}"
+        state: present
+
+    - name: Install the fail2ban packages the hardening role would install
+      ansible.builtin.dnf:
+        name:
+          - fail2ban-server
+          - fail2ban-firewalld
+          - fail2ban-systemd
+        state: present
+
     - name: Enable and start auditd
       ansible.builtin.systemd_service:
         name: auditd.service
