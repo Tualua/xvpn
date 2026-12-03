@@ -111,6 +111,10 @@ fi
 # DOC-03 / D-24: docs/variables.md is generated from argument_specs; drift or an undocumented default fails.
 "$ANSIBLE_PYTHON" scripts/gen_variables.py --check
 echo "variables: OK"
+# DOC-02: the example inventory only uses variables the roles define and keeps vault placeholders.
+"$ANSIBLE_PYTHON" scripts/check_examples.py
+ansible-playbook --syntax-check -i examples/inventory/hosts.yml playbooks/site.yml >/dev/null
+echo "examples: OK"
 
 # API-01: unit tests of the collection plugins against a stdlib fake Panel (unittest only, no PyPI test runner).
 PYTHONPATH="$ROOT/.ansible/collections" "$ANSIBLE_PYTHON" -m unittest discover -s tests/unit -t "$ROOT" -q
