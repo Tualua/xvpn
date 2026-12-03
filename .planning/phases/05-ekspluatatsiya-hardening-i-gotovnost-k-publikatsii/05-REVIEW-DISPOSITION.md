@@ -13,7 +13,7 @@ findings:
     title: "SSH hardening can lock out the automation account (`PermitRootLogin no` with a root session)"
   - id: WR-03
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Certificate check has no timeout and can hang forever"
   - id: WR-04
     severity: warning
@@ -51,7 +51,7 @@ findings:
     severity: info
     disposition: open
     title: "Example inventory vault path is inconsistent with the file layout"
-open: 12
+open: 11
 total: 12
 recorded: 2026-12-03T06:46:24.760Z
 ---
@@ -62,7 +62,7 @@ recorded: 2026-12-03T06:46:24.760Z
 |---------|----------|-------------|--------|
 | WR-01 | warning | open | - |
 | WR-02 | warning | open | - |
-| WR-03 | warning | open | - |
+| WR-03 | warning | fixed | quick 261203-a71 (2eb78b5) |
 | WR-04 | warning | open | - |
 | WR-05 | warning | deferred | ROADMAP backlog 999.1 |
 | WR-06 | warning | open | - |
