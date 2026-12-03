@@ -1,3 +1,5 @@
+[Русская версия](../ru/backup-restore-upgrade.md)
+
 # Backup, restore, update and rollback
 
 All commands run from the controller. The Panel database is the only state that cannot be recreated: it holds users,

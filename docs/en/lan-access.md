@@ -1,3 +1,5 @@
+[Русская версия](../ru/lan-access.md)
+
 # LAN access
 
 The primary scenario. Corporate remote access: clients connect from outside to `node:443`, the node sits in the internal network, and a trusted group reaches hosts of that network through the same single Reality inbound. Declare the private subnets behind the node in its host_vars:

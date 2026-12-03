@@ -1,3 +1,5 @@
+[Русская версия](../ru/troubleshooting.md)
+
 # Troubleshooting
 
 Run `bash scripts/check.sh` on the collection checkout first when you changed it yourself; for deployed hosts use the
