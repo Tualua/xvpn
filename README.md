@@ -36,10 +36,17 @@ A second run reports `changed=0`. Step by step: [docs/en/quickstart.md](docs/en/
 | Guide | Content |
 |-------|---------|
 | [docs/en/quickstart.md](docs/en/quickstart.md) | Panel and a LAN node from `examples/inventory` |
+| [docs/en/panel.md](docs/en/panel.md) | Preflight, Panel host, secrets, admin entry, ports |
+| [docs/en/node.md](docs/en/node.md) | Node host, decoy, profile override, re-key, decommission |
+| [docs/en/lan-access.md](docs/en/lan-access.md) | LAN subnets, DNS, own-address block, limits |
+| [docs/en/backup-restore-upgrade.md](docs/en/backup-restore-upgrade.md) | Backup, restore, update by tag, rollback |
+| [docs/en/hardening-alerts.md](docs/en/hardening-alerts.md) | SSH, fail2ban, security updates, alerts |
+| [docs/en/troubleshooting.md](docs/en/troubleshooting.md) | SELinux, ACME, registration, recovery |
+| [docs/en/development.md](docs/en/development.md) | Checks, Molecule tiers, CI notes |
 | [docs/variables.md](docs/variables.md) | Every role variable (generated) |
 
 ## Development
 
 `bash scripts/check.sh` runs ansible-lint, yamllint, the secret scan, the docs and example gates and the collection
 build. Molecule scenarios and the CI matrix (ansible-core 2.21 and 2.22) are described in
-`docs/en/development.md`.
+[docs/en/development.md](docs/en/development.md).
