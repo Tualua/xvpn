@@ -108,6 +108,9 @@ fi
 "$ANSIBLE_PYTHON" scripts/check_no_log.py
 # set_fact templates its arguments once, so until/retries around it never re-evaluate a random draw.
 "$ANSIBLE_PYTHON" scripts/check_until_set_fact.py
+# DOC-03 / D-24: docs/variables.md is generated from argument_specs; drift or an undocumented default fails.
+"$ANSIBLE_PYTHON" scripts/gen_variables.py --check
+echo "variables: OK"
 
 # API-01: unit tests of the collection plugins against a stdlib fake Panel (unittest only, no PyPI test runner).
 PYTHONPATH="$ROOT/.ansible/collections" "$ANSIBLE_PYTHON" -m unittest discover -s tests/unit -t "$ROOT" -q

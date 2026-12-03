@@ -69,6 +69,14 @@ argument_specs:
         description: Restart changed units; false renders and validates only.
         type: bool
         default: true
+      xvpn_edge_home:
+        description: Internal path, not meant to be overridden. Home of the edge service user.
+        type: str
+        default: "{{ xvpn_podman_rootless_home_root | default('/var/lib/xvpn') }}/{{ xvpn_edge_user }}"
+      xvpn_edge_dynamic_dir:
+        description: Internal path, not meant to be overridden. Directory of the Traefik dynamic configuration.
+        type: str
+        default: "{{ xvpn_edge_home }}/traefik/dynamic"
   route:
     short_description: Drop-in route interface of the edge (D-16)
     options:

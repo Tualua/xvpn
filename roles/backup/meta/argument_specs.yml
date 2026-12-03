@@ -58,6 +58,10 @@ argument_specs:
   restore_stage:
     short_description: Place the archived Panel secrets or compare them with the stored ones
     options:
+      xvpn_backup_restore_stage:
+        description: Internal path, not meant to be overridden. Staging directory of the restore, mode 0700, removed at the end.
+        type: str
+        default: "{{ xvpn_backup_dir }}/.restore"
       xvpn_backup_restore_confirm:
         description: Must be true.
         type: bool

@@ -137,6 +137,10 @@ argument_specs:
     description:
       - Call C(image_deployed) first; the file is written only when the entry of the component changes.
     options:
+      xvpn_podman_rootless_image_state_file:
+        description: Root-only state file with the image refs every component runs.
+        type: str
+        default: "{{ xvpn_podman_rootless_home_root }}/state/image-tags.yml"
       xvpn_podman_rootless_image_component:
         description: Component name.
         type: str
