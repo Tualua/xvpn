@@ -111,6 +111,9 @@ fi
 # DOC-03 / D-24: docs/variables.md is generated from argument_specs; drift or an undocumented default fails.
 "$ANSIBLE_PYTHON" scripts/gen_variables.py --check
 echo "variables: OK"
+# DOC-01: every relative link in README.md and docs/** resolves.
+"$ANSIBLE_PYTHON" scripts/check_docs_links.py
+echo "docs links: OK"
 # DOC-02: the example inventory only uses variables the roles define and keeps vault placeholders.
 "$ANSIBLE_PYTHON" scripts/check_examples.py
 ansible-playbook --syntax-check -i examples/inventory/hosts.yml playbooks/site.yml >/dev/null
