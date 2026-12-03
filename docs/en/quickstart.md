@@ -1,3 +1,5 @@
+[Русская версия](../ru/quickstart.md)
+
 # Quickstart: Panel and a LAN node
 
 This guide deploys one Panel host and one node host from [`examples/inventory`](../../examples/inventory). The node

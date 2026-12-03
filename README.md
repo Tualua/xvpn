@@ -45,6 +45,15 @@ A second run reports `changed=0`. Step by step: [docs/en/quickstart.md](docs/en/
 | [docs/en/development.md](docs/en/development.md) | Checks, Molecule tiers, CI notes |
 | [docs/variables.md](docs/variables.md) | Every role variable (generated) |
 
+### Документация на русском
+
+| Руководство | Содержание |
+|-------------|------------|
+| [docs/ru/quickstart.md](docs/ru/quickstart.md) | Panel и LAN-нода из `examples/inventory` |
+| [docs/ru/backup-restore-upgrade.md](docs/ru/backup-restore-upgrade.md) | Бэкап, восстановление, обновление по тегу, откат |
+| [docs/ru/lan-access.md](docs/ru/lan-access.md) | LAN-подсети, DNS, блок собственных адресов, ограничения |
+| [docs/ru/troubleshooting.md](docs/ru/troubleshooting.md) | SELinux, ACME, регистрация ноды, восстановление доступа |
+
 ## Development
 
 `bash scripts/check.sh` runs ansible-lint, yamllint, the secret scan, the docs and example gates and the collection
