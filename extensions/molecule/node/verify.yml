@@ -1022,6 +1022,36 @@
         fail_msg: "rejected {{ xvpn_negative_rejected | default([]) | sort }}, expected {{ xvpn_negative_expected | sort }}"
         quiet: true
 
+    # xvpn_negative_case: hardening-toggles-off
+    - name: Hardening toggles | stat the files of every hardening component
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/ssh/sshd_config.d/00-xvpn-hardening.conf
+        - /etc/fail2ban/jail.d/50-xvpn-sshd.local
+        - /etc/systemd/system/dnf-automatic.service.d/50-xvpn-notify.conf
+        - /etc/systemd/system/xvpn-reboot-check.timer
+      register: xvpn_verify_toggle_files
+
+    - name: Hardening toggles | query the packages of the components
+      ansible.builtin.command:
+        argv: [rpm, -q, fail2ban-server, dnf-automatic]
+      register: xvpn_verify_toggle_rpm
+      changed_when: false
+      failed_when: false
+
+    - name: Hardening toggles | assert nothing of a switched-off component exists (HARD-04)
+      ansible.builtin.assert:
+        that:
+          - xvpn_verify_toggle_files.results | selectattr('stat.exists') | list | length == 0
+          - xvpn_verify_toggle_rpm.rc != 0
+          - xvpn_verify_toggle_rpm.stdout_lines | select('search', '^package .* is not installed$') | list | length == 2
+        fail_msg: >-
+          a switched-off hardening component left something behind:
+          {{ xvpn_verify_toggle_files.results | selectattr('stat.exists') | map(attribute='item') | list }}
+          {{ xvpn_verify_toggle_rpm.stdout_lines }}
+        quiet: true
+
     - name: Stat the remnanode env files
       ansible.builtin.stat:
         path: "{{ item }}"

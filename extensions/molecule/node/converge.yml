@@ -20,3 +20,6 @@
     xvpn_edge_acme_ca: staging
     # no sshd in the container tier (podman connection); proven by node-vm
     xvpn_hardening_ssh_enabled: false
+    # all three hardening components off: nothing of them is created (HARD-04, proven by node/verify.yml)
+    xvpn_hardening_fail2ban_enabled: false
+    xvpn_hardening_dnf_automatic_enabled: false

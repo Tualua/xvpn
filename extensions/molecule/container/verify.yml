@@ -1435,6 +1435,38 @@
       changed_when: false
       failed_when: xvpn_verify_f2b_sendmail.rc == 0
 
+    - name: Dnf-automatic | read the update policy
+      ansible.builtin.slurp:
+        src: /etc/dnf/automatic.conf
+      register: xvpn_verify_dnf_conf
+
+    - name: Dnf-automatic | assert the policy, the failure hook and the reboot check units
+      ansible.builtin.assert:
+        that:
+          - (xvpn_verify_dnf_conf.content | b64decode) is search('(?m)^upgrade_type\\s*=\\s*security$')
+          - (xvpn_verify_dnf_conf.content | b64decode) is search('(?m)^apply_updates\\s*=\\s*yes$')
+          - (xvpn_verify_dnf_conf.content | b64decode) is search('(?m)^reboot\\s*=\\s*never$')
+        fail_msg: "/etc/dnf/automatic.conf does not carry the security-only, no-reboot policy"
+        quiet: true
+
+    - name: Dnf-automatic | slurp the failure hook drop-in and the reboot check service
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - /etc/systemd/system/dnf-automatic.service.d/50-xvpn-notify.conf
+        - /etc/systemd/system/xvpn-reboot-check.service
+        - /etc/systemd/system/xvpn-reboot-check.timer
+      register: xvpn_verify_dnf_units
+
+    - name: Dnf-automatic | assert the unit contents
+      ansible.builtin.assert:
+        that:
+          - (xvpn_verify_dnf_units.results[0].content | b64decode) is search('(?m)^OnFailure=xvpn-notify@%n\\.service$')
+          - (xvpn_verify_dnf_units.results[1].content | b64decode) is search('(?m)^ExecStart=/usr/bin/dnf needs-restarting -r$')
+          - (xvpn_verify_dnf_units.results[2].content | b64decode) is search('(?m)^OnCalendar=daily$')
+        fail_msg: "the dnf-automatic drop-in or the reboot check units do not render as expected"
+        quiet: true
+
     - name: Assert every negative case was rejected for the expected reason
       ansible.builtin.assert:
         that:
