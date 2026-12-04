@@ -25,7 +25,7 @@ findings:
     title: "Image state `previous` is overwritten on a retry after a partial update, so rollback can target the wrong refs"
   - id: WR-06
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "A failed restore leaves plaintext secrets staged and the subscription page stopped"
   - id: WR-07
     severity: warning
@@ -51,7 +51,7 @@ findings:
     severity: info
     disposition: open
     title: "Example inventory vault path is inconsistent with the file layout"
-open: 11
+open: 8
 total: 12
 recorded: 2026-12-03T06:46:24.760Z
 ---
@@ -65,7 +65,7 @@ recorded: 2026-12-03T06:46:24.760Z
 | WR-03 | warning | fixed | quick 261203-a71 (2eb78b5) |
 | WR-04 | warning | open | - |
 | WR-05 | warning | deferred | ROADMAP backlog 999.1 |
-| WR-06 | warning | open | - |
+| WR-06 | warning | fixed | quick 261204-38q (1a403bf) |
 | WR-07 | warning | open | - |
 | IN-01 | info | open | - |
 | IN-02 | info | open | - |
