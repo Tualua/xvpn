@@ -59,7 +59,13 @@ sudo ausearch -m avc -ts recent
 
 ## Потеря SSH-доступа после hardening
 
-Если SSH-доступ потерян после hardening (нет ключа, бан): используйте консоль провайдера или rescue-режим, удалите
+Если SSH-доступ потерян после hardening (нет ключа, бан, `xvpn_hardening_ssh_permit_root_login: no` при
+`ansible_user: root`): используйте консоль провайдера или rescue-режим, удалите
 `/etc/ssh/sshd_config.d/00-xvpn-hardening.conf`, перезагрузите `sshd` и разбаньте свой адрес командой
 `fail2ban-client set sshd unbanip <address>`. Затем исправьте inventory (`xvpn_hardening_fail2ban_ignoreip`, ключи) и
 запустите снова.
+
+Не ставьте `xvpn_hardening_ssh_permit_root_login: no`, пока Ansible подключается как `root`: защита от блокировки
+проверяет только вход по ключу, но не пользователя. Сначала заведите обычного пользователя с ключом и `sudo`,
+переключите на него `ansible_user`, выполните прогон, и только потом ставьте `no`. Значение по умолчанию
+`prohibit-password` для root безопасно.

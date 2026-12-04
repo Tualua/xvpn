@@ -54,7 +54,8 @@ file from a [backup archive](backup-restore-upgrade.md).
 
 ## Hardening lockout
 
-If SSH access is lost after hardening (a missing key, a ban): use the provider's console or rescue mode, remove
+If SSH access is lost after hardening (a missing key, a ban, `xvpn_hardening_ssh_permit_root_login: no` with
+`ansible_user: root`): use the provider's console or rescue mode, remove
 `/etc/ssh/sshd_config.d/00-xvpn-hardening.conf`, reload `sshd`, and unban your address with
 `fail2ban-client set sshd unbanip <address>`. Then fix the inventory (`xvpn_hardening_fail2ban_ignoreip`, keys) and run
 again.

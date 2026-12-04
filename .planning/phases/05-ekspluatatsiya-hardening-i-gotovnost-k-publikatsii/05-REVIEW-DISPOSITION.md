@@ -9,7 +9,7 @@ findings:
     title: "Digest-pinned Postgres refs break the major-version logic (manifest, restore gate, pre-update gate)"
   - id: WR-02
     severity: warning
-    disposition: open
+    disposition: accepted
     title: "SSH hardening can lock out the automation account (`PermitRootLogin no` with a root session)"
   - id: WR-03
     severity: warning
@@ -61,7 +61,7 @@ recorded: 2026-12-03T06:46:24.760Z
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
 | WR-01 | warning | open | - |
-| WR-02 | warning | open | - |
+| WR-02 | warning | accepted | user decision: documented in docs/en/hardening-alerts.md, docs/{en,ru}/troubleshooting.md; no code change |
 | WR-03 | warning | fixed | quick 261203-a71 (2eb78b5) |
 | WR-04 | warning | open | - |
 | WR-05 | warning | deferred | ROADMAP backlog 999.1 |

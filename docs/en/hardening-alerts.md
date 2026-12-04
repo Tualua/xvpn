@@ -13,6 +13,12 @@ The lockout guard: the component refuses to run unless the current Ansible sessi
 public key (it needs an SSH connection; a local or password session cannot prove it). There is no bypass variable. The
 only way past the guard on a host is `xvpn_hardening_ssh_enabled: false` for that host.
 
+**Do not set `xvpn_hardening_ssh_permit_root_login: no` while Ansible connects as `root`.** The guard checks only that
+the session used a public key; it does not check the login user against `PermitRootLogin`. With `ansible_user: root`
+and `no`, the run succeeds, then `sshd` refuses root and the next connection is locked out. Create a non-root user with
+your key and `sudo`, switch `ansible_user` to it, run once, and only then set `no`. The default `prohibit-password` is
+safe for a root session.
+
 ## fail2ban
 
 `xvpn_hardening_fail2ban_enabled` installs fail2ban from EPEL (`epel-release`, or `oracle-epel-release-el10` on Oracle
