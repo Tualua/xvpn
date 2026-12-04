@@ -59,7 +59,9 @@ argument_specs:
     short_description: Place the archived Panel secrets or compare them with the stored ones
     options:
       xvpn_backup_restore_stage:
-        description: Internal path, not meant to be overridden. Staging directory of the restore, mode 0700, removed at the end.
+        description: >-
+          Internal path, not meant to be overridden. Staging directory of the restore, mode 0700, removed at the end of
+          restore_apply, also when it fails.
         type: str
         default: "{{ xvpn_backup_dir }}/.restore"
       xvpn_backup_restore_confirm:
@@ -76,15 +78,24 @@ argument_specs:
       xvpn_backup_restore_defer_subpage:
         description: >-
           Leave the subscription page stopped (the restore playbook starts it with restore_subpage after the panel
-          role reconciled the API token).
+          role reconciled the API token). Ignored when pg_restore fails (the page is started again if it ran before).
         type: bool
         default: false
       xvpn_backup_restore_start:
         description: >-
           Start the backend and wait for it after pg_restore. The rollback sets false: the newer backend must not
-          start on the restored data, the panel role starts the previous one.
+          start on the restored data, the panel role starts the previous one. Applies after a successful pg_restore only:
+          when pg_restore fails the database is unchanged, the units that ran before the restore are started again and the
+          run fails.
         type: bool
         default: true
+  restore_cleanup:
+    short_description: Remove the staging directory and the incoming controller archive
+    options:
+      xvpn_backup_restore_stage:
+        description: Internal path, not meant to be overridden. Staging directory of the restore.
+        type: str
+        default: "{{ xvpn_backup_dir }}/.restore"
   restore_subpage:
     short_description: Start the subscription page after the restore when its unit file exists
     options: {}

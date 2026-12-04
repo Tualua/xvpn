@@ -1,0 +1,10 @@
+---
+# Removes the staging directory (plaintext secrets and the dump) and the incoming controller archive. Runs at the end of
+# restore_apply on success and failure and from the restore and rollback playbooks when validation or staging fails (WR-06).
+- name: Restore cleanup | remove the staging directory and the incoming archive
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ xvpn_backup_restore_stage }}"
+    - "{{ xvpn_backup_dir }}/restore-incoming.tar"

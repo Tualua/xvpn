@@ -1,6 +1,7 @@
 ---
 # Plan 05-08 (OPS-02, D-03b, D-03): new-host restore of the Panel from a controller-side archive, then five crafted
-# archives that must be refused without any change. Imported in side_effect.yml after ops/restore.yml, before the
+# archives that must be refused without any change and one (restore-corrupt-dump) that fails in
+# pg_restore. Imported in side_effect.yml after ops/restore.yml, before the
 # reboot play. Path rule: an imported ops file resolves relative paths against <scenario>/ops/, so every scenario
 # path is built from playbook_dir. No role runs here: the stand's literal paths are used.
 #
@@ -45,6 +46,8 @@
           files['manifest.yml'] = re.sub(rb'(?m)^postgres_major: .*$', b'postgres_major: 17', files['manifest.yml'])
       elif case == 'restore-secrets-mismatch':
           files['panel-secrets.yml'] = re.sub(rb'(?m)^(app_secret: ).*$', rb'\1' + b'x' * 64, files['panel-secrets.yml'])
+      elif case == 'restore-corrupt-dump':
+          files['db.dump'] = b'xvpn: not a pg_dump archive\n' * 64
       elif case == 'restore-extra-member':
           files['extra.txt'] = b'extra\n'
       elif case == 'restore-traversal-member':
@@ -440,21 +443,140 @@
         xvpn_refusal_secrets_sha: "{{ xvpn_ops_nh_ref_sha }}"
         xvpn_refusal_invocation: "{{ xvpn_ops_nh_ref_inv }}"
 
-    # Clean up: crafted and fetched archives on the controller, leftovers of the refused runs on the host.
+    # xvpn_negative_case: restore-corrupt-dump
+    # Failure after staging: validation and the secrets staging pass, pg_restore fails. The stage and the incoming
+    # archive are removed and the Panel comes back on the unchanged database.
+    - name: Restore-corrupt-dump | craft the archive
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - -c
+          - "{{ xvpn_ops_nh_craft }}"
+          - "{{ xvpn_ops_nh_src }}"
+          - "{{ xvpn_ops_nh_work }}/restore-corrupt-dump.tar"
+          - restore-corrupt-dump
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: Restore-corrupt-dump | run the failing restore
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/nested_playbook_run.yml"
+      vars:
+        xvpn_nested_playbook: "{{ xvpn_ops_nh_playbook }}"
+        xvpn_nested_limit: "{{ inventory_hostname }}"
+        xvpn_nested_flags: >-
+          {{ xvpn_ops_nh_flags + ['-e', 'xvpn_backup_restore_confirm=true',
+          '-e', 'xvpn_backup_restore_src=' ~ xvpn_ops_nh_work ~ '/restore-corrupt-dump.tar'] }}
+
+    - name: Restore-corrupt-dump | keep the verdict
+      ansible.builtin.set_fact:
+        xvpn_ops_nh_cd_rc: "{{ xvpn_nested.rc }}"
+        xvpn_ops_nh_cd_failed: "{{ xvpn_nested_failed }}"
+
+    - name: Restore-corrupt-dump | stat the staging directory and the incoming archive
+      ansible.builtin.stat:
+        path: "{{ xvpn_ops_nh_dir }}/{{ item }}"
+      loop: [.restore, restore-incoming.tar]
+      register: xvpn_ops_nh_cd_leftovers
+
+    - name: Restore-corrupt-dump | wait for the backend and the subscription page units
+      ansible.builtin.command:
+        argv: [systemctl, --user, is-active, "{{ item }}"]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_nh_env }}"
+      register: xvpn_ops_nh_cd_unit
+      until: xvpn_ops_nh_cd_unit.stdout | trim == 'active'
+      retries: 24
+      delay: 5
+      changed_when: false
+      loop: [remnawave.service, remnawave-subscription-page.service]
+
+    - name: Restore-corrupt-dump | the Panel answers
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/auth/status
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+        status_code: 200
+      register: xvpn_ops_nh_cd_health
+      until: xvpn_ops_nh_cd_health.status | default(-1) == 200
+      retries: 24
+      delay: 5
+      changed_when: false
+
+    - name: Restore-corrupt-dump | read the API token
+      ansible.builtin.slurp:
+        src: /var/lib/xvpn/rw-panel/secrets/api-token
+      register: xvpn_ops_nh_cd_token
+      no_log: true
+
+    - name: Restore-corrupt-dump | the API token of the unchanged database answers GET /api/nodes
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/nodes
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_ops_nh_cd_token.content | b64decode | trim }}"
+        status_code: 200
+      changed_when: false
+      no_log: true
+
+    - name: Restore-corrupt-dump | read the marker
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../shared/panel_marker.yml"
+      vars:
+        xvpn_marker_action: read
+
+    - name: Restore-corrupt-dump | stat the secrets file
+      ansible.builtin.stat:
+        path: "{{ xvpn_ops_nh_panel_file }}"
+        checksum_algorithm: sha256
+      register: xvpn_ops_nh_cd_secrets
+
+    - name: Restore-corrupt-dump | assert the failure left the Panel and the host clean
+      ansible.builtin.assert:
+        that:
+          - xvpn_ops_nh_cd_rc | int != 0
+          - "'pg_restore failed' in (xvpn_ops_nh_cd_failed | join(' '))"
+          - not (xvpn_ops_nh_cd_leftovers.results | map(attribute='stat.exists') | select | list | length > 0)
+          - xvpn_marker_present | bool
+          - xvpn_ops_nh_cd_secrets.stat.checksum == xvpn_ops_nh_ref_sha
+        fail_msg: >-
+          restore-corrupt-dump: rc={{ xvpn_ops_nh_cd_rc }}, failed={{ xvpn_ops_nh_cd_failed }},
+          staged copy left behind={{ xvpn_ops_nh_cd_leftovers.results | map(attribute='stat.exists') | select | list | length > 0 }},
+          marker present={{ xvpn_marker_present }},
+          secrets unchanged={{ xvpn_ops_nh_cd_secrets.stat.checksum == xvpn_ops_nh_ref_sha }}
+        quiet: true
+
+    # The backend was restarted on purpose by the rescue; the hand-off below re-points the recorded InvocationID.
+    - name: Restore-corrupt-dump | read the backend InvocationID
+      ansible.builtin.command:
+        argv: [systemctl, --user, show, -p, InvocationID, --value, remnawave.service]
+      become: true
+      become_user: rw-panel
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_ops_nh_env }}"
+      register: xvpn_ops_nh_cd_inv
+      changed_when: false
+      check_mode: false
+
+    - name: Restore-corrupt-dump | take over the new InvocationID
+      ansible.builtin.set_fact:
+        xvpn_ops_nh_ref_inv: "{{ xvpn_ops_nh_cd_inv.stdout | trim }}"
+
+    - name: Restore-corrupt-dump | name the case result
+      ansible.builtin.debug:
+        msg: "restore-corrupt-dump failed as expected: {{ (xvpn_ops_nh_cd_failed | join(' ')).split('\n') | first }}"
+
+    # Clean up: crafted and fetched archives on the controller.
     - name: New-host restore | remove the crafted and fetched archives from the controller
       ansible.builtin.file:
         path: "{{ xvpn_ops_nh_work }}"
         state: absent
       delegate_to: localhost
       become: false
-
-    - name: New-host restore | remove the leftovers of the refused runs from the host
-      ansible.builtin.file:
-        path: "{{ item }}"
-        state: absent
-      loop:
-        - "{{ xvpn_ops_nh_dir }}/restore-incoming.tar"
-        - "{{ xvpn_ops_nh_dir }}/.restore"
 
     # Hand-off assertions (see the header): the token is valid and the secrets are the ones before the loss.
     - name: New-host restore | hand-off, read the API token

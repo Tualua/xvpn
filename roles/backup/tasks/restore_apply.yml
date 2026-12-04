@@ -3,99 +3,186 @@
 # is stopped; remnawave-db.service must keep running because pg_restore runs inside that container. Shared with the
 # rollback of a later plan. The caller runs this after the Panel stack exists (panel.yml) and re-runs the panel role
 # afterwards to reconcile the API token and the subscription page.
-- name: Restore apply | look up the Panel service user
-  ansible.builtin.getent:
-    database: passwd
-    key: "{{ xvpn_backup_panel_user }}"
-
-- name: Restore apply | set the user manager environment
-  ansible.builtin.set_fact:
-    xvpn_backup_restore_env:
-      XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][1] }}"
-    xvpn_backup_restore_home: "{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][4] }}"
-
-- name: Restore apply | read the state of the database unit
-  ansible.builtin.command:
-    argv: [systemctl, --user, is-active, remnawave-db.service]
-  become: true
-  become_user: "{{ xvpn_backup_panel_user }}"
-  become_method: ansible.builtin.sudo
-  environment: "{{ xvpn_backup_restore_env }}"
-  register: xvpn_backup_restore_db_state
-  changed_when: false
-  failed_when: false
-  check_mode: false
-
-- name: Restore apply | require the running database unit
-  ansible.builtin.assert:
-    that:
-      - xvpn_backup_restore_db_state.stdout | trim == 'active'
-    fail_msg: >-
-      remnawave-db.service must be running for pg_restore: start the Panel stack (converge playbooks/panel.yml)
-      and run the restore again
-    quiet: true
-
-# The subscription page requires remnawave.service, so stopping the backend stops it too and nothing else starts it
-# again: it is started after the backend is healthy whenever its unit file exists (it is removed when the page is
-# disabled).
-- name: Restore apply | stat the subscription page unit file
-  ansible.builtin.stat:
-    path: "{{ xvpn_backup_restore_home }}/.config/containers/systemd/remnawave-subscription-page.container"
-  register: xvpn_backup_restore_sub_unit
-  check_mode: false
-
-- name: Restore apply | announce the Panel downtime
-  ansible.builtin.debug:
-    msg: the Panel is down from now until the backend is healthy again; nodes keep serving clients
-
-- name: Restore apply | replace the database content
+# Everything runs inside one block whose always removes the staging directory (plaintext secrets and the dump) and the
+# incoming controller archive on every exit path, success or failure, including the early refusals (WR-06).
+- name: Restore apply | restore the database and clean up
   block:
-    - name: Restore apply | stop the backend (the database unit keeps running)
-      ansible.builtin.systemd_service:
-        name: remnawave.service
-        scope: user
-        state: stopped
-      become: true
-      become_user: "{{ xvpn_backup_panel_user }}"
-      become_method: ansible.builtin.sudo
-      environment: "{{ xvpn_backup_restore_env }}"
+    - name: Restore apply | look up the Panel service user
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ xvpn_backup_panel_user }}"
 
-    - name: Restore apply | copy the dump into the database container
-      ansible.builtin.command:
-        argv:
-          - podman
-          - cp
-          - "{{ xvpn_backup_restore_stage }}/db.dump"
-          - "remnawave-db:/tmp/xvpn-restore.dump"
-        chdir: "{{ xvpn_backup_restore_home }}"
-      become: true
-      become_user: "{{ xvpn_backup_panel_user }}"
-      become_method: ansible.builtin.sudo
-      environment: "{{ xvpn_backup_restore_env }}"
-      changed_when: true
+    - name: Restore apply | set the user manager environment
+      ansible.builtin.set_fact:
+        xvpn_backup_restore_env:
+          XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][1] }}"
+        xvpn_backup_restore_home: "{{ ansible_facts['getent_passwd'][xvpn_backup_panel_user][4] }}"
 
-    # The password expands inside the container from its own EnvironmentFile (postgres.env), as for the dump: with
-    # local trust it is ignored, with scram it is used. User and database travel as positional arguments.
-    - name: Restore apply | pg_restore inside the database container
+    - name: Restore apply | read the state of the database unit
       ansible.builtin.command:
-        argv:
-          - podman
-          - exec
-          - remnawave-db
-          - sh
-          - -c
-          - 'PGPASSWORD="$POSTGRES_PASSWORD" exec pg_restore --clean --if-exists --no-owner -1 -U "$1" -d "$2" /tmp/xvpn-restore.dump'
-          - xvpn-restore
-          - "{{ xvpn_panel_postgres_user }}"
-          - "{{ xvpn_panel_postgres_db }}"
-        chdir: "{{ xvpn_backup_restore_home }}"
+        argv: [systemctl, --user, is-active, remnawave-db.service]
       become: true
       become_user: "{{ xvpn_backup_panel_user }}"
       become_method: ansible.builtin.sudo
       environment: "{{ xvpn_backup_restore_env }}"
-      changed_when: true
-  rescue:
-    - name: Restore apply | bring the backend back on the unchanged database
+      register: xvpn_backup_restore_db_state
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Restore apply | require the running database unit
+      ansible.builtin.assert:
+        that:
+          - xvpn_backup_restore_db_state.stdout | trim == 'active'
+        fail_msg: >-
+          remnawave-db.service must be running for pg_restore: start the Panel stack (converge playbooks/panel.yml)
+          and run the restore again
+        quiet: true
+
+    # The subscription page requires remnawave.service, so stopping the backend stops it too and nothing else starts it
+    # again: it is started after the backend is healthy whenever its unit file exists (it is removed when the page is
+    # disabled).
+    - name: Restore apply | stat the subscription page unit file
+      ansible.builtin.stat:
+        path: "{{ xvpn_backup_restore_home }}/.config/containers/systemd/remnawave-subscription-page.container"
+      register: xvpn_backup_restore_sub_unit
+      check_mode: false
+
+    - name: Restore apply | read the state of the backend and the subscription page before the stop
+      ansible.builtin.command:
+        argv: [systemctl, --user, is-active, remnawave.service, remnawave-subscription-page.service]
+      become: true
+      become_user: "{{ xvpn_backup_panel_user }}"
+      become_method: ansible.builtin.sudo
+      environment: "{{ xvpn_backup_restore_env }}"
+      register: xvpn_backup_restore_units_before
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Restore apply | remember which units were running
+      ansible.builtin.set_fact:
+        xvpn_backup_restore_backend_was_running: >-
+          {{ (xvpn_backup_restore_units_before.stdout_lines | default([]) | first | default(''))
+          in ['active', 'activating', 'reloading'] }}
+        xvpn_backup_restore_sub_was_running: >-
+          {{ (xvpn_backup_restore_units_before.stdout_lines | default([]) | last | default(''))
+          in ['active', 'activating', 'reloading'] }}
+
+    - name: Restore apply | announce the Panel downtime
+      ansible.builtin.debug:
+        msg: the Panel is down from now until the backend is healthy again; nodes keep serving clients
+
+    - name: Restore apply | replace the database content
+      block:
+        - name: Restore apply | stop the backend (the database unit keeps running)
+          ansible.builtin.systemd_service:
+            name: remnawave.service
+            scope: user
+            state: stopped
+          become: true
+          become_user: "{{ xvpn_backup_panel_user }}"
+          become_method: ansible.builtin.sudo
+          environment: "{{ xvpn_backup_restore_env }}"
+
+        - name: Restore apply | copy the dump into the database container
+          ansible.builtin.command:
+            argv:
+              - podman
+              - cp
+              - "{{ xvpn_backup_restore_stage }}/db.dump"
+              - "remnawave-db:/tmp/xvpn-restore.dump"
+            chdir: "{{ xvpn_backup_restore_home }}"
+          become: true
+          become_user: "{{ xvpn_backup_panel_user }}"
+          become_method: ansible.builtin.sudo
+          environment: "{{ xvpn_backup_restore_env }}"
+          changed_when: true
+
+        # The password expands inside the container from its own EnvironmentFile (postgres.env), as for the dump: with
+        # local trust it is ignored, with scram it is used. User and database travel as positional arguments.
+        - name: Restore apply | pg_restore inside the database container
+          ansible.builtin.command:
+            argv:
+              - podman
+              - exec
+              - remnawave-db
+              - sh
+              - -c
+              - 'PGPASSWORD="$POSTGRES_PASSWORD" exec pg_restore --clean --if-exists --no-owner -1 -U "$1" -d "$2" /tmp/xvpn-restore.dump'
+              - xvpn-restore
+              - "{{ xvpn_panel_postgres_user }}"
+              - "{{ xvpn_panel_postgres_db }}"
+            chdir: "{{ xvpn_backup_restore_home }}"
+          become: true
+          become_user: "{{ xvpn_backup_panel_user }}"
+          become_method: ansible.builtin.sudo
+          environment: "{{ xvpn_backup_restore_env }}"
+          changed_when: true
+      # Failure semantics (WR-06): pg_restore runs with -1, so a failed run changed nothing. The rescue therefore puts the
+      # units back that were running before the stop, whatever xvpn_backup_restore_start (rollback) and
+      # xvpn_backup_restore_defer_subpage (new host) say: both flags are about restored data. For a rollback the play
+      # fails before panel.yml and the Panel keeps its current refs and data; on a new host the subscription page holds
+      # the token of the unchanged database. A unit that was not running before is not started.
+      rescue:
+        - name: Restore apply | bring the backend back on the unchanged database
+          ansible.builtin.systemd_service:
+            name: remnawave.service
+            scope: user
+            state: started
+          become: true
+          become_user: "{{ xvpn_backup_panel_user }}"
+          become_method: ansible.builtin.sudo
+          environment: "{{ xvpn_backup_restore_env }}"
+          when: xvpn_backup_restore_backend_was_running | bool
+
+        - name: Restore apply | wait for the backend on the unchanged database
+          ansible.builtin.uri:
+            url: http://127.0.0.1:3000/api/auth/status
+            headers:
+              X-Forwarded-For: 127.0.0.1
+              X-Forwarded-Proto: https
+            status_code: 200
+          register: xvpn_backup_restore_rescue_health
+          until: xvpn_backup_restore_rescue_health.status | default(-1) == 200
+          retries: "{{ xvpn_panel_bootstrap_retries | default(60) }}"
+          delay: 5
+          changed_when: false
+          when: xvpn_backup_restore_backend_was_running | bool
+
+        - name: Restore apply | bring the subscription page back
+          ansible.builtin.systemd_service:
+            name: remnawave-subscription-page.service
+            scope: user
+            state: started
+          become: true
+          become_user: "{{ xvpn_backup_panel_user }}"
+          become_method: ansible.builtin.sudo
+          environment: "{{ xvpn_backup_restore_env }}"
+          when:
+            - xvpn_backup_restore_sub_unit.stat.exists
+            - xvpn_backup_restore_sub_was_running | bool
+
+        - name: Restore apply | report the failed restore
+          ansible.builtin.fail:
+            msg: >-
+              pg_restore failed; the single-transaction restore left the database unchanged, the units that ran before
+              the restore were started again and the staged copy is removed
+      always:
+        - name: Restore apply | remove the dump from the database container
+          ansible.builtin.command:
+            argv: [podman, exec, remnawave-db, rm, -f, /tmp/xvpn-restore.dump]
+            chdir: "{{ xvpn_backup_restore_home }}"
+          become: true
+          become_user: "{{ xvpn_backup_panel_user }}"
+          become_method: ansible.builtin.sudo
+          environment: "{{ xvpn_backup_restore_env }}"
+          changed_when: false
+          failed_when: false
+
+    # xvpn_backup_restore_start (default true): false leaves the backend and the subscription page stopped (rollback).
+    # Applies after a successful pg_restore.
+    - name: Restore apply | start the backend
       ansible.builtin.systemd_service:
         name: remnawave.service
         scope: user
@@ -104,69 +191,38 @@
       become_user: "{{ xvpn_backup_panel_user }}"
       become_method: ansible.builtin.sudo
       environment: "{{ xvpn_backup_restore_env }}"
+      when: xvpn_backup_restore_start | default(true) | bool
 
-    - name: Restore apply | report the failed restore
-      ansible.builtin.fail:
-        msg: "pg_restore failed; the single-transaction restore left the database unchanged and the backend was started again"
-  always:
-    - name: Restore apply | remove the dump from the database container
-      ansible.builtin.command:
-        argv: [podman, exec, remnawave-db, rm, -f, /tmp/xvpn-restore.dump]
-        chdir: "{{ xvpn_backup_restore_home }}"
+    - name: Restore apply | wait for the backend
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/api/auth/status
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+        status_code: 200
+      register: xvpn_backup_restore_health
+      until: xvpn_backup_restore_health.status | default(-1) == 200
+      retries: "{{ xvpn_panel_bootstrap_retries | default(60) }}"
+      delay: 5
+      changed_when: false
+      when: xvpn_backup_restore_start | default(true) | bool
+
+    # xvpn_backup_restore_defer_subpage (default false): the restore playbook sets it because on a new host the API token
+    # written before the dump no longer exists in the restored database, so the page can start only after the panel
+    # role has reconciled the token; the playbook then runs restore_subpage. Other callers keep the start here.
+    - name: Restore apply | start the subscription page again
+      ansible.builtin.systemd_service:
+        name: remnawave-subscription-page.service
+        scope: user
+        state: started
       become: true
       become_user: "{{ xvpn_backup_panel_user }}"
       become_method: ansible.builtin.sudo
       environment: "{{ xvpn_backup_restore_env }}"
-      changed_when: false
-      failed_when: false
-
-# xvpn_backup_restore_start (default true): false leaves the backend and the subscription page stopped (rollback).
-- name: Restore apply | start the backend
-  ansible.builtin.systemd_service:
-    name: remnawave.service
-    scope: user
-    state: started
-  become: true
-  become_user: "{{ xvpn_backup_panel_user }}"
-  become_method: ansible.builtin.sudo
-  environment: "{{ xvpn_backup_restore_env }}"
-  when: xvpn_backup_restore_start | default(true) | bool
-
-- name: Restore apply | wait for the backend
-  ansible.builtin.uri:
-    url: http://127.0.0.1:3000/api/auth/status
-    headers:
-      X-Forwarded-For: 127.0.0.1
-      X-Forwarded-Proto: https
-    status_code: 200
-  register: xvpn_backup_restore_health
-  until: xvpn_backup_restore_health.status | default(-1) == 200
-  retries: "{{ xvpn_panel_bootstrap_retries | default(60) }}"
-  delay: 5
-  changed_when: false
-  when: xvpn_backup_restore_start | default(true) | bool
-
-# xvpn_backup_restore_defer_subpage (default false): the restore playbook sets it because on a new host the API token
-# written before the dump no longer exists in the restored database, so the page can start only after the panel
-# role has reconciled the token; the playbook then runs restore_subpage. Other callers keep the start here.
-- name: Restore apply | start the subscription page again
-  ansible.builtin.systemd_service:
-    name: remnawave-subscription-page.service
-    scope: user
-    state: started
-  become: true
-  become_user: "{{ xvpn_backup_panel_user }}"
-  become_method: ansible.builtin.sudo
-  environment: "{{ xvpn_backup_restore_env }}"
-  when:
-    - xvpn_backup_restore_sub_unit.stat.exists
-    - not (xvpn_backup_restore_defer_subpage | default(false) | bool)
-    - xvpn_backup_restore_start | default(true) | bool
-
-- name: Restore apply | remove the staging directory and the incoming archive
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop:
-    - "{{ xvpn_backup_restore_stage }}"
-    - "{{ xvpn_backup_dir }}/restore-incoming.tar"
+      when:
+        - xvpn_backup_restore_sub_unit.stat.exists
+        - not (xvpn_backup_restore_defer_subpage | default(false) | bool)
+        - xvpn_backup_restore_start | default(true) | bool
+  always:
+    - name: Restore apply | remove the staging directory and the incoming archive
+      ansible.builtin.include_tasks: restore_cleanup.yml

@@ -1,7 +1,8 @@
 ---
 # One refused restore of the vm scenario (Plan 05-08, D-03): runs playbooks/restore.yml with a crafted controller
 # archive through the nested runner, expects a refusal naming the reason, and proves nothing changed: the marker is
-# still present, the secrets sha256 and the backend InvocationID are the recorded ones.
+# still present, the secrets sha256 and the backend InvocationID are the recorded ones, and neither the staging
+# directory nor the incoming archive is left on the host (WR-06).
 # Inputs: xvpn_refusal_case (name), xvpn_refusal_src (controller path of the crafted archive), xvpn_refusal_reason
 # (substring of the failure message), xvpn_refusal_playbook (absolute restore.yml), xvpn_refusal_flags (stand flags),
 # xvpn_refusal_env (user manager environment), xvpn_refusal_secrets_sha (recorded sha256),
@@ -41,6 +42,12 @@
   vars:
     xvpn_marker_action: read
 
+- name: "Refusal | stat the staging directory and the incoming archive | {{ xvpn_refusal_case }}"
+  ansible.builtin.stat:
+    path: "/var/lib/xvpn/rw-panel/backups/{{ item }}"
+  loop: [.restore, restore-incoming.tar]
+  register: xvpn_refusal_leftovers
+
 - name: "Refusal | assert the refusal and that nothing changed | {{ xvpn_refusal_case }}"
   ansible.builtin.assert:
     that:
@@ -50,10 +57,12 @@
       - xvpn_marker_present | bool
       - xvpn_refusal_secrets.stat.checksum == xvpn_refusal_secrets_sha
       - xvpn_refusal_inv.stdout | trim == xvpn_refusal_invocation
+      - not (xvpn_refusal_leftovers.results | map(attribute='stat.exists') | select | list | length > 0)
     fail_msg: >-
       {{ xvpn_refusal_case }}: rc={{ xvpn_refusal_rc }}, failed={{ xvpn_refusal_failed }}, marker present={{ xvpn_marker_present }},
       secrets unchanged={{ xvpn_refusal_secrets.stat.checksum == xvpn_refusal_secrets_sha }},
-      InvocationID unchanged={{ xvpn_refusal_inv.stdout | trim == xvpn_refusal_invocation }}
+      InvocationID unchanged={{ xvpn_refusal_inv.stdout | trim == xvpn_refusal_invocation }},
+      staged copy left behind={{ xvpn_refusal_leftovers.results | map(attribute='stat.exists') | select | list | length > 0 }}
     quiet: true
 
 - name: "Refusal | name the refusal | {{ xvpn_refusal_case }}"

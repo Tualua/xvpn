@@ -52,8 +52,16 @@ Stop the backend, pg_restore the staged dump, start the backend and wait for it
 | Name | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
 | `xvpn_backup_restore_confirm` | bool | no | `false` | Must be true. |
-| `xvpn_backup_restore_defer_subpage` | bool | no | `false` | Leave the subscription page stopped (the restore playbook starts it with restore_subpage after the panel role reconciled the API token). |
-| `xvpn_backup_restore_start` | bool | no | `true` | Start the backend and wait for it after pg_restore. The rollback sets false: the newer backend must not start on the restored data, the panel role starts the previous one. |
+| `xvpn_backup_restore_defer_subpage` | bool | no | `false` | Leave the subscription page stopped (the restore playbook starts it with restore_subpage after the panel role reconciled the API token). Ignored when pg_restore fails (the page is started again if it ran before). |
+| `xvpn_backup_restore_start` | bool | no | `true` | Start the backend and wait for it after pg_restore. The rollback sets false: the newer backend must not start on the restored data, the panel role starts the previous one. Applies after a successful pg_restore only: when pg_restore fails the database is unchanged, the units that ran before the restore are started again and the run fails. |
+
+### backup: restore_cleanup
+
+Remove the staging directory and the incoming controller archive
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `xvpn_backup_restore_stage` | str | no | `{{ xvpn_backup_dir }}/.restore` | Internal path, not meant to be overridden. Staging directory of the restore. |
 
 ### backup: restore_stage
 
@@ -62,7 +70,7 @@ Place the archived Panel secrets or compare them with the stored ones
 | Name | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
 | `xvpn_backup_restore_confirm` | bool | no | `false` | Must be true. |
-| `xvpn_backup_restore_stage` | str | no | `{{ xvpn_backup_dir }}/.restore` | Internal path, not meant to be overridden. Staging directory of the restore, mode 0700, removed at the end. |
+| `xvpn_backup_restore_stage` | str | no | `{{ xvpn_backup_dir }}/.restore` | Internal path, not meant to be overridden. Staging directory of the restore, mode 0700, removed at the end of restore_apply, also when it fails. |
 
 ### backup: restore_subpage
 

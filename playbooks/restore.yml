@@ -21,15 +21,30 @@
         tasks_from: expose_defaults
         public: true
 
-    - name: Restore | validate the archive
-      ansible.builtin.include_role:
-        name: xvpn.remnawave.backup
-        tasks_from: restore_validate
+    # A refusal after the archive was extracted must not leave the plaintext staging directory or the incoming
+    # controller archive on the host (WR-06); the rescue removes both and fails the run again.
+    - name: Restore | validate the archive and stage the secrets
+      block:
+        - name: Restore | validate the archive
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.backup
+            tasks_from: restore_validate
 
-    - name: Restore | stage the archived secrets
-      ansible.builtin.include_role:
-        name: xvpn.remnawave.backup
-        tasks_from: restore_stage
+        - name: Restore | stage the archived secrets
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.backup
+            tasks_from: restore_stage
+      rescue:
+        - name: Restore | remove the staging directory and the incoming archive
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.backup
+            tasks_from: restore_cleanup
+
+        - name: Restore | report the refused restore
+          ansible.builtin.fail:
+            msg: >-
+              the restore was refused before any change and the staged copy is removed:
+              {{ ansible_failed_result.msg | default('see the failed task above') }}
 
 # On a new host this creates an empty database and a bootstrap admin; on the same host it converges nothing.
 - name: Restore | bring the Panel stack to the declared state

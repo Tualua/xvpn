@@ -38,7 +38,8 @@
     quiet: true
 
 # Source (b), D-03(b): an archive kept on the controller. It is copied next to the scheduled archives (rw-panel 0600)
-# and used from there; restore_apply removes the copy at the end.
+# and used from there; restore_apply removes the copy at the end, also when pg_restore fails (the playbooks
+# remove it when validation or staging fails).
 - name: Restore validate | stat the controller archive
   ansible.builtin.stat:
     path: "{{ xvpn_backup_restore_src }}"

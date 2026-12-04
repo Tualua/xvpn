@@ -66,7 +66,9 @@ ansible-playbook -i inventory/hosts.yml xvpn.remnawave.restore \
 
 The run validates the archive, stages the archived secrets, brings the stack to the declared state (on a new host this
 creates an empty database first), replaces the database content, reconciles the API token and the subscription page and
-prints a reminder. Afterwards:
+prints a reminder. If the archive is refused or pg_restore fails, the database stays unchanged (single transaction): the
+run removes the staged copy and the incoming archive, starts again the backend and the subscription page that were
+running and then fails. Afterwards:
 
 - A node registered after the archive was taken is unknown to the restored Panel: run the node playbook with
   `-e xvpn_node_rekey=true` for it (see [Node host](node.md)).

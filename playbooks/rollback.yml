@@ -141,13 +141,24 @@
       when: "'panel' in xvpn_rollback_set"
 
     - name: Rollback | stage the pre-update archive
-      ansible.builtin.include_role:
-        name: xvpn.remnawave.backup
-        tasks_from: restore_validate
-      vars:
-        xvpn_backup_restore_confirm: true
-        xvpn_backup_restore_archive: "{{ xvpn_rollback_state.components.panel.predump }}"
       when: "'panel' in xvpn_rollback_set"
+      block:
+        - name: Rollback | validate and extract the pre-update archive
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.backup
+            tasks_from: restore_validate
+          vars:
+            xvpn_backup_restore_confirm: true
+            xvpn_backup_restore_archive: "{{ xvpn_rollback_state.components.panel.predump }}"
+      rescue:
+        - name: Rollback | remove the staging directory
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.backup
+            tasks_from: restore_cleanup
+
+        - name: Rollback | report the refused staging
+          ansible.builtin.fail:
+            msg: "the pre-update archive was refused and the staged copy is removed: {{ ansible_failed_result.msg | default('') }}"
 
     - name: Rollback | replace the database content, the backend stays stopped
       ansible.builtin.include_role:
