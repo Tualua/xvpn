@@ -1,24 +1,8 @@
 ---
 # Shared failure hook (OPS-05, D-10, D-11, D-13). The webhook URL is a secret: it is validated into booleans under
 # no_log, stored only in a 0600 curl config and never printed. The message names the variable, never its value.
-- name: Notify | validate the webhook inputs
-  ansible.builtin.set_fact:
-    xvpn_notify_url_empty: "{{ xvpn_notify_webhook_url | string | length == 0 }}"
-    xvpn_notify_url_ok: >-
-      {{ (xvpn_notify_webhook_url | string | length == 0)
-         or ((xvpn_notify_webhook_url | string is regex('^https://[^\s<>{}]+$')
-              or (xvpn_notify_webhook_allow_http | bool and xvpn_notify_webhook_url | string is regex('^http://[^\s<>{}]+$')))
-             and not (xvpn_notify_webhook_url | string is regex('(?i)change_?me|[<>{}]|[.]?example[.](com|org|net)([:/?#]|$)'))) }}
-  no_log: true
-
-- name: Notify | refuse an invalid webhook URL (DOC-04)
-  ansible.builtin.assert:
-    that:
-      - xvpn_notify_url_ok | bool
-    fail_msg: >-
-      xvpn_notify_webhook_url must be an https:// URL (http:// only with xvpn_notify_webhook_allow_http set to true),
-      without whitespace, placeholders (angle brackets, CHANGE_ME, template braces) or an example.com/org/net host
-    quiet: true
+- name: Notify | validate the webhook URL input
+  ansible.builtin.import_tasks: validate_webhook_url.yml
 
 - name: Notify | validate the body template and the content type
   ansible.builtin.assert:

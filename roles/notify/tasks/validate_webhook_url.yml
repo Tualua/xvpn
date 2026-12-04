@@ -1,0 +1,23 @@
+---
+# Shared webhook URL validation for the main and user_hook entry points (IN-02, WR-07). The URL is a secret, so the
+# facts are computed under no_log and the message names the variable, never its value. Double quotes and backslashes
+# are refused because the URL is rendered into a double-quoted curl config value.
+- name: Notify | validate the webhook URL
+  ansible.builtin.set_fact:
+    xvpn_notify_url_empty: "{{ xvpn_notify_webhook_url | string | length == 0 }}"
+    xvpn_notify_url_ok: >-
+      {{ (xvpn_notify_webhook_url | string | length == 0)
+         or ((xvpn_notify_webhook_url | string is regex('^https://[^\s<>{}"\\\\]+$')
+              or (xvpn_notify_webhook_allow_http | bool and xvpn_notify_webhook_url | string is regex('^http://[^\s<>{}"\\\\]+$')))
+             and not (xvpn_notify_webhook_url | string is regex('(?i)change_?me|[<>{}]|(^|[./@])example[.](com|org|net)([:/?#]|$)'))) }}
+  no_log: true
+
+- name: Notify | refuse an invalid webhook URL (DOC-04)
+  ansible.builtin.assert:
+    that:
+      - xvpn_notify_url_ok | bool
+    fail_msg: >-
+      xvpn_notify_webhook_url must be an https:// URL (http:// only with xvpn_notify_webhook_allow_http set to true),
+      without whitespace, double quotes, backslashes, placeholders (angle brackets, CHANGE_ME, template braces) or an
+      example.com/org/net host
+    quiet: true

@@ -942,6 +942,80 @@
             - "'xvpn_notify_webhook_url' in (ansible_failed_result.msg | string)"
             - "'hooks.invalid' not in (ansible_failed_result.msg | string)"
 
+    # xvpn_negative_case: notify-url-double-quote
+    - name: Negative case notify-url-double-quote
+      block:
+        - name: Run the notify role with a refused URL (notify-url-double-quote)
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.notify
+          vars:
+            xvpn_notify_webhook_url: 'https://hooks.invalid/a"b'  # xvpn-test-fixture: non-secret
+        - name: Fail when notify-url-double-quote was accepted
+          ansible.builtin.fail:
+            msg: "negative case notify-url-double-quote was accepted"
+      rescue:
+        - name: Record that notify-url-double-quote was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['notify-url-double-quote'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_notify_webhook_url' in (ansible_failed_result.msg | string)"
+            - "'hooks.invalid' not in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: notify-url-backslash
+    - name: Negative case notify-url-backslash
+      block:
+        - name: Run the notify role with a refused URL (notify-url-backslash)
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.notify
+          vars:
+            xvpn_notify_webhook_url: 'https://hooks.invalid/a\b'  # xvpn-test-fixture: non-secret
+        - name: Fail when notify-url-backslash was accepted
+          ansible.builtin.fail:
+            msg: "negative case notify-url-backslash was accepted"
+      rescue:
+        - name: Record that notify-url-backslash was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['notify-url-backslash'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_notify_webhook_url' in (ansible_failed_result.msg | string)"
+            - "'hooks.invalid' not in (ansible_failed_result.msg | string)"
+
+    # xvpn_negative_case: notify-url-example-host
+    - name: Negative case notify-url-example-host
+      block:
+        - name: Run the notify role with a refused URL (notify-url-example-host)
+          ansible.builtin.include_role:
+            name: xvpn.remnawave.notify
+          vars:
+            xvpn_notify_webhook_url: 'https://hooks.example.org/x'  # xvpn-test-fixture: non-secret
+        - name: Fail when notify-url-example-host was accepted
+          ansible.builtin.fail:
+            msg: "negative case notify-url-example-host was accepted"
+      rescue:
+        - name: Record that notify-url-example-host was rejected
+          ansible.builtin.set_fact:
+            xvpn_negative_rejected: "{{ (xvpn_negative_rejected | default([])) + ['notify-url-example-host'] }}"
+          when:
+            - not (ansible_failed_result.msg | string).startswith('negative case')
+            - "'xvpn_notify_webhook_url' in (ansible_failed_result.msg | string)"
+            - "'hooks.example.org' not in (ansible_failed_result.msg | string)"
+
+    - name: Notify URL | accept a host that only ends in example
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.notify
+        tasks_from: validate_webhook_url
+      vars:
+        xvpn_notify_webhook_url: "https://notexample.com/xvpn-test"  # xvpn-test-fixture: non-secret
+
+    - name: Notify URL | assert the example-suffix host passed the validation
+      ansible.builtin.assert:
+        that:
+          - xvpn_notify_url_ok | bool
+        fail_msg: "a host that only ends in example was refused"
+        quiet: true
+
     - name: Notify | stat the curl config and snapshot the tree after the refusals
       ansible.builtin.stat:
         path: /etc/xvpn/notify/webhook.curl
@@ -1561,6 +1635,7 @@
              'hardening-ssh-not-ssh-connection', 'image-ref-edge-no-registry', 'image-ref-floating-word', 'image-ref-latest', 'image-ref-no-registry',
              'image-ref-untagged', 'no-ssh-zone',
              'notify-cert-probe-timeout-invalid', 'notify-cert-target-invalid', 'notify-placeholder-url', 'notify-plain-http',
+             'notify-url-backslash', 'notify-url-double-quote', 'notify-url-example-host',
              'panel-divergent-secret', 'panel-placeholder-domain',
              'panel-placeholder-secret', 'panel-same-domains',
              'panel-secrets-corrupt', 'panel-secrets-lost-with-volume', 'panel-weak-admin-password', 'port-without-protocol', 'postgres-major-change',

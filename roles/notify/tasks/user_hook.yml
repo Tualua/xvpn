@@ -10,25 +10,15 @@
     fail_msg: "xvpn_notify_user is required for the user_hook entrypoint"
     quiet: true
 
-- name: Notify user hook | validate the webhook inputs
-  ansible.builtin.set_fact:
-    xvpn_notify_url_empty: "{{ xvpn_notify_webhook_url | string | length == 0 }}"
-    xvpn_notify_url_ok: >-
-      {{ (xvpn_notify_webhook_url | string | length == 0)
-         or ((xvpn_notify_webhook_url | string is regex('^https://[^\s<>{}]+$')
-              or (xvpn_notify_webhook_allow_http | bool and xvpn_notify_webhook_url | string is regex('^http://[^\s<>{}]+$')))
-             and not (xvpn_notify_webhook_url | string is regex('(?i)change_?me|[<>{}]|example[.](com|org|net)([:/?#]|$)'))) }}
-  no_log: true
+- name: Notify user hook | validate the webhook URL input
+  ansible.builtin.import_tasks: validate_webhook_url.yml
 
-- name: Notify user hook | refuse an invalid webhook URL (DOC-04)
+- name: Notify user hook | validate the body template and the content type
   ansible.builtin.assert:
     that:
-      - xvpn_notify_url_ok | bool
       - xvpn_notify_webhook_body_template | string is regex('^[ -~]+$')
       - xvpn_notify_webhook_content_type | string is regex('^[ -~]+$')
-    fail_msg: >-
-      xvpn_notify_webhook_url must be an https:// URL (http:// only with xvpn_notify_webhook_allow_http set to true)
-      without placeholders; the body template and the content type must be single-line printable ASCII
+    fail_msg: "xvpn_notify_webhook_body_template and xvpn_notify_webhook_content_type must be single-line printable ASCII"
     quiet: true
 
 - name: Notify user hook | look up the service user
