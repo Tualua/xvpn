@@ -6,8 +6,8 @@
   hosts: all
   gather_facts: false
   tasks:
-    - name: Load examples/inventory/group_vars/all.yml
-      ansible.builtin.include_vars: ../../../examples/inventory/group_vars/all.yml
+    - name: Load examples/inventory/group_vars/all/main.yml
+      ansible.builtin.include_vars: ../../../examples/inventory/group_vars/all/main.yml
 
 - name: Load the example Panel values
   hosts: remnawave_panel

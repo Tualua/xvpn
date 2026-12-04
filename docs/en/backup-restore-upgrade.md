@@ -8,6 +8,11 @@ squads, the node objects and the Reality keys. The Panel stack is `remnawave-db`
 
 ## Backups
 
+> **Warning:** a backup archive holds the full Panel database and every Panel secret, unencrypted. On the host it is
+> mode 0600 inside a 0700 directory, but every copy that leaves the host (including the controller archive you pass as
+> `xvpn_backup_restore_src`) must be stored encrypted (for example with age or gpg) and with restricted access, and
+> decrypted only right before the restore.
+
 The role `backup` installs `/usr/local/sbin/xvpn-panel-backup` and a daily systemd user timer of `rw-panel`.
 
 | Item | Value |
@@ -41,6 +46,9 @@ sudo -u rw-panel env XDG_RUNTIME_DIR=/run/user/$(id -u rw-panel) /usr/local/sbin
 
 `playbooks/restore.yml` replaces the Panel database with the content of an archive. It is destructive: every change made
 after the archive was taken is lost, so it refuses to run without `xvpn_backup_restore_confirm=true`.
+
+> **Warning:** the archive is not encrypted. Keep the controller copy used for `xvpn_backup_restore_src` encrypted at
+> rest and decrypt it only right before the restore (see the warning under Backups).
 
 Same host, newest scheduled archive:
 

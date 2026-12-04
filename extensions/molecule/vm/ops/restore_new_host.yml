@@ -224,6 +224,7 @@
       loop:
         - "{{ xvpn_ops_nh_panel_file }}"
         - /var/lib/xvpn/rw-panel/secrets/admin-url
+        - "{{ xvpn_ops_nh_dir }}"
       register: xvpn_ops_nh_after
 
     - name: New-host restore | read the admin credentials of the archive
@@ -258,11 +259,13 @@
           - xvpn_marker_present | bool
           - xvpn_ops_nh_after.results[0].stat.checksum == xvpn_ops_nh_secrets_before.stat.checksum
           - xvpn_ops_nh_after.results[1].stat.exists
+          - xvpn_ops_nh_after.results[2].stat.mode == '0700'
           - xvpn_ops_nh_login.json.response.accessToken | length > 0
         fail_msg: >-
           new-host restore: marker present={{ xvpn_marker_present }},
           secrets unchanged={{ xvpn_ops_nh_after.results[0].stat.checksum == xvpn_ops_nh_secrets_before.stat.checksum }},
-          admin URL file present={{ xvpn_ops_nh_after.results[1].stat.exists }}
+          admin URL file present={{ xvpn_ops_nh_after.results[1].stat.exists }},
+          backup directory mode={{ xvpn_ops_nh_after.results[2].stat.mode }} (expected 0700)
         quiet: true
 
     # Reference values for the refusals: the state after the successful restore.

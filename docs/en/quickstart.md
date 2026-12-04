@@ -36,7 +36,7 @@ Edit the files, replacing every example value (the roles refuse placeholder doma
 | File | What to set |
 |------|-------------|
 | `inventory/hosts.yml` | `ansible_host` of both hosts, `ansible_user`, `xvpn_public_ip` of the Panel host |
-| `inventory/group_vars/all.yml` | `xvpn_edge_acme_email`; keep `xvpn_edge_acme_ca: staging` for the first run; add the controller and jump-host addresses to `xvpn_hardening_fail2ban_ignoreip` |
+| `inventory/group_vars/all/main.yml` | `xvpn_edge_acme_email`; keep `xvpn_edge_acme_ca: staging` for the first run; add the controller and jump-host addresses to `xvpn_hardening_fail2ban_ignoreip` |
 | `inventory/group_vars/remnawave_panel.yml` | `xvpn_panel_domain`, `xvpn_subscription_domain` |
 | `inventory/host_vars/node1.yml` | `xvpn_node_domain`, `xvpn_node_lan_cidrs` (the subnet behind the node), `xvpn_node_lan_dns` |
 

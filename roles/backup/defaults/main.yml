@@ -22,7 +22,8 @@ xvpn_backup_activate: "{{ xvpn_panel_activate | default(true) }}"
 xvpn_backup_restore_confirm: false
 # Source (a), same host: file name inside xvpn_backup_dir. Empty = the newest scheduled archive.
 xvpn_backup_restore_archive: ""
-# Source (b), new host: absolute controller path of an archive (reserved, not implemented yet).
+# Source (b), new host: absolute controller path of an archive; copied to the host and removed after the
+# restore. Mutually exclusive with xvpn_backup_restore_archive.
 xvpn_backup_restore_src: ""
 # false: restore_apply leaves the backend stopped (the rollback starts it with the previous image ref afterwards).
 xvpn_backup_restore_start: true

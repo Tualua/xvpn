@@ -1,5 +1,5 @@
 ---
-# Values shared by every host. Secrets are references to vault variables (see vault.yml.example).
+# Values shared by every host. Secrets are references to vault variables: put the values in group_vars/all/vault.yml (copy vault.yml.example, then encrypt it).
 
 # One ACME account for every host (Panel and nodes).
 xvpn_edge_acme_email: admin@example.com

@@ -64,7 +64,7 @@
     state: directory
     owner: "{{ xvpn_backup_panel_user }}"
     group: "{{ xvpn_backup_panel_user }}"
-    mode: "0750"
+    mode: "0700"
   when: xvpn_backup_restore_src | default('') | length > 0
 
 - name: Restore validate | copy the controller archive to the host

@@ -39,7 +39,7 @@ cp examples/site.yml site.yml
 | Файл | Что задать |
 |------|------------|
 | `inventory/hosts.yml` | `ansible_host` обоих хостов, `ansible_user`, `xvpn_public_ip` хоста Panel |
-| `inventory/group_vars/all.yml` | `xvpn_edge_acme_email`; для первого прогона оставьте `xvpn_edge_acme_ca: staging`; добавьте адреса контроллера и jump-хоста в `xvpn_hardening_fail2ban_ignoreip` |
+| `inventory/group_vars/all/main.yml` | `xvpn_edge_acme_email`; для первого прогона оставьте `xvpn_edge_acme_ca: staging`; добавьте адреса контроллера и jump-хоста в `xvpn_hardening_fail2ban_ignoreip` |
 | `inventory/group_vars/remnawave_panel.yml` | `xvpn_panel_domain`, `xvpn_subscription_domain` |
 | `inventory/host_vars/node1.yml` | `xvpn_node_domain`, `xvpn_node_lan_cidrs` (подсеть за нодой), `xvpn_node_lan_dns` |
 
