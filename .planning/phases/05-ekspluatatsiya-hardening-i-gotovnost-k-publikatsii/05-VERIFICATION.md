@@ -1,28 +1,46 @@
 ---
 phase: 05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii
-verified: 2026-12-03T07:10:00Z
-status: human_needed
+verified: 2026-12-05T15:00:00Z
+status: passed
 score: 5/5 must-haves verified
-covered_files: [".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-01-PLAN.md", "README.md", "docs/variables.md", "examples/inventory/hosts.yml", "playbooks/restore.yml", "playbooks/rollback.yml", "roles/backup/tasks/main.yml", "roles/hardening/tasks/main.yml", "roles/notify/tasks/main.yml"]
-covered_digest: "v4:sha256:131900c827670d9b85f3294d1d350ac2e55a766b019732dea677356c2f4e71f0"
+covered_files: [".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-01-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-01-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-02-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-02-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-03-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-03-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-04-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-04-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-05-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-05-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-06-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-06-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-07-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-07-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-08-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-08-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-09-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-09-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-10-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-10-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-11-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-11-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-12-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-12-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-13-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-13-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-14-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-14-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-15-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-15-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-16-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-16-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-17-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-17-SUMMARY.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-18-PLAN.md", ".planning/phases/05-ekspluatatsiya-hardening-i-gotovnost-k-publikatsii/05-18-SUMMARY.md", "README.md", "docs/variables.md", "examples/inventory/hosts.yml", "playbooks/restore.yml", "playbooks/rollback.yml", "roles/backup/tasks/main.yml", "roles/hardening/tasks/main.yml", "roles/notify/tasks/main.yml"]
+covered_digest: "v4:sha256:9d7921a03cd9dbebdfc74038b68f188d32b3241538e344bbe1765fb98521af4d"
 behavior_unverified: 0
 overrides_applied: 0
 behavior_unverified_items: []
-human_verification:
-  - test: "Выпуск реального сертификата Let's Encrypt на реальном DNS (Panel и нода), затем проверка оповещения xvpn-cert-check на реальном webhook"
-    expected: "Сертификат выпускается по HTTP-01; при искусственно заниженном пороге дней приходит webhook-оповещение"
-    why_human: "CI использует тестовый стенд (webhook-sink, тестовый ACME); реальный LE и реальный DNS в CI недоступны"
-  - test: "Внешний пользователь проходит README / docs/en/quickstart.md (и docs/ru/quickstart.md) с нуля на двух чистых Rocky/Alma 10 хостах"
-    expected: "Panel + 1 LAN-нода поднимаются по примеру inventory; второй прогон даёт changed=0"
-    why_human: "CI доказывает converge и changed=0 на example-значениях, но понятность документации внешнему читателю программно не проверить"
+re_verification:
+  previous_status: human_needed
+  previous_score: 5/5
+  gaps_closed:
+    - "Человеческая проверка 2 (README / quickstart, changed=0): пройдена в 05-UAT.md (реальный Panel-хост, второй прогон ok=728 changed=0)"
+    - "DOC-02: в REQUIREMENTS.md теперь [x] и Complete (бухгалтерский пробел закрыт)"
+    - "Ревью WR-01, WR-03, WR-04, WR-06, WR-07, IN-01/02/03/05 исправлены; WR-02 принят и задокументирован"
+  gaps_remaining: []
+  regressions: []
+deferred:
+  - truth: "Выпуск реального сертификата Let's Encrypt на реальном DNS и срабатывание xvpn-cert-check на реальном webhook"
+    addressed_in: "ROADMAP backlog 999.2"
+    evidence: "05-UAT.md тест 1: skipped (отложенный follow-up); ROADMAP.md, Phase 999.2"
+  - truth: "Откат после повторного прогона частично упавшего обновления (WR-05)"
+    addressed_in: "ROADMAP backlog 999.1"
+    evidence: "05-REVIEW-DISPOSITION.md: WR-05 deferred; ROADMAP.md, Phase 999.1"
 ---
 
 # Phase 5: Эксплуатация, hardening и готовность к публикации — отчёт верификации
 
 **Цель фазы:** оператор безопасно эксплуатирует инсталляцию долго (бэкап/восстановление, обновление сменой тега с дампом и откатом, оповещения о сертификатах, hardening хоста); внешний пользователь по README и примерам поднимает Panel + 1 LAN-ноду и получает `changed=0`.
-**Проверено:** 2026-12-03
-**Статус:** human_needed (автоматические проверки пройдены; блокирующих пробелов нет)
-**Повторная верификация:** нет, первичная
+**Проверено:** 2026-12-05
+**Статус:** passed
+**Повторная верификация:** да (после post-review правок 261204-38q, 261204-vw9, 261205-7yk и 8f749db)
+
+## Что перепроверено после первичного отчёта
+
+Изменённые области прочитаны в коде, а не взяты из SUMMARY:
+
+- `playbooks/restore.yml`: этап validate/stage обёрнут в `block/rescue`; в `rescue` вызывается `restore_cleanup` (удаляет plaintext staging и входящий архив), затем повторный `fail` с причиной. Это закрывает WR-06. Подписка (`subscription-page`) на новом хосте стартует только после reconcile токена (`restore_subpage`).
+- `roles/notify/tasks/main.yml`: URL webhook проверяется общим `validate_webhook_url.yml` (WR-07: кавычки и обратные слэши отвергаются), параметры `xvpn_notify_cert_probe_timeout` (1..300) проверяются assert'ом, curl-конфиг `0600` под `no_log`. Закрывает WR-03 и WR-07. Тело отказа не печатает значение URL.
+- `playbooks/rollback.yml`, `roles/backup/tasks/{postgres_major,pre_update,restore_apply,restore_validate}.yml`: правки WR-01 (мажор Postgres берётся из тега, а не из digest). Диф с ea6a810: 34 файла, изменения подтверждены.
+- `docs/variables.md` перегенерирован из `argument_specs` (gate дрейфа зелёный). Маркеров `TBD/FIXME/XXX` без ссылки в roles, playbooks, scripts, docs, examples, extensions, .github нет (единственное совпадение `XXXXXX` в шаблоне `mktemp`). Вхождений `:latest` в defaults/examples нет.
 
 ## Достижение цели
 
@@ -30,77 +48,68 @@ human_verification:
 
 | # | Истина | Статус | Доказательства |
 |---|--------|--------|----------------|
-| 1 | Таймер снимает дампы Postgres, хранит последние N; restore восстанавливает Panel, проверено в VM | VERIFIED | `roles/backup` (таймер `xvpn-panel-backup.timer`, `xvpn_backup_keep: 7`, OnFailure -> notify), `playbooks/restore.yml`; сценарии `extensions/molecule/vm/ops/{backup,restore,restore_new_host}.yml`; CI molecule-vm run 47036361621 на f3108ad: alma10/rocky10/oracle10 success |
-| 2 | Смена тега обновляет компонент, перед этим автоматический дамп; rollback возвращает прежний тег; `latest` не используется | VERIFIED (см. WR-05) | `roles/backup/tasks/pre_update.yml`, `roles/podman_rootless/tasks/{image_state,image_ref_validate}.yml`, `playbooks/rollback.yml`; `vm/ops/update_rollback.yml`, `node-vm/ops/rollback.yml`; валидатор отвергает `latest/dev/main/...`; в defaults/examples `:latest` не найден (единственное вхождение — assert-запрет в `roles/node/tasks/main.yml:28`) |
-| 3 | Оповещение о скором истечении/сбое продления сертификата Panel/ноды | VERIFIED (реальный LE: человек) | `roles/notify` (`xvpn-notify@.service` OnFailure-хук, `xvpn-cert-check` с `openssl -checkend`, ежедневный таймер), пользовательский хук для rw-panel; `vm/ops/alerts.yml`, `node-vm/ops/alerts.yml`, `shared/webhook_sink.yml` |
-| 4 | SSH-drop-in с `sshd -t`, fail2ban + firewalld, dnf-automatic security; каждый компонент отключаем | VERIFIED (см. WR-02) | `roles/hardening/tasks/{ssh,fail2ban,dnf_automatic}.yml`; SSH через `fedora.linux_system_roles.sshd` с guard'ом key-сессии (журнал sshd, SSH_CONNECTION); переключатели `xvpn_hardening_*_enabled`; `shared/verify_hardening.yml`; node-vm все 4 ноги success |
-| 5 | README/гайды EN+RU, example inventory (Panel + 1 нода) и vault-пример; полный playbook, `changed=0` на матрице 2.21/2.22; справочник из `argument_specs` | VERIFIED (внешний читатель: человек) | `examples/inventory/*`, `vault.yml.example`, `examples/site.yml`; node-vm converge грузит значения из `examples/inventory` и импортирует `playbooks/site.yml`; idempotence run 47031410615: node ok=470 changed=0, panel ok=723 changed=0 (alma10), ноги rocky10, oracle10, alma10-core222 success; lint и molecule-container матрица `core: [2.21, 2.22]` success на 2f0a578; `scripts/gen_variables.py` + `docs/variables.md` + gate дрейфа; `docs/en` (8 гайдов), `docs/ru` (4 гайда); `gate` workflow success на HEAD ea6a810 |
+| 1 | Таймер снимает дампы Postgres, хранит последние N; restore восстанавливает Panel, проверено в VM | VERIFIED | `roles/backup`, `playbooks/restore.yml` (теперь с rescue-очисткой), `vm/ops/{backup,restore,restore_new_host}.yml` (restore_new_host расширен на 147 строк); molecule-vm run 47489088020 на 1304320: success |
+| 2 | Смена тега обновляет компонент, перед этим автоматический дамп; rollback возвращает прежний тег; `latest` не используется | VERIFIED (WR-05 в backlog 999.1) | `pre_update.yml`, `image_state.yml`, `image_ref_validate.yml`, `rollback.yml`; `latest` не найден в defaults/examples. Happy path подтверждён VM-тестами; аварийный повтор после частичного обновления вынесен в backlog (см. предупреждения) |
+| 3 | Оповещение о скором истечении/сбое продления сертификата Panel/ноды | VERIFIED (реальный LE: отложено, 999.2) | `roles/notify` (OnFailure-хук, `xvpn-cert-check` с таймаутом, ежедневный таймер), `vm/ops/alerts.yml`, `node-vm/ops/alerts.yml`, `webhook_sink.yml` |
+| 4 | SSH-drop-in с `sshd -t`, fail2ban + firewalld, dnf-automatic security; каждый компонент отключаем | VERIFIED (WR-02 принят) | `roles/hardening/tasks/{ssh,fail2ban,dnf_automatic}.yml`, переключатели `xvpn_hardening_*_enabled`, `verify_hardening.yml`; WR-02 принят и задокументирован (дефолт `prohibit-password` безопасен) |
+| 5 | README/гайды EN+RU, example inventory (Panel + 1 нода), vault-пример; `changed=0`; справочник из `argument_specs` | VERIFIED | `examples/inventory/*` (group_vars перенесён в `all/main.yml`), `vault.yml.example`, `docs/en`, `docs/ru`, `docs/variables.md` + drift-gate; UAT тест 2: реальный Panel-хост, обновление ok=754 changed=46, повтор ok=728 changed=0; CI idempotence на example-значениях |
 
 **Счёт:** 5/5 истин подтверждено, 0 behavior-unverified.
 
 ### Покрытие требований
 
-| Требование | План(ы) | Статус | Доказательства |
-|------------|---------|--------|----------------|
-| OPS-01 | 05-03, 05-04 | SATISFIED | роль backup, таймер, ротация, age-check |
-| OPS-02 | 05-06, 05-07, 05-08 | SATISFIED | restore.yml (тот же и новый хост, отказы на подделанных архивах), VM-тир |
-| OPS-03 | 05-09, 05-10 | SATISFIED | общий валидатор пинов, state-файл тегов |
-| OPS-04 | 05-06, 05-10, 05-11 | SATISFIED | дамп перед сменой, rollback.yml (Panel/Traefik/нода) |
-| OPS-05 | 05-02, 05-04, 05-05, 05-06 | SATISFIED | роль notify, проверка сертификатов Panel и ноды |
-| HARD-01 | 05-12 | SATISFIED | ssh.yml |
-| HARD-02 | 05-13 | SATISFIED | fail2ban.yml |
-| HARD-03 | 05-14 | SATISFIED | dnf_automatic.yml |
-| HARD-04 | 05-12, 05-13, 05-14 | SATISFIED | отдельные переключатели, проверены в контейнерном тире |
-| QA-04 | 05-15 | SATISFIED | idempotence changed=0 на node-vm |
-| QA-06 | 05-01, 05-15 | SATISFIED | матрица 2.21/2.22 в lint/molecule-container/node-vm |
-| DOC-01 | 05-17, 05-18 | SATISFIED | README, docs/en, docs/ru, gate ссылок |
-| DOC-02 | 05-15, 05-16 | SATISFIED по коду; БУХГАЛТЕРСКИЙ ПРОБЕЛ | примеры и vault-пример есть, gate `check_examples.py`; но в `.planning/REQUIREMENTS.md` строка 96 остаётся `[ ]` и трассировка (строка 189) `Pending`. 05-15-SUMMARY сознательно оставил её открытой до 05-16, а 05-16 галочку не поставил |
-| DOC-03 | 05-16 | SATISFIED | генератор + drift-gate |
+Все 14 ID (OPS-01..05, HARD-01..04, QA-04, QA-06, DOC-01..03) заявлены в PLAN-фронтматтере, имеют `[x]` в `.planning/REQUIREMENTS.md` и `Complete` в таблице трассировки (строки 71-98, 173-190). Осиротевших требований нет. DOC-04 относится к Фазе 2.
 
-Осиротевших требований нет: все 14 ID фазы заявлены в PLAN-фронтматтере. DOC-04 относится к Фазе 2 и сюда не входит.
+| Требование | Статус | Доказательства |
+|------------|--------|----------------|
+| OPS-01 | SATISFIED | роль backup, таймер, ротация |
+| OPS-02 | SATISFIED | restore.yml (теперь с очисткой при отказе), VM-тир |
+| OPS-03 | SATISFIED | общий валидатор пинов, state-файл тегов |
+| OPS-04 | SATISFIED | дамп перед сменой, rollback.yml |
+| OPS-05 | SATISFIED | роль notify, проверка сертификатов Panel и ноды |
+| HARD-01..04 | SATISFIED | ssh/fail2ban/dnf_automatic, отдельные переключатели |
+| QA-04 | SATISFIED | idempotence changed=0 (CI и UAT на реальном хосте) |
+| QA-06 | SATISFIED | матрица ansible-core 2.21/2.22 |
+| DOC-01 | SATISFIED | README, docs/en, docs/ru, gate ссылок |
+| DOC-02 | SATISFIED | примеры и vault-пример, gate `check_examples.py`, учёт в REQUIREMENTS.md исправлен |
+| DOC-03 | SATISFIED | генератор + drift-gate |
 
-### Ревью-замечания (disposition: open) и их влияние на must-have
+### Ревью и безопасность
 
-0 критических, 7 warnings; все подтверждены чтением кода, на счёт истин не влияют, но честно фиксируются:
-
-| ID | Влияние | Оценка |
-|----|---------|--------|
-| WR-05 | Повтор после частично упавшего обновления перезаписывает `previous` (см. `image_state.yml`: `previous: deployed` при любом различии), rollback может указать на неверные ссылки | Ослабляет SC2 в аварийном сценарии (сбой на середине + повтор). Happy path (смена тега -> rollback) подтверждён VM-тестами. Рекомендуется исправить до публикации |
-| WR-02 | Guard не связывает `PermitRootLogin no` с root-сессией. Значение по умолчанию `prohibit-password` безопасно (ключевая root-сессия остаётся рабочей) | Ослабляет «без потери доступа» только при явной опции `no` и root-подключении. Дефолт и ключевой guard работают |
-| WR-01 | Postgres-ссылка `tag@sha256` ломает разбор мажора (манифест, restore-gate, pre-update) | Затрагивает только digest+tag пины; точные теги работают. Валидатор допускает такую форму, значит это реальная несогласованность |
-| WR-06 | Неудачный restore оставляет staging с секретами и остановленную subscription-page | Ухудшает аварийный путь OPS-02, не успешный restore |
-| WR-03 | cert-check без timeout, может зависнуть и заглушить оповещение | Ослабляет SC3 при зависшем handshake |
-| WR-04 | Режим каталога бэкапов «прыгает» между прогонами | Потенциальная неидемпотентность; в CI `changed=0` на example-значениях достигнут |
-| WR-07 | Недостаточное экранирование URL webhook в curl-конфиге | Операторский ввод, не внешний; низкий риск |
-
-Решение: ни одно замечание не превращает истину в FAILED (счёт 5/5 сохранён), но WR-05, WR-03, WR-02 рекомендуется закрыть до публичного релиза.
-
-### Антипаттерны
-
-Маркеров `TBD/FIXME/XXX` без ссылки на задачу в roles, playbooks, scripts, docs, examples, extensions, .github не найдено. Заглушек нет.
+- `05-REVIEW-DISPOSITION.md`: open 0 (WR-01/03/04/06/07, IN-01/02/03/05 fixed; WR-02 accepted; WR-05 deferred в 999.1; IN-04 deferred).
+- `05-SECURITY.md`: `threats_open: 0`.
+- Правило gitleaks теперь покрывает ключи `vault_xvpn_*` (8f749db); lint с gitleaks зелёный.
 
 ### Автоматические проверки
 
 | Проверка | Результат |
 |----------|-----------|
-| CI lint 2.21+2.22 на 2f0a578 | success |
-| molecule-container (6 ног) на 2f0a578 | success |
-| molecule-vm alma10/rocky10/oracle10 на f3108ad | success |
-| molecule-node-vm 4 ноги (alma10, rocky10, oracle10, alma10-core222) на f3108ad | success; idempotence changed=0 |
-| gate (docs, примеры, переменные) на ea6a810 | success |
-| Роли/playbooks/extensions после f3108ad | менялись только argument_specs (3fac3e0), VM-тир на них не перезапускался: низкий риск |
-| Локальный `scripts/check.sh` | OK (exit 0) |
+| lint, gate, selfsteal, molecule-container на ad9a5ed (HEAD кода) | success (runs 47507284483/493/476, gate 47507284525) |
+| molecule-vm (alma10/rocky10/oracle10) на 1304320 (после правок WR-01) | success (run 47489088020) |
+| molecule-node-vm, ручной запуск на e83bada | success, 4 ноги |
+| molecule-node-vm, плановые прогоны 2026-12-04 и 2026-12-05 | failure только на ноге oracle10 (traefik.service не стартует на Panel при converge); alma10, rocky10, alma10-core222 success |
+| Локальный `scripts/check.sh` | OK (по сообщению оркестратора) |
 
-### Необходима проверка человеком
+### Предупреждения (не блокируют)
 
-1. **Реальный Let's Encrypt и DNS.** Выпуск сертификата и срабатывание оповещения на живом webhook. CI использует тестовые стенды.
-2. **Сквозной проход README внешним пользователем** на чистых хостах (EN и RU quickstart): понятность, полнота, `changed=0` на втором прогоне.
+1. **Нестабильная нога node-vm oracle10.** Два плановых прогона подряд (f01d5f9, 1a403bf) упали на запуске `traefik.service` у Panel; ручной прогон на e83bada был зелёным на всех ногах, а f01d5f9 отличается от него только документацией. Похоже на плавающий сбой стенда (пулл образа/старт), а не регрессию кода, но причина не установлена. На последнем коде (1eca068, правки WR-01 в backup) node-vm не перезапускался; Panel-путь покрыт molecule-vm. Рекомендуется один ручной запуск `molecule-node-vm` перед релизом и разбор падения oracle10.
+2. **WR-05 (backlog 999.1).** Повтор после частично упавшего обновления перезаписывает `previous`, rollback в этом аварийном сценарии может указать на неверные ссылки. Исключительно аварийный путь SC2.
+3. **WR-02 принят.** `PermitRootLogin no` при root-сессии не защищён guard'ом; дефолт безопасен.
+
+### Проверка человеком
+
+| Тест | Результат |
+|------|-----------|
+| 1. Реальный Let's Encrypt + реальный webhook-алерт | skipped, отложено в backlog 999.2 (в CI покрыто тестовым ACME и webhook-sink) |
+| 2. Прохождение README/quickstart, `changed=0` | passed (UAT 2026-12-05, реальный Panel-хост: update changed=46, повтор changed=0). Чистая установка и нода вручную не прогонялись, покрыты CI converge/idempotence |
+
+Открытых пунктов для человека в рамках фазы нет: пункт 1 осознанно перенесён в backlog пользователем.
 
 ### Сводка
 
-Фаза достигла цели по коду и CI-свидетельствам: все 5 критериев подтверждены. Блокеров нет. Статус `human_needed` из-за двух пунктов, которые принципиально проверяет только человек. Отдельно: исправить учёт DOC-02 в REQUIREMENTS.md (поставить `[x]`, статус `Complete`) и рассмотреть закрытие WR-05/WR-03/WR-02 до публикации.
+Все 5 критериев ROADMAP подтверждены кодом, CI и UAT; все 14 требований учтены и закрыты, блокирующих пробелов нет. Остаточные риски: нестабильная нога oracle10 в node-vm, WR-05 (backlog) и непроверенный на реальном LE контур оповещений (backlog). Фаза готова к закрытию.
 
 ---
 
-_Проверено: 2026-12-03_
+_Проверено: 2026-12-05_
 _Верификатор: Claude (gsd-verifier)_
