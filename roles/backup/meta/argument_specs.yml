@@ -96,6 +96,15 @@ argument_specs:
         description: Internal path, not meant to be overridden. Staging directory of the restore.
         type: str
         default: "{{ xvpn_backup_dir }}/.restore"
+  postgres_major:
+    short_description: Derive the Postgres major from an image ref
+    description:
+      - Sets the fact xvpn_backup_postgres_major from the tag of the ref ('' when there is none). The digest and a registry port are ignored.
+    options:
+      xvpn_backup_postgres_ref:
+        description: Image ref, may carry a registry port and an @sha256 digest.
+        type: str
+        required: true
   restore_subpage:
     short_description: Start the subscription page after the restore when its unit file exists
     options: {}

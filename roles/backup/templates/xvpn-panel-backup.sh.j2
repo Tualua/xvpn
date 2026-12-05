@@ -26,7 +26,7 @@ IMAGE_BACKEND={{ xvpn_panel_backend_image | default('unknown') | quote }}
 IMAGE_POSTGRES={{ xvpn_panel_postgres_image | default('unknown') | quote }}
 IMAGE_VALKEY={{ xvpn_panel_valkey_image | default('unknown') | quote }}
 IMAGE_SUBPAGE={{ xvpn_panel_subscription_image | default('unknown') | quote }}
-POSTGRES_MAJOR={{ (xvpn_panel_postgres_image | default('postgres:0')).split(':')[-1] | regex_search('^[0-9]+') | default('0', true) | quote }}
+POSTGRES_MAJOR={{ xvpn_backup_postgres_major | default('0', true) | quote }}
 
 KIND=scheduled
 CHECK_AGE=0

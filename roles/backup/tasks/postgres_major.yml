@@ -1,0 +1,11 @@
+---
+# Derives the Postgres major from an image ref (WR-01): the @sha256 digest is dropped first (its hex is not a tag) and the
+# last '/' segment is taken before looking for ':' (a registry port such as registry.example.net:5000 is not a tag).
+# Input xvpn_backup_postgres_ref, output fact xvpn_backup_postgres_major ('' when there is no tag or no leading digits).
+- name: Postgres major | derive the major from the tag of the image ref
+  ansible.builtin.set_fact:
+    xvpn_backup_postgres_major: "{{ xvpn_backup_pg_major_calc }}"
+  vars:
+    xvpn_backup_pg_major_last: "{{ xvpn_backup_postgres_ref | string | split('@') | first | split('/') | last }}"
+    xvpn_backup_pg_major_tag: "{{ (xvpn_backup_pg_major_last | split(':'))[1] if ':' in xvpn_backup_pg_major_last else '' }}"
+    xvpn_backup_pg_major_calc: "{{ xvpn_backup_pg_major_tag | regex_replace('^v', '') | regex_search('^[0-9]+') | default('', true) }}"

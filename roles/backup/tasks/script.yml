@@ -22,6 +22,11 @@
     group: "{{ xvpn_backup_panel_user }}"
     mode: "0700"
 
+- name: Backup script | derive the Postgres major for the manifest
+  ansible.builtin.include_tasks: postgres_major.yml
+  vars:
+    xvpn_backup_postgres_ref: "{{ xvpn_panel_postgres_image | default('') }}"
+
 - name: Backup script | install the dump script
   ansible.builtin.template:
     src: xvpn-panel-backup.sh.j2

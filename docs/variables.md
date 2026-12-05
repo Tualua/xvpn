@@ -36,6 +36,14 @@ Daily Panel database dump by a user timer, self-contained rotated archives
 | `xvpn_backup_max_age_hours` | int | no | `50` | Hours after which the newest scheduled archive counts as stale; the hourly system service xvpn-panel-backup-age then fails and raises the failure hook. Before the first archive the age is measured from the deploy marker written when this role first ran (on an upgraded installation that is the upgrade time, not the last real dump). At least 1. Coupled to xvpn_backup_calendar: keep it above two calendar intervals (the default 50 is two daily intervals plus slack) and lower it when the calendar is hourly. |
 | `xvpn_backup_panel_user` | str | no | `rw-panel` | Service user that owns the Panel stack and runs the dump. |
 
+### backup: postgres_major
+
+Derive the Postgres major from an image ref
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `xvpn_backup_postgres_ref` | str | yes |  | Image ref, may carry a registry port and an @sha256 digest. |
+
 ### backup: pre_update
 
 Dump the Panel database before a Panel-stack image ref changes and record the refs

@@ -929,7 +929,7 @@
           ansible.builtin.include_role:
             name: xvpn.remnawave.notify
           vars:
-            xvpn_notify_webhook_url: "http://hooks.invalid/x"  # xvpn-test-fixture: non-secret
+            xvpn_notify_webhook_url: "http://hooks.invalid/x"
         - name: Fail when notify-plain-http was accepted
           ansible.builtin.fail:
             msg: "negative case notify-plain-http was accepted"
@@ -949,7 +949,7 @@
           ansible.builtin.include_role:
             name: xvpn.remnawave.notify
           vars:
-            xvpn_notify_webhook_url: 'https://hooks.invalid/a"b'  # xvpn-test-fixture: non-secret
+            xvpn_notify_webhook_url: 'https://hooks.invalid/a"b'
         - name: Fail when notify-url-double-quote was accepted
           ansible.builtin.fail:
             msg: "negative case notify-url-double-quote was accepted"
@@ -969,7 +969,7 @@
           ansible.builtin.include_role:
             name: xvpn.remnawave.notify
           vars:
-            xvpn_notify_webhook_url: 'https://hooks.invalid/a\b'  # xvpn-test-fixture: non-secret
+            xvpn_notify_webhook_url: 'https://hooks.invalid/a\b'
         - name: Fail when notify-url-backslash was accepted
           ansible.builtin.fail:
             msg: "negative case notify-url-backslash was accepted"
@@ -989,7 +989,7 @@
           ansible.builtin.include_role:
             name: xvpn.remnawave.notify
           vars:
-            xvpn_notify_webhook_url: 'https://hooks.example.org/x'  # xvpn-test-fixture: non-secret
+            xvpn_notify_webhook_url: 'https://hooks.example.org/x'
         - name: Fail when notify-url-example-host was accepted
           ansible.builtin.fail:
             msg: "negative case notify-url-example-host was accepted"
@@ -1007,7 +1007,7 @@
         name: xvpn.remnawave.notify
         tasks_from: validate_webhook_url
       vars:
-        xvpn_notify_webhook_url: "https://notexample.com/xvpn-test"  # xvpn-test-fixture: non-secret
+        xvpn_notify_webhook_url: "https://notexample.com/xvpn-test"
 
     - name: Notify URL | assert the example-suffix host passed the validation
       ansible.builtin.assert:
@@ -1042,7 +1042,7 @@
       ansible.builtin.include_role:
         name: xvpn.remnawave.notify
       vars:
-        xvpn_notify_webhook_url: "https://hooks.invalid/xvpn-test"  # xvpn-test-fixture: non-secret
+        xvpn_notify_webhook_url: "https://hooks.invalid/xvpn-test"
 
     - name: Notify | stat the curl config with a URL
       ansible.builtin.stat:
@@ -1082,7 +1082,7 @@
       vars:
         xvpn_notify_user: rw-panel
         xvpn_notify_user_activate: false
-        xvpn_notify_webhook_url: "https://hooks.invalid/xvpn-test"  # xvpn-test-fixture: non-secret
+        xvpn_notify_webhook_url: "https://hooks.invalid/xvpn-test"
 
     - name: Notify | stat the user-scope files
       ansible.builtin.stat:
@@ -1534,6 +1534,72 @@
       vars:
         xvpn_podman_rootless_image_refs:
           - {name: probe_image, ref: docker.io/example/stable-edge-proxy:1.2.3}
+
+    # xvpn_case: postgres-major-from-ref
+    - name: Postgres major | derive from library/postgres:18.4
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+        tasks_from: postgres_major
+      vars:
+        xvpn_backup_postgres_ref: "docker.io/library/postgres:18.4"
+    - name: Postgres major | assert the derived major of library/postgres:18.4
+      ansible.builtin.assert:
+        that:
+          - xvpn_backup_postgres_major == "18"
+        fail_msg: "docker.io/library/postgres:18.4: got '{{ xvpn_backup_postgres_major }}', want '18'"
+        quiet: true
+
+    - name: Postgres major | derive from library/postgres:18.4@sha256:aaaaaaaaaaa
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+        tasks_from: postgres_major
+      vars:
+        xvpn_backup_postgres_ref: "docker.io/library/postgres:18.4@sha256:{{ 'a' * 64 }}"
+    - name: Postgres major | assert the derived major of library/postgres:18.4@sha256:aaaaaaaaaaa
+      ansible.builtin.assert:
+        that:
+          - xvpn_backup_postgres_major == "18"
+        fail_msg: "docker.io/library/postgres:18.4@sha256:{{ 'a' * 64 }}: got '{{ xvpn_backup_postgres_major }}', want '18'"
+        quiet: true
+
+    - name: Postgres major | derive from library/postgres:18.4@sha256:1bbbbbbbbbb
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+        tasks_from: postgres_major
+      vars:
+        xvpn_backup_postgres_ref: "docker.io/library/postgres:18.4@sha256:{{ '1' ~ 'b' * 63 }}"
+    - name: Postgres major | assert the derived major of library/postgres:18.4@sha256:1bbbbbbbbbb
+      ansible.builtin.assert:
+        that:
+          - xvpn_backup_postgres_major == "18"
+        fail_msg: "docker.io/library/postgres:18.4@sha256:{{ '1' ~ 'b' * 63 }}: got '{{ xvpn_backup_postgres_major }}', want '18'"
+        quiet: true
+
+    - name: Postgres major | derive from library/postgres:17.2@sha256:aaaaaaaaaaa
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+        tasks_from: postgres_major
+      vars:
+        xvpn_backup_postgres_ref: "registry.example.net:5000/library/postgres:17.2@sha256:{{ 'a' * 64 }}"
+    - name: Postgres major | assert the derived major of library/postgres:17.2@sha256:aaaaaaaaaaa
+      ansible.builtin.assert:
+        that:
+          - xvpn_backup_postgres_major == "17"
+        fail_msg: "registry.example.net:5000/library/postgres:17.2@sha256:{{ 'a' * 64 }}: got '{{ xvpn_backup_postgres_major }}', want '17'"
+        quiet: true
+
+    - name: Postgres major | derive from library/postgres@sha256:aaaaaaaaaaaaaaaa
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.backup
+        tasks_from: postgres_major
+      vars:
+        xvpn_backup_postgres_ref: "registry.example.net:5000/library/postgres@sha256:{{ 'a' * 64 }}"
+    - name: Postgres major | assert the derived major of library/postgres@sha256:aaaaaaaaaaaaaaaa
+      ansible.builtin.assert:
+        that:
+          - xvpn_backup_postgres_major == ""
+        fail_msg: "registry.example.net:5000/library/postgres@sha256:{{ 'a' * 64 }}: got '{{ xvpn_backup_postgres_major }}', want ''"
+        quiet: true
 
     # xvpn_negative_case: hardening-ssh-not-ssh-connection
     - name: Hardening SSH | a non-SSH session is refused and sshd stays untouched
