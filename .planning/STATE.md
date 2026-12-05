@@ -5,10 +5,10 @@ current_phase: 05
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: verifying
 stopped_at: Completed 05-18-PLAN.md
-last_updated: "2026-12-05T00:46:20.978Z"
-last_activity: 2026-12-04
+last_updated: "2026-12-05T07:36:40.327Z"
+last_activity: 2026-12-05
 last_activity_desc: Phase 05 execution started
-state_head: af2e9a939f6df386d8ed0ec6c8697fe8ef784493
+state_head: a2d27c49efd0e280eee17eacd1626ef4199bd833
 progress:
   total_phases: 5
   completed_phases: 4
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 Phase: 05 (Эксплуатация, hardening и готовность к публикации) — EXECUTING
 Plan: 18 of 18
 Status: Phase complete — ready for verification
-Last activity: 2026-12-05 - Completed quick task 261204-vw9: Phase 05 review small fixes: WR-04, WR-07+IN-02, IN-01, IN-05, IN-03 docs
+Last activity: 2026-12-05 - Completed quick task 261205-7yk: Fix WR-01: digest-pinned Postgres refs break major-version logic
 
 Progress: [████████░░] 80%
 
@@ -233,6 +233,7 @@ None yet.
 | 15 | Document WR-02: PermitRootLogin no with ansible_user root locks out (accepted, no code change) | 2026-12-04 | 2b46576 | — |
 | 261204-38q | Fix WR-06: failed restore leaves plaintext secrets staged and subscription page stopped | 2026-12-04 | a99fa50 | [261204-38q-fix-wr-06-failed-restore-leaves-plaintex](./quick/261204-38q-fix-wr-06-failed-restore-leaves-plaintex/) |
 | 261204-vw9 | Phase 05 review small fixes: WR-04, WR-07+IN-02, IN-01, IN-05, IN-03 docs | 2026-12-05 | af2e9a9 | [261204-vw9-phase-05-review-small-fixes-wr-04-wr-07-](./quick/261204-vw9-phase-05-review-small-fixes-wr-04-wr-07-/) |
+| 261205-7yk | Fix WR-01: digest-pinned Postgres refs break major-version logic | 2026-12-05 | a2d27c4 | [261205-7yk-fix-wr-01-digest-pinned-postgres-refs-br](./quick/261205-7yk-fix-wr-01-digest-pinned-postgres-refs-br/) |
 
 ## Deferred Items
 
