@@ -929,7 +929,7 @@
           ansible.builtin.include_role:
             name: xvpn.remnawave.notify
           vars:
-            xvpn_notify_webhook_url: "http://hooks.invalid/x"
+            xvpn_notify_webhook_url: "http://hooks.invalid/x"  # xvpn-test-fixture: non-secret
         - name: Fail when notify-plain-http was accepted
           ansible.builtin.fail:
             msg: "negative case notify-plain-http was accepted"
@@ -949,7 +949,7 @@
           ansible.builtin.include_role:
             name: xvpn.remnawave.notify
           vars:
-            xvpn_notify_webhook_url: 'https://hooks.invalid/a"b'
+            xvpn_notify_webhook_url: 'https://hooks.invalid/a"b'  # xvpn-test-fixture: non-secret
         - name: Fail when notify-url-double-quote was accepted
           ansible.builtin.fail:
             msg: "negative case notify-url-double-quote was accepted"
@@ -969,7 +969,7 @@
           ansible.builtin.include_role:
             name: xvpn.remnawave.notify
           vars:
-            xvpn_notify_webhook_url: 'https://hooks.invalid/a\b'
+            xvpn_notify_webhook_url: 'https://hooks.invalid/a\b'  # xvpn-test-fixture: non-secret
         - name: Fail when notify-url-backslash was accepted
           ansible.builtin.fail:
             msg: "negative case notify-url-backslash was accepted"
@@ -989,7 +989,7 @@
           ansible.builtin.include_role:
             name: xvpn.remnawave.notify
           vars:
-            xvpn_notify_webhook_url: 'https://hooks.example.org/x'
+            xvpn_notify_webhook_url: 'https://hooks.example.org/x'  # xvpn-test-fixture: non-secret
         - name: Fail when notify-url-example-host was accepted
           ansible.builtin.fail:
             msg: "negative case notify-url-example-host was accepted"
@@ -1007,7 +1007,7 @@
         name: xvpn.remnawave.notify
         tasks_from: validate_webhook_url
       vars:
-        xvpn_notify_webhook_url: "https://notexample.com/xvpn-test"
+        xvpn_notify_webhook_url: "https://notexample.com/xvpn-test"  # xvpn-test-fixture: non-secret
 
     - name: Notify URL | assert the example-suffix host passed the validation
       ansible.builtin.assert:
@@ -1042,7 +1042,7 @@
       ansible.builtin.include_role:
         name: xvpn.remnawave.notify
       vars:
-        xvpn_notify_webhook_url: "https://hooks.invalid/xvpn-test"
+        xvpn_notify_webhook_url: "https://hooks.invalid/xvpn-test"  # xvpn-test-fixture: non-secret
 
     - name: Notify | stat the curl config with a URL
       ansible.builtin.stat:
@@ -1082,7 +1082,7 @@
       vars:
         xvpn_notify_user: rw-panel
         xvpn_notify_user_activate: false
-        xvpn_notify_webhook_url: "https://hooks.invalid/xvpn-test"
+        xvpn_notify_webhook_url: "https://hooks.invalid/xvpn-test"  # xvpn-test-fixture: non-secret
 
     - name: Notify | stat the user-scope files
       ansible.builtin.stat:
