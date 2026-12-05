@@ -123,7 +123,7 @@ Verified at HEAD 1eca068 (after quick fixes 261203-a71, 261204-38q, 261204-vw9, 
 
 ## Notes
 
-- Info (non-blocking): project gitleaks rules (`.gitleaks.toml`) match `\bxvpn_...` and therefore miss `vault_xvpn_*` keys; T-05-43 is still closed by `scripts/check_examples.py` placeholder rules and default gitleaks rules.
+- Info (non-blocking): project gitleaks rules (`.gitleaks.toml`) match `\bxvpn_...` and therefore miss `vault_xvpn_*` keys; T-05-43 is still closed by `scripts/check_examples.py` placeholder rules and default gitleaks rules. **Resolved 8f749db (2026-12-05):** both project rules now match `(?:vault_)?xvpn_`, self-test case `planted-vault-secret` in scripts/check.sh.
 
 ---
 

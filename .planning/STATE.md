@@ -5,10 +5,10 @@ current_phase: 05
 current_phase_name: Эксплуатация, hardening и готовность к публикации
 status: verifying
 stopped_at: Completed 05-18-PLAN.md
-last_updated: "2026-12-05T07:36:40.327Z"
+last_updated: "2026-12-05T10:02:07.279Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 05 execution started
-state_head: a2d27c49efd0e280eee17eacd1626ef4199bd833
+state_head: 8f749db2f7068d8a842f1d34168e489886734704
 progress:
   total_phases: 5
   completed_phases: 4
@@ -234,6 +234,7 @@ None yet.
 | 261204-38q | Fix WR-06: failed restore leaves plaintext secrets staged and subscription page stopped | 2026-12-04 | a99fa50 | [261204-38q-fix-wr-06-failed-restore-leaves-plaintex](./quick/261204-38q-fix-wr-06-failed-restore-leaves-plaintex/) |
 | 261204-vw9 | Phase 05 review small fixes: WR-04, WR-07+IN-02, IN-01, IN-05, IN-03 docs | 2026-12-05 | af2e9a9 | [261204-vw9-phase-05-review-small-fixes-wr-04-wr-07-](./quick/261204-vw9-phase-05-review-small-fixes-wr-04-wr-07-/) |
 | 261205-7yk | Fix WR-01: digest-pinned Postgres refs break major-version logic | 2026-12-05 | a2d27c4 | [261205-7yk-fix-wr-01-digest-pinned-postgres-refs-br](./quick/261205-7yk-fix-wr-01-digest-pinned-postgres-refs-br/) |
+| 19 | gitleaks project rules also match vault_xvpn_* keys (security audit note) | 2026-12-05 | 8f749db | — |
 
 ## Deferred Items
 
