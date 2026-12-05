@@ -185,10 +185,16 @@
     fail_msg: "the archive manifest is not format 1"
     quiet: true
 
+- name: Restore validate | derive the configured postgres major
+  ansible.builtin.include_tasks: postgres_major.yml
+  vars:
+    xvpn_backup_postgres_ref: "{{ xvpn_panel_postgres_image }}"
+
 - name: Restore validate | assert the postgres major
   ansible.builtin.assert:
     that:
-      - xvpn_backup_restore_manifest.postgres_major | default('') | string == (xvpn_panel_postgres_image.split(':')[-1] | regex_search('^[0-9]+'))
+      - xvpn_backup_postgres_major | length > 0
+      - xvpn_backup_restore_manifest.postgres_major | default('') | string == xvpn_backup_postgres_major
     fail_msg: >-
       the archive postgres major {{ xvpn_backup_restore_manifest.postgres_major | default('?') }} differs from the
       configured image {{ xvpn_panel_postgres_image }}

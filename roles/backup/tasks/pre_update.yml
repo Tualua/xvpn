@@ -38,7 +38,29 @@
       {%- endfor -%}
       {{ ns.keys | to_json }}
 
-# D-09: the major is the first number of the tag. The deployed Postgres data directory belongs to that major.
+# D-09: the major is the first number of the tag (digest ignored, WR-01). The deployed Postgres data directory belongs to that major.
+- name: Pre-update | derive the deployed Postgres major
+  ansible.builtin.include_tasks: postgres_major.yml
+  vars:
+    xvpn_backup_postgres_ref: "{{ xvpn_podman_rootless_image_deployed['postgres'] }}"
+  when: "'postgres' in (xvpn_podman_rootless_image_deployed | default({}))"
+
+- name: Pre-update | keep the deployed Postgres major
+  ansible.builtin.set_fact:
+    xvpn_backup_pre_update_major_deployed: "{{ xvpn_backup_postgres_major }}"
+  when: "'postgres' in (xvpn_podman_rootless_image_deployed | default({}))"
+
+- name: Pre-update | derive the desired Postgres major
+  ansible.builtin.include_tasks: postgres_major.yml
+  vars:
+    xvpn_backup_postgres_ref: "{{ xvpn_panel_postgres_image }}"
+  when: "'postgres' in (xvpn_podman_rootless_image_deployed | default({}))"
+
+- name: Pre-update | keep the desired Postgres major
+  ansible.builtin.set_fact:
+    xvpn_backup_pre_update_major_desired: "{{ xvpn_backup_postgres_major }}"
+  when: "'postgres' in (xvpn_podman_rootless_image_deployed | default({}))"
+
 - name: Pre-update | refuse a changed Postgres major
   ansible.builtin.assert:
     that:
@@ -52,11 +74,6 @@
       major {{ xvpn_backup_pre_update_major_deployed }}.
     quiet: true
   when: "'postgres' in (xvpn_podman_rootless_image_deployed | default({}))"
-  vars:
-    xvpn_backup_pre_update_major_deployed: >-
-      {{ xvpn_podman_rootless_image_deployed['postgres'] | split('/') | last | split(':') | last | split('.') | first | regex_replace('^v', '') }}
-    xvpn_backup_pre_update_major_desired: >-
-      {{ xvpn_panel_postgres_image | split('/') | last | split(':') | last | split('.') | first | regex_replace('^v', '') }}
 
 - name: Pre-update | decide whether a dump is needed
   ansible.builtin.set_fact:
