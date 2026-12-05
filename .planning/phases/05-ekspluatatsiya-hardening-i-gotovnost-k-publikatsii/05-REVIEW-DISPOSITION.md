@@ -5,7 +5,7 @@ titles: json
 findings:
   - id: WR-01
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Digest-pinned Postgres refs break the major-version logic (manifest, restore gate, pre-update gate)"
   - id: WR-02
     severity: warning
@@ -51,7 +51,7 @@ findings:
     severity: info
     disposition: fixed
     title: "Example inventory vault path is inconsistent with the file layout"
-open: 1
+open: 0
 total: 12
 recorded: 2026-12-03T06:46:24.760Z
 ---
@@ -60,7 +60,7 @@ recorded: 2026-12-03T06:46:24.760Z
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| WR-01 | warning | open | - |
+| WR-01 | warning | fixed | quick 261205-7yk (4f25c04, 0f3fe0b) |
 | WR-02 | warning | accepted | user decision: documented in docs/en/hardening-alerts.md, docs/{en,ru}/troubleshooting.md; no code change |
 | WR-03 | warning | fixed | quick 261203-a71 (2eb78b5) |
 | WR-04 | warning | fixed | quick 261204-vw9 (e83bada) |
