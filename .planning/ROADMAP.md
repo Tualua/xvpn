@@ -297,3 +297,17 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 
 Plans:
 - [ ] TBD (promote with /gsd:review-backlog when ready)
+
+### Phase 999.2: Follow-up — Phase 05 deferred UAT follow-up: Test 1 (BACKLOG)
+
+**Goal:** Resolve the UAT checkpoint deferred during Phase 05 verification
+**Source phase:** 05
+**Deferred at:** 2026-12-05 during /gsd:verify-work 05 session completion
+**Follow-ups:**
+- [ ] Test 1: хука пока нет, тест нужно отложить (deferred 2026-12-05) — реальный сертификат Let's Encrypt на реальном DNS (Panel и нода) и доставка оповещения `xvpn-cert-check` на реальный webhook (`xvpn_notify_webhook_url`) при временно поднятом `xvpn_notify_cert_warn_days`; см. `05-UAT.md`.
+
+**Requirements:** TBD
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (promote with /gsd:review-backlog when ready)
