@@ -17,7 +17,7 @@ findings:
     title: "Certificate check has no timeout and can hang forever"
   - id: WR-04
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Backup directory mode flips between runs (non-idempotent)"
   - id: WR-05
     severity: warning
@@ -29,29 +29,29 @@ findings:
     title: "A failed restore leaves plaintext secrets staged and the subscription page stopped"
   - id: WR-07
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Webhook URL is written into a curl config without escaping (config injection)"
   - id: IN-01
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Stale default comment"
   - id: IN-02
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Webhook URL placeholder checks differ between the two entry points"
   - id: IN-03
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Backup archives hold the DB and the Panel secrets unencrypted"
   - id: IN-04
     severity: info
-    disposition: open
+    disposition: deferred
     title: "`xvpn_common_firewalld_offline` is used as a \"no running systemd\" switch in hardening"
   - id: IN-05
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Example inventory vault path is inconsistent with the file layout"
-open: 8
+open: 1
 total: 12
 recorded: 2026-12-03T06:46:24.760Z
 ---
@@ -63,15 +63,15 @@ recorded: 2026-12-03T06:46:24.760Z
 | WR-01 | warning | open | - |
 | WR-02 | warning | accepted | user decision: documented in docs/en/hardening-alerts.md, docs/{en,ru}/troubleshooting.md; no code change |
 | WR-03 | warning | fixed | quick 261203-a71 (2eb78b5) |
-| WR-04 | warning | open | - |
+| WR-04 | warning | fixed | quick 261204-vw9 (e83bada) |
 | WR-05 | warning | deferred | ROADMAP backlog 999.1 |
 | WR-06 | warning | fixed | quick 261204-38q (1a403bf) |
-| WR-07 | warning | open | - |
-| IN-01 | info | open | - |
-| IN-02 | info | open | - |
-| IN-03 | info | open | - |
-| IN-04 | info | open | - |
-| IN-05 | info | open | - |
+| WR-07 | warning | fixed | quick 261204-vw9 (557eac7) |
+| IN-01 | info | fixed | quick 261204-vw9 (e83bada) |
+| IN-02 | info | fixed | quick 261204-vw9 (557eac7) |
+| IN-03 | info | fixed | quick 261204-vw9 (e83bada) |
+| IN-04 | info | deferred | user decision: refactor, not user-visible |
+| IN-05 | info | fixed | quick 261204-vw9 (e83bada) |
 
 Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
 Set `deferred` by hand and put the reason in the Source cell; both are preserved. A `|` in the reason is kept as prose and escaped on the next run.
