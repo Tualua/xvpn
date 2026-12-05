@@ -2,42 +2,42 @@
 gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: 05
-current_phase_name: Эксплуатация, hardening и готовность к публикации
-status: verifying
-stopped_at: Completed 05-18-PLAN.md
-last_updated: "2026-12-05T10:02:07.279Z"
+status: completed
+stopped_at: Phase 05 complete — all phases complete
+last_updated: "2026-12-05T14:18:01.934Z"
 last_activity: 2026-12-05
-last_activity_desc: Phase 05 execution started
-state_head: 8f749db2f7068d8a842f1d34168e489886734704
+last_activity_desc: Phase 05 complete
+state_head: 59001ce004a0eee019708132c286d23e20d69069
 progress:
   total_phases: 5
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 62
   completed_plans: 62
+  percent: 100
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-29)
+See: .planning/PROJECT.md (updated 2026-12-05)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** Phase 05 — Эксплуатация, hardening и готовность к публикации
+**Current focus:** Milestone v1.0 — все фазы завершены; аудит вехи и закрытие
 
 ## Current Position
 
-Phase: 05 (Эксплуатация, hardening и готовность к публикации) — EXECUTING
-Plan: 18 of 18
-Status: Phase complete — ready for verification
-Last activity: 2026-12-05 - Completed quick task 261205-7yk: Fix WR-01: digest-pinned Postgres refs break major-version logic
+Phase: 05
+Plan: Not started
+Status: All phases complete
+Last activity: 2026-12-05 — Phase 05 complete
 
-Progress: [████████░░] 80%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 44
+- Total plans completed: 62
 - Average duration: -
 - Total execution time: 0 hours
 
@@ -49,6 +49,7 @@ Progress: [████████░░] 80%
 | 02 | 12 | - | - |
 | 03 | 16 | - | - |
 | 04 | 4 | - | - |
+| 05 | 18 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -208,6 +209,8 @@ None yet.
 - [Phase 2] Deferred UAT follow-up: automated test for scripts/ci_watch.sh cancelled-run and dispatch branches (02-UAT.md, test 9).
 - [Phase 3] Open info findings in 03-REVIEW-DISPOSITION.md: IN-01 (DNS rebinding between routing lookup and freedom dial; optional freedom finalRules), IN-02 (`/api/keygen` skips the version guard), IN-03 (loose Panel source regex, strict mtime `>` in restart_stale.yml).
 - [Phase 3] `--check` on a never-deployed node cannot complete (no service users/dirs/cert yet); documented in examples/gitlab-deploy; only the home-root probe was fixed (d102b09).
+- [Phase 5] Closed 2026-12-05: UAT 1 pass + 1 deferred (backlog 999.2), VERIFICATION passed (re-verified 59001ce), SECURITY threats_open 0, review disposition open 0 (WR-05 -> backlog 999.1, IN-04 deferred, WR-02 accepted).
+- [Phase 5] Verifier warning: scheduled molecule-node-vm leg oracle10 failed twice on Panel `traefik.service` start (2026-12-04 on 1a403bf, 2026-12-05 on f01d5f9); other legs green, manual run on e83bada green on all four. Investigate before release.
 - [Phase 4] Closed 2026-11-30: UAT 14/14, VERIFICATION passed, SECURITY 22/22, all 15 review findings fixed, CI green on 7726442 (incl. molecule-node-vm 46403186506).
 - [Phase 4] 04-SECURITY.md: 22/22 threats closed (ASVS L1); the auditor observation (DNS path in an override on a node without LAN DNS) is closed by quick task 261130-fwi.
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
@@ -246,6 +249,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T06:30:01.699Z
-Stopped at: Completed 05-18-PLAN.md
+Last session: 2026-12-05
+Stopped at: Phase 05 complete, milestone v1.0 ready for audit
 Resume file: None

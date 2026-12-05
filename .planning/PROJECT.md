@@ -24,14 +24,14 @@
 - ✓ Сертификат ноды через HTTP-01 на 80; 443 открывается только после проверки сертификата — Phase 3
 - ✓ Доступ в LAN: клиенты ноды через единственный инбаунд на 443 маршрутизируются в объявленные приватные подсети (с LAN-DNS для внутренних доменов); сама нода и всё приватное вне подсетей недоступны, что доказано e2e на VM (alma10/rocky10/oracle10) — Phase 4
 
+- ✓ Эксплуатация: бэкапы Postgres по таймеру с ротацией и restore (в т.ч. на новый хост), обновление сменой тега с автоматическим дампом и rollback, оповещения (OnFailure-хук и ежедневная проверка сертификатов) на webhook — Phase 5
+- ✓ Hardening хоста: SSH drop-in с guard'ом key-сессии, fail2ban + firewalld, dnf-automatic security; каждый компонент отключаем; SELinux enforcing сохранён — Phase 5
+- ✓ Качество и публикация: Molecule container/VM/node-VM на ansible-core 2.21 и 2.22, gitleaks-гейт, идемпотентность `changed=0` (CI и реальный Panel-хост), README, docs/en+ru, примеры inventory, справочник переменных из argument_specs — Phase 5
+
 ### Active
 
-- [ ] Бэкапы Postgres панели по расписанию с ротацией
-- [ ] Firewalld и SELinux настраиваются ролями (порты, контексты, правила), SELinux остаётся enforcing
-- [ ] Hardening хоста: SSH, fail2ban, автоматические обновления безопасности
-- [ ] Идемпотентность: повторный прогон даёт `changed=0`
-- [ ] Обновление версий компонентов через переменные (теги образов) без ручных действий
-- [ ] Molecule-сценарии и CI (lint + тесты) для всех ролей
+- [ ] Phase 05 UAT отложен: реальный LE-сертификат и доставка оповещения на реальный webhook (backlog 999.2)
+- [ ] Откат после повторного прогона частично упавшего обновления нескольких образов (WR-05, backlog 999.1)
 
 ### Out of Scope
 
@@ -82,6 +82,7 @@
 | Traefik на Panel-хосте в `Network=host` (а не pasta, как в таблице стека CLAUDE.md) и образ `traefik:v3.7.20` вместо пина v3.7.19 | `Network=host` нужен для EDGE-01 (реальный IP клиента, бинд 80/443, доступ к сервисам на 127.0.0.1) и входит в зону усмотрения Claude по CONTEXT фазы 2. В v3.7.20 закрыты три advisory (02-RESEARCH). При AVC-отказе нужна эскалация через `checkpoint:decision`, а не тихий boolean (планы 02-01, 02-03) | ✓ Good — Phase 2: ноль AVC на VM-тире, реальный IP клиента в логах |
 | Приватные назначения блокируются для доменов тоже: `routing.domainStrategy: IPIfNonMatch` + `sniffing.routeOnly: true`, обязательны в профиле | Code review CR-01: при AsIs BLOCK-правило по CIDR обходилось доменом, резолвящимся в loopback/LAN | ✓ Good — Phase 3: selfsteal-гейт проверяет `-> BLOCK` для `localhost` и `[::ffff:127.0.0.1]` |
 | Порт node API 2222 открыт rich rule только для IP Panel (не прячется за Reality) | Отдельное SNI на edge дало бы пробуемый признак (сертификат CA Remnawave); снаружи 2222 неотличим от закрытого порта. Приватный канал (WireGuard) — кандидат на будущее | ✓ Принято — Phase 3, обсуждение с пользователем 2026-11-29 |
+| SSH-guard проверяет только key-сессию, не пользователя; `PermitRootLogin no` при ansible_user root задокументирован как риск блокировки, а не исправлен в коде (WR-02) | Пользователь не работает под root; дефолт `prohibit-password` безопасен (решение пользователя 2026-12-04) | ✓ Принято — Phase 5 |
 | Oracle Linux 10 добавлен как целевая ОС | Реальный деплой упал в preflight на OL10. Покрытие: container-тир на docker.io/library/oraclelinux:10, VM-тир на официальном libvirt box yum.oracle.com b710 (пин sha256) | ✓ Good — container- и VM-тир OL10 зелёные; production-деплой на OL10 работает |
 
 ## Evolution
@@ -102,4 +103,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-29 after Phase 4*
+*Last updated: 2026-12-05 after Phase 5*

@@ -16,7 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Panel за Traefik с защищённым входом** - Traefik + LE, Panel (backend/Postgres/Valkey), первый админ, API-токен, cookie/secret-path гейт, subscription page (completed 2026-11-28)
 - [x] **Phase 3: Нода с Reality self-steal и авто-регистрацией** - remnanode + Traefik-заглушка на loopback, Ansible-модули Panel API, клиент подключается через зарегистрированную ноду (completed 2026-11-29)
 - [x] **Phase 4: Доступ в LAN для доверенного squad'а** - Отдельный LAN-инбаунд и internal squad, маршрутизация в объявленные подсети, негативные e2e-тесты на утечки (completed 2026-11-29)
-- [ ] **Phase 5: Эксплуатация, hardening и готовность к публикации** - Бэкапы/restore, обновления с откатом, алерты по сертификатам, hardening хоста, CI-матрица, документация
+- [x] **Phase 5: Эксплуатация, hardening и готовность к публикации** - Бэкапы/restore, обновления с откатом, алерты по сертификатам, hardening хоста, CI-матрица, документация (completed 2026-12-05)
 
 ## Phase Details
 
@@ -212,7 +212,7 @@ Plans:
   3. Оператор получает оповещение (systemd OnFailure или документированный механизм), если сертификат Panel/ноды скоро истечёт или продление не удалось
   4. SSH ужесточён через drop-in с проверкой `sshd -t` без потери доступа, fail2ban с firewalld-action защищает SSH, dnf-automatic ставит security-обновления; каждый компонент отключается своей переменной
   5. По README (EN + ключевые гайды RU) и примеру inventory (Panel + 1 LAN-нода, пример vault; несколько нод описаны в документации, D-20) полный playbook разворачивается, повторный прогон даёт `changed=0` в CI-матрице ansible-core 2.21/2.22; справочник переменных сгенерирован из `argument_specs`
-**Plans:** 18/18 plans executed
+**Plans:** 18/18 plans complete
 Plans:
 **Wave 1**
 - [x] 05-01-PLAN.md — CI-матрица ansible-core 2.21/2.22: lint, контейнерный тир, VM-нога 2.22; фикс линта на Python 3.13 (wave 1)
@@ -279,7 +279,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 2. Panel за Traefik с защищённым входом | 12/12 | Complete    | 2026-11-28 |
 | 3. Нода с Reality self-steal и авто-регистрацией | 16/16 | Complete    | 2026-11-29 |
 | 4. Доступ в LAN для доверенного squad'а | 4/4 | Complete    | 2026-11-29 |
-| 5. Эксплуатация, hardening и готовность к публикации | 18/18 | In Progress | - |
+| 5. Эксплуатация, hardening и готовность к публикации | 18/18 | Complete    | 2026-12-05 |
 
 ## Backlog
 
