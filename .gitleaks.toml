@@ -8,12 +8,13 @@ title = "xvpn.remnawave"
 useDefault = true
 
 # DOC-04: a literal value under a secret-named xvpn_* key (the webhook URL included), whatever its shape.
+# vault_xvpn_* keys (the vault-file convention) are matched too: `\b` alone misses them, `_` is a word char.
 # The capture group starts with the separator so the upstream global path allowlist
 # (secrets matching ^/(bin|etc|...)/...) can never exempt the value.
 [[rules]]
 id = "xvpn-secret-key"
 description = "DOC-04: literal value under an xvpn_* secret, password, token, cookie value or gate path key"
-regex = '''(?i)\bxvpn_[a-z0-9_]*(?:secret|password|token|cookie_value|gate_path|webhook_url)s?["']?[ \t]*([:=][ \t]*["']?[^\s"'`#,;]{12,})'''
+regex = '''(?i)\b(?:vault_)?xvpn_[a-z0-9_]*(?:secret|password|token|cookie_value|gate_path|webhook_url)s?["']?[ \t]*([:=][ \t]*["']?[^\s"'`#,;]{12,})'''
 secretGroup = 1
 keywords = ["xvpn_"]
 
@@ -30,7 +31,7 @@ keywords = ["xvpn_"]
 [[rules]]
 id = "xvpn-secret-key-pathlike"
 description = "DOC-04: literal value under an xvpn_* secret-named key with a _file, _dir or _path suffix"
-regex = '''(?i)\bxvpn_[a-z0-9_]*(?:secret|password|token|cookie_value|gate_path|webhook_url)s?_(?:file|dir|path)["']?[ \t]*([:=][ \t]*["']?[^\s"'`#,;]{12,})'''
+regex = '''(?i)\b(?:vault_)?xvpn_[a-z0-9_]*(?:secret|password|token|cookie_value|gate_path|webhook_url)s?_(?:file|dir|path)["']?[ \t]*([:=][ \t]*["']?[^\s"'`#,;]{12,})'''
 secretGroup = 1
 keywords = ["xvpn_"]
 
