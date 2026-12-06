@@ -1,38 +1,35 @@
 ---
 gsd_state_version: "1.0"
 milestone: v1.0
-current_phase: 05
-status: completed
-stopped_at: Phase 05 complete — all phases complete
-last_updated: "2026-12-06T16:22:24.810Z"
+status: Awaiting next milestone
+stopped_at: Milestone v1.0 closed and archived
+last_updated: "2026-12-06T17:27:10.406Z"
 last_activity: 2026-12-06
-last_activity_desc: Phase 05 complete
-state_head: db8e1565a2a50de5cea63aceae81541f8194b27e
+last_activity_desc: Milestone v1.0 completed and archived
+state_head: 2e249b247b75f7a8820faaca7e2ab064469f56e3
 progress:
   total_phases: 5
   completed_phases: 5
   total_plans: 62
   completed_plans: 62
-  percent: 100
+current_phase: 05
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-05)
+See: .planning/PROJECT.md (updated 2026-12-06)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** Milestone v1.0 — все фазы завершены; аудит вехи и закрытие
+**Current focus:** v1.0 MVP shipped 2026-12-06 (tag v1.0); planning next milestone
 
 ## Current Position
 
-Phase: 05
-Plan: Not started
-Status: All phases complete
-Last activity: 2026-12-06 - Completed quick task 261206-klq: LAN-02 exact squad membership
-
-Progress: [██████████] 100%
+Phase: Milestone v1.0 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-06 — Milestone v1.0 completed and archived
 
 ## Performance Metrics
 
@@ -211,6 +208,7 @@ None yet.
 - [Phase 3] `--check` on a never-deployed node cannot complete (no service users/dirs/cert yet); documented in examples/gitlab-deploy; only the home-root probe was fixed (d102b09).
 - [Phase 5] Closed 2026-12-05: UAT 1 pass + 1 deferred (backlog 999.2), VERIFICATION passed (re-verified 59001ce), SECURITY threats_open 0, review disposition open 0 (WR-05 -> backlog 999.1, IN-04 deferred, WR-02 accepted).
 - [Phase 5] Verifier warning: scheduled molecule-node-vm leg oracle10 failed twice on Panel `traefik.service` start (2026-12-04 on 1a403bf, 2026-12-05 on f01d5f9); other legs green, manual run on e83bada green on all four. Investigate before release.
+- [Milestone v1.0] Closed 2026-12-06 as override_closeout: phase verifications stale after later source changes; accepted on the 2026-12-06 audit plus idempotent real-server deploy of 2e249b2 (see MILESTONES.md).
 - [Phase 4] Closed 2026-11-30: UAT 14/14, VERIFICATION passed, SECURITY 22/22, all 15 review findings fixed, CI green on 7726442 (incl. molecule-node-vm 46403186506).
 - [Phase 4] 04-SECURITY.md: 22/22 threats closed (ASVS L1); the auditor observation (DNS path in an override on a node without LAN DNS) is closed by quick task 261130-fwi.
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
@@ -251,6 +249,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05
-Stopped at: Phase 05 complete, milestone v1.0 ready for audit
+Last session: 2026-12-06
+Stopped at: Milestone v1.0 closed (override_closeout), archived to .planning/milestones/
 Resume file: None
+
+## Operator Next Steps
+
+- Start the next milestone with /gsd-new-milestone

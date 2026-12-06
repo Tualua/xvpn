@@ -8,30 +8,44 @@
 
 Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave: Panel за прокси с защищённым входом, ноды автоматически зарегистрированы через API, Reality self-steal без внешних «чужих» доменов, и всё это работает на RHEL 10 с SELinux enforcing без ослабления безопасности.
 
+## Current State
+
+**Shipped:** v1.0 MVP — 2026-12-06 (tag `v1.0`). Все 54 требования v1 выполнены; детали в `.planning/MILESTONES.md`, архив в `.planning/milestones/`.
+
+Коллекция развёрнута на реальных хостах (Panel + нода): последний коммит прогоняется идемпотентно (`changed=0`). CI: lint + gitleaks, Molecule container-тир, VM-тир и двух-VM node-тир на Alma/Rocky/Oracle 10 с SELinux enforcing, ansible-core 2.21 и 2.22.
+
+## Next Milestone Goals
+
+Следующий milestone ещё не определён (`/gsd-new-milestone`). Кандидаты:
+- Закрыть backlog 999.1 (WR-05, откат после повтора частичного обновления) и 999.2 (реальный LE + оповещение на реальный webhook).
+- Подсети LAN по группам пользователей (правила по user + синхронизация с AD), отложено в Phase 4 D-01/D-02.
+- Приватный канал Panel ↔ нода (WireGuard) вместо rich rule на 2222.
+- Подготовка к публикации в Galaxy: окончательное имя коллекции, `molecule-vm` как required check.
+
 ## Requirements
 
 ### Validated
 
-- ✓ Rootless-фундамент: preflight (ОС, SELinux enforcing, Podman >= 5.4, порты, DNS), выделенный пользователь с linger/subuid, порты 80/443 через sysctl, Quadlet переживает перезагрузку без AVC — Phase 1
-- ✓ Каркас коллекции `xvpn.remnawave` (galaxy.yml, argument_specs) и тестовый стенд: ansible-lint/yamllint, Molecule container-тир и VM-тир (Alma/Rocky 10, SELinux enforcing) в CI — Phase 1
-- ✓ Роль Panel: Remnawave backend 3.4.11 + Postgres 18.4 + Valkey 9 в rootless Podman (Quadlet), первый админ и API-токен через API — Phase 2
-- ✓ Panel за Traefik v3.7.20 с TLS Let's Encrypt (HTTP-01), отдельное хранилище ACME на каждый CA; проверено на production-хосте — Phase 2
-- ✓ Защита входа в админку: cookie/secret-path гейт на Traefik — Phase 2
-- ✓ Subscription page 8.0.1 на отдельном домене за Traefik, включается и выключается переменной — Phase 2
-- ✓ Роль Node: remnanode 3.4.6 в rootless Podman + Quadlet (`Network=host`), `SECRET_KEY` в 0600 env-файле — Phase 3
-- ✓ Авто-регистрация ноды через Panel API без UI: модули `remnawave_config_profile`/`remnawave_node`/`remnawave_internal_squad`/`remnawave_host`, ожидание connected, decommission с флагом подтверждения — Phase 3
-- ✓ Self-steal: Reality target = Traefik на 127.0.0.1:8443 с настоящим сертификатом домена ноды, заглушка (выбор шаблона по домену) и настоящий 404; проверено на production-ноде — Phase 3
-- ✓ Сертификат ноды через HTTP-01 на 80; 443 открывается только после проверки сертификата — Phase 3
-- ✓ Доступ в LAN: клиенты ноды через единственный инбаунд на 443 маршрутизируются в объявленные приватные подсети (с LAN-DNS для внутренних доменов); сама нода и всё приватное вне подсетей недоступны, что доказано e2e на VM (alma10/rocky10/oracle10) — Phase 4
-
-- ✓ Эксплуатация: бэкапы Postgres по таймеру с ротацией и restore (в т.ч. на новый хост), обновление сменой тега с автоматическим дампом и rollback, оповещения (OnFailure-хук и ежедневная проверка сертификатов) на webhook — Phase 5
-- ✓ Hardening хоста: SSH drop-in с guard'ом key-сессии, fail2ban + firewalld, dnf-automatic security; каждый компонент отключаем; SELinux enforcing сохранён — Phase 5
-- ✓ Качество и публикация: Molecule container/VM/node-VM на ansible-core 2.21 и 2.22, gitleaks-гейт, идемпотентность `changed=0` (CI и реальный Panel-хост), README, docs/en+ru, примеры inventory, справочник переменных из argument_specs — Phase 5
+- ✓ Rootless-фундамент: preflight (ОС, SELinux enforcing, Podman >= 5.4, порты, DNS), выделенный пользователь с linger/subuid, порты 80/443 через sysctl, Quadlet переживает перезагрузку без AVC — v1.0 (Phase 1)
+- ✓ Каркас коллекции `xvpn.remnawave` (galaxy.yml, argument_specs) и тестовый стенд: ansible-lint/yamllint, Molecule container-тир и VM-тир (Alma/Rocky 10, SELinux enforcing) в CI — v1.0 (Phase 1)
+- ✓ Роль Panel: Remnawave backend 3.4.11 + Postgres 18.4 + Valkey 9 в rootless Podman (Quadlet), первый админ и API-токен через API — v1.0 (Phase 2)
+- ✓ Panel за Traefik v3.7.20 с TLS Let's Encrypt (HTTP-01), отдельное хранилище ACME на каждый CA; проверено на production-хосте — v1.0 (Phase 2)
+- ✓ Защита входа в админку: cookie/secret-path гейт на Traefik — v1.0 (Phase 2)
+- ✓ Subscription page 8.0.1 на отдельном домене за Traefik, включается и выключается переменной — v1.0 (Phase 2)
+- ✓ Роль Node: remnanode 3.4.6 в rootless Podman + Quadlet (`Network=host`), `SECRET_KEY` в 0600 env-файле — v1.0 (Phase 3)
+- ✓ Авто-регистрация ноды через Panel API без UI: модули `remnawave_config_profile`/`remnawave_node`/`remnawave_internal_squad`/`remnawave_host`, ожидание connected, decommission с флагом подтверждения — v1.0 (Phase 3)
+- ✓ Self-steal: Reality target = Traefik на 127.0.0.1:8443 с настоящим сертификатом домена ноды, заглушка (выбор шаблона по домену) и настоящий 404; проверено на production-ноде — v1.0 (Phase 3)
+- ✓ Сертификат ноды через HTTP-01 на 80; 443 открывается только после проверки сертификата — v1.0 (Phase 3)
+- ✓ Доступ в LAN: клиенты ноды через единственный инбаунд на 443 маршрутизируются в объявленные приватные подсети (с LAN-DNS для внутренних доменов); сама нода и всё приватное вне подсетей недоступны, что доказано e2e на VM (alma10/rocky10/oracle10) — v1.0 (Phase 4)
+- ✓ Эксплуатация: бэкапы Postgres по таймеру с ротацией и restore (в т.ч. на новый хост), обновление сменой тега с автоматическим дампом и rollback, оповещения (OnFailure-хук и ежедневная проверка сертификатов) на webhook — v1.0 (Phase 5)
+- ✓ Hardening хоста: SSH drop-in с guard'ом key-сессии, fail2ban + firewalld, dnf-automatic security; каждый компонент отключаем; SELinux enforcing сохранён — v1.0 (Phase 5)
+- ✓ Качество и публикация: Molecule container/VM/node-VM на ansible-core 2.21 и 2.22, gitleaks-гейт, идемпотентность `changed=0` (CI и реальный Panel-хост), README, docs/en+ru, примеры inventory, справочник переменных из argument_specs — v1.0 (Phase 5)
 
 ### Active
 
 - [ ] Phase 05 UAT отложен: реальный LE-сертификат и доставка оповещения на реальный webhook (backlog 999.2)
 - [ ] Откат после повторного прогона частично упавшего обновления нескольких образов (WR-05, backlog 999.1)
+- [ ] Путь к API-токену Panel в node defaults выводится из настроек Panel, а не захардкожен (API-02 tech debt из аудита v1.0)
 
 ### Out of Scope
 
@@ -48,7 +62,8 @@
 - Self-steal: Reality маскируется под собственный сайт на том же хосте, а не под сторонний домен. Требуется настоящий сертификат на домен ноды и локальный TLS-терминатор (здесь Traefik), куда Xray проксирует неавторизованный трафик.
 - Rootless Podman и порты ниже 1024 (80/443): нужен `net.ipv4.ip_unprivileged_port_start` или иной механизм; сеть контейнера ноды (host/pasta) влияет на сохранение IP клиента и доступ в LAN.
 - Traefik выбран, потому что он привычнее пользователю. Его пригодность для self-steal (TLS-терминация за Xray, HTTP-01 при занятом 443) нужно подтвердить на этапе исследования.
-- Изначально в рабочей директории есть только `.devcontainer/`.
+- Состояние после v1.0: роли `preflight`, `common`, `podman_rootless`, `edge`, `panel`, `node`, `backup`, `notify`, `hardening`; собственные модули `remnawave_*` (Panel API) со stdlib unit-тестами; плейбуки `site.yml`, `panel.yml`, `node.yml`, `restore.yml`, `rollback.yml`; docs/en + docs/ru, примеры inventory, GitLab-шаблон деплоя. ~31.5k строк YAML/Jinja/Python/shell.
+- Известный tech debt: см. «Known Gaps» v1.0 в `.planning/MILESTONES.md` (info-находки ревью, разовые падения node-vm oracle10, production LE проверен только вручную).
 
 ## Constraints
 
@@ -65,7 +80,7 @@
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| Только EL10 (Rocky/Alma/Oracle) | Фокус на одной современной платформе | — Pending |
+| Только EL10 (Rocky/Alma/Oracle) | Фокус на одной современной платформе | ✓ Good — v1.0: все три дистрибутива в CI и на production |
 | Rootless Podman + Quadlet вместо Docker | Нативно для RHEL, systemd-интеграция, меньше привилегий | ✓ Good — Phase 1: тестовый Quadlet на порту 80 переживает reboot на VM-тире |
 | SELinux enforcing | Не ослаблять безопасность хоста | ✓ Good — Phase 1: ноль AVC на VM-тире, гейт Enforcing до изменений хоста |
 | Traefik как reverse proxy | Привычен пользователю | ✓ Good — Phase 2 (Panel: гейт, LE, sub-page); Phase 3: self-steal terminator на loopback 127.0.0.1:8443, selfsteal-гейт и production-нода |
@@ -83,6 +98,8 @@
 | Приватные назначения блокируются для доменов тоже: `routing.domainStrategy: IPIfNonMatch` + `sniffing.routeOnly: true`, обязательны в профиле | Code review CR-01: при AsIs BLOCK-правило по CIDR обходилось доменом, резолвящимся в loopback/LAN | ✓ Good — Phase 3: selfsteal-гейт проверяет `-> BLOCK` для `localhost` и `[::ffff:127.0.0.1]` |
 | Порт node API 2222 открыт rich rule только для IP Panel (не прячется за Reality) | Отдельное SNI на edge дало бы пробуемый признак (сертификат CA Remnawave); снаружи 2222 неотличим от закрытого порта. Приватный канал (WireGuard) — кандидат на будущее | ✓ Принято — Phase 3, обсуждение с пользователем 2026-11-29 |
 | SSH-guard проверяет только key-сессию, не пользователя; `PermitRootLogin no` при ansible_user root задокументирован как риск блокировки, а не исправлен в коде (WR-02) | Пользователь не работает под root; дефолт `prohibit-password` безопасен (решение пользователя 2026-12-04) | ✓ Принято — Phase 5 |
+| Членство ноды в squad'ах точное: `xvpn_node_squads` — полный набор, лишние squad'ы снимаются (`prune_except`) | Union-only оставлял клиентам убранного squad'а доступ к ноде и LAN (аудит v1.0, LAN-02) | ✓ Good — quick 261206-klq, node-vm зелёный |
+| Закрытие v1.0 через override: устаревшие VERIFICATION приняты на основании аудита и идемпотентного production-деплоя `2e249b2` | Перезапуск верификатора по 5 фазам дорог, а реальный деплой доказывает поведение сильнее | ✓ Принято — 2026-12-06 |
 | Oracle Linux 10 добавлен как целевая ОС | Реальный деплой упал в preflight на OL10. Покрытие: container-тир на docker.io/library/oraclelinux:10, VM-тир на официальном libvirt box yum.oracle.com b710 (пин sha256) | ✓ Good — container- и VM-тир OL10 зелёные; production-деплой на OL10 работает |
 
 ## Evolution
@@ -103,4 +120,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-05 after Phase 5*
+*Last updated: 2026-12-06 after v1.0 milestone*
