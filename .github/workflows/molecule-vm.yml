@@ -105,4 +105,4 @@ jobs:
         # The test runs with --destroy=never so diagnostics can reach the VMs; this must stay always().
         if: always()
         timeout-minutes: 20
-        run: molecule destroy -s vm --platform-name ${{ matrix.platform }}
+        run: molecule destroy -s vm
