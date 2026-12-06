@@ -109,6 +109,81 @@ class SquadTest(unittest.TestCase):
             self.assertEqual(self.writes(fake), [])
             self.assertIn(TAG, res["diff"]["after"])
 
+    def prune_args(self, fake, keep, **extra):
+        out = self.args(fake, prune_except=keep, **extra)
+        out.pop("name")
+        return out
+
+    def test_prune_removes_ours_only(self):
+        with FakePanel() as fake:
+            ours, foreign = self.seeded(fake)
+            fake.seed_squad("Default-Squad", [ours, foreign])
+            old = fake.seed_squad("lan-old", [ours, foreign])
+            res = run_module(self.prune_args(fake, ["Default-Squad"]))
+            self.assertTrue(res["changed"], res)
+            self.assertEqual(res["pruned_squads"], ["lan-old"])
+            writes = self.writes(fake)
+            self.assertEqual(len(writes), 1, writes)
+            self.assertEqual(writes[0]["method"], "PATCH")
+            self.assertEqual(writes[0]["json"], {"uuid": old["uuid"], "inbounds": [foreign]})
+            fake.requests.clear()
+            res = run_module(self.prune_args(fake, ["Default-Squad"]))
+            self.assertFalse(res["changed"], res)
+            self.assertEqual(self.writes(fake), [])
+
+    def test_prune_empty_keep_list(self):
+        with FakePanel() as fake:
+            ours, foreign = self.seeded(fake)
+            fake.seed_squad("Default-Squad", [ours, foreign])
+            fake.seed_squad("lan-old", [ours, foreign])
+            res = run_module(self.prune_args(fake, []))
+            self.assertTrue(res["changed"], res)
+            self.assertEqual(res["pruned_squads"], ["Default-Squad", "lan-old"])
+            writes = self.writes(fake)
+            self.assertEqual([w["method"] for w in writes], ["PATCH", "PATCH"])
+            for w in writes:
+                self.assertEqual(w["json"]["inbounds"], [foreign])
+
+    def test_prune_skips_squads_without_ours(self):
+        with FakePanel() as fake:
+            ours, foreign = self.seeded(fake)
+            fake.seed_squad("Default-Squad", [ours])
+            fake.seed_squad("other-squad", [foreign])
+            res = run_module(self.prune_args(fake, ["Default-Squad"]))
+            self.assertFalse(res["changed"], res)
+            self.assertEqual(self.writes(fake), [])
+
+    def test_prune_check_mode(self):
+        with FakePanel() as fake:
+            ours, foreign = self.seeded(fake)
+            fake.seed_squad("Default-Squad", [ours, foreign])
+            fake.seed_squad("lan-old", [ours, foreign])
+            res = run_module(self.prune_args(fake, ["Default-Squad"]), check_mode=True)
+            self.assertTrue(res["changed"], res)
+            self.assertEqual(res["pruned_squads"], ["lan-old"])
+            self.assertEqual(self.writes(fake), [])
+            self.assertIn("lan-old", str(res["diff"]))
+
+    def test_prune_missing_profile(self):
+        with FakePanel() as fake:
+            fake.seed_squad("Default-Squad", [])
+            for check in (False, True):
+                res = run_module(self.prune_args(fake, []), check_mode=check)
+                self.assertFalse(res.get("failed"), res)
+                self.assertFalse(res["changed"], res)
+            self.assertEqual(self.writes(fake), [])
+
+    def test_prune_and_name_are_exclusive(self):
+        with FakePanel() as fake:
+            self.seeded(fake)
+            res = run_module(self.args(fake, prune_except=["Default-Squad"]))
+            self.assertTrue(res.get("failed"), res)
+            out = self.args(fake)
+            out.pop("name")
+            res = run_module(out)
+            self.assertTrue(res.get("failed"), res)
+            self.assertEqual(self.writes(fake), [])
+
 
 if __name__ == "__main__":
     unittest.main()
