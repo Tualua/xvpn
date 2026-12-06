@@ -1,226 +1,315 @@
-# Project Research Summary
+# Project Research Summary: milestone v1.1
 
-**Project:** xvpn.remnawave (Ansible collection deploying Remnawave Panel and Node on EL10)
-**Domain:** Infrastructure-as-code for a VLESS/Reality VPN control plane: rootless Podman + Quadlet, SELinux enforcing, Traefik, firewalld
-**Researched:** 2026-11-23
-**Overall confidence:** MEDIUM
+**Project:** xvpn.remnawave (Ansible collection `xvpn.remnawave`, v1.0 shipped)
+**Milestone scope:** per-squad LAN subnets via Xray user-matched routing rules in the single 443 inbound (deny by default, union for multi-squad users, old `xvpn_node_lan_cidrs` mode kept); AD to Panel user sync as a rootless timer on the Panel host
+**Domain:** group-based network ACL on a proxy/VPN node, plus directory (AD/LDAP) to VPN-panel user provisioning
+**Researched:** 2026-12-06
+**Confidence:** MEDIUM overall (HIGH on Panel/Xray source facts, MEDIUM on design; nothing spiked on a live VM yet)
 
 ## Executive Summary
 
-This is an Ansible collection that deploys two kinds of hosts: one Remnawave **Panel** host (backend, Postgres, Valkey, subscription page, Traefik edge) and N **Node** hosts (remnanode/Xray, a Traefik-fronted decoy site for Reality self-steal). Every container runs as a rootless Podman service under a dedicated lingering user, managed by Quadlet unit files rendered from Jinja2 templates. The collection then drives the Panel REST API to create config profiles, nodes, hosts and internal squads idempotently. No existing public project combines rootless Podman/Quadlet, SELinux enforcing, declarative Panel-API resource management and Molecule CI; that combination is the differentiator. Experts building this today would pin every image tag, keep the Panel on loopback behind a single TLS edge, and treat the Panel API as the source of truth for generated Reality keys and tokens.
+v1.1 adds two things to a working v1.0 system. First, a node can grant a Panel user access to an internal LAN subnet, and access is decided per squad: a squad maps to a set of CIDRs, a user gets the union of the CIDRs of every squad they belong to, and anyone in no LAN squad gets no LAN. Second, Active Directory group membership is pulled into Remnawave users by a periodic job that creates, disables, re-enables and eventually deletes users. Experts build group-based VPN ACLs as an allow-list with implicit deny and union semantics, and directory sync as a level-triggered, one-way job with a dry-run, an ownership marker, and safety guards that stop an empty or partial directory result from disabling everyone.
 
-The recommended approach is opinionated: target EL10 only (Rocky/Alma 10); pin Remnawave backend 3.4.11, node 3.4.6, subscription-page 8.0.1, Postgres 18.4, Valkey 9, Traefik v3.7.19 and nginx-unprivileged 1.31; render Quadlet files with `ansible.builtin.template` rather than `containers.podman.podman_container`; use `ansible.builtin.uri` for the Panel API only until idempotency is proven, then promote to custom modules; put Traefik and remnanode on `Network=host`; use Traefik's file provider only (no Podman socket); and keep `xver: 0` for the Reality dest. Build order follows the dependency chain: rootless plumbing, then Traefik and Panel, then the self-steal node, then API registration, then LAN routing, then backups, hardening and CI polish.
+The recommended approach rests on one hard constraint from the sources: Xray's routing `user` matcher can only select concrete client identifiers, so per-squad LAN access is a static list of user keys inside the config profile. Every change to a LAN squad's member list therefore becomes a profile change and an Xray restart on the nodes that carry that squad. The design keeps one inbound and one port, places the per-squad rules after the own-address BLOCK and before the private-range BLOCK, and uses an always-present sentinel so an empty squad can never fail open. Both the Ansible playbook and the sync compute user lists from the same pure function over Panel state, so they converge instead of fighting. The global squad-to-CIDR map is declared in group_vars, and each node opts in to the squads its physical LAN can reach. Each squad gets its own DIRECT outbound with its own finalRules, so a DNS-rebinding name cannot reach a LAN that the user does not own.
 
-The key risks are (1) the self-steal path (Reality `dest` to a Traefik TLS entrypoint on loopback), which the whole project hinges on and which has no verified precedent with Traefik; (2) SELinux and rootless-runtime behaviour, which cannot be validated in container-based CI and needs a VM-based test tier; and (3) Remnawave API and environment drift between versions, which must be checked against the pinned backend before any API task is written. Mitigations are a Phase 0/2 spike with hand-written configs, a VM Molecule tier (AlmaLinux/Rocky 10 with SELinux enforcing), generate-once secret handling, and version-pinned API adapters.
+The main risks are fail-open routing (an empty `user` array, or a shared finalRules allow-union), restart storms from frequent profile PATCHes, and a sync that disables or deletes real users after an AD outage or a bad filter. Each has a concrete mitigation in the sections below. The biggest open question is what Xray actually sees as the client `email`: the Panel numeric `id` or the Remnawave `username`. The rule shape depends on it, so it is the first spike item and is listed under Reconciled Conflicts.
+
+## Reconciled Conflicts (decisions the roadmapper must not re-open)
+
+The four research files disagree on five points that matter for the design, plus several smaller ones. Each is resolved below with a recommendation. Items marked SPIKE are to be confirmed on a live Panel plus pinned node before the decision is locked.
+
+### C1. What Xray sees as the client `email`: Panel `id` or `username` (SPIKE #1)
+
+- **STACK.md and FEATURES.md** say the Xray identity is the Remnawave `username`. STACK cites `handler.service.ts` passing `item.username` to xtls-sdk. PITFALLS cites the same `removeUser(tag, username)` call and "forum/docs" for the value.
+- **ARCHITECTURE.md (F1)** says the email is `String(users.id)`, read from backend 3.4.11: `xray-config.validator.ts` `addUsersToInbound` sets `email: user.id.toString()`, and `add-user-to-node.handler.ts` sends `username: id.toString()` to the node. The node parameter is named `username`, but the value the Panel sends is the id.
+- **Assessment:** ARCHITECTURE's evidence is two source-level reads that name the actual value. The other files rely on the parameter name, plus docs and forum posts. Lean toward **id**, but do not lock it until the spike proves it.
+- **Recommendation:** Implement a single function `xray_client_key(user) -> str` in `lan_rules.py`, with the default returning `str(user.id)`. Only this function changes if the spike shows username. The spike checks the node access log `email:` field for a freshly created user.
+- **Design consequences if id (default):**
+  - Rule lists contain numeric strings. A Panel username change does not break routing.
+  - A deleted and recreated user gets a new id, so a name reuse cannot inherit LAN rights. This closes PITFALLS 14 and most of 6 without extra code.
+  - Backup/restore keeps ids because it uses the same Postgres DB.
+  - The sync maps AD users to Panel ids through the API (`users/stream` returns `id`). The username mapping then matters only for creating users in the Panel, not for routing.
+- **Consequences if username:** rule lists hold the normalised lowercase username. Renames in AD or Panel break rules. The name-reuse guards in PITFALLS 14 and the GUID-suffix collision policy in PITFALLS 6 become mandatory.
+- **Sentinel must work for both:** use `xvpn:noone`. It is non-numeric and contains a colon, which is outside the username charset `^[a-zA-Z0-9_-]+$`. The value `xvpn-noone`, which ARCHITECTURE proposed, is a valid username and must not be used.
+
+### C2. Squad-to-CIDR declaration scope (user decision vs cross-site leak risk)
+
+- The user decision is that the squad-to-CIDR map is declared globally in group_vars.
+- PITFALLS 8 warns that overlapping RFC1918 ranges across sites leak between sites, and proposes a per-node opt-in selector.
+- ARCHITECTURE section 5 proposes the same shape: global `xvpn_lan_squads` plus per-node `xvpn_node_lan_squads` (default `[]`).
+- **Recommendation (reconciled shape):**
+  ```yaml
+  # group_vars/all (global meaning, user decision)
+  xvpn_lan_squads:
+    lan-hq:     { cidrs: ["10.1.0.0/16"] }
+    lan-branch: { cidrs: ["10.2.0.0/24"] }
+
+  # host_vars/<node> (opt-in, default [] = internet only)
+  xvpn_node_lan_squads: [lan-hq]
+  ```
+  - The global map is validated for CIDR syntax and squad names only.
+  - Node-local validation (own-CIDR overlap, blocked-range overlap, LAN-DNS inside the envelope) runs only over the squads the node opts in to.
+  - Overlap between declared squads is an informational warning.
+  - The cross-site leak is prevented by the opt-in, not by the global map. A node that is not opted in to a squad renders no rule for it.
+  - The Panel-side membership is global. The sync must update the profiles of every node that carries the squad, not just one.
+  - Limitation, deferred: the same squad with different CIDRs on different nodes (`xvpn_node_lan_squad_cidrs` override). Record it in requirements as a known limit.
+  - Optional guard: `ip route get <first host of each enabled CIDR>` on the node, warn by default and fail only in strict mode, to catch subnets that are not on-link.
+
+### C3. One DIRECT outbound with union finalRules, or one DIRECT per squad (DNS-rebinding IN-01)
+
+- **ARCHITECTURE** keeps one `DIRECT` outbound whose finalRules allow the union of all enabled squad CIDRs.
+- **PITFALLS 2** shows that this reopens the rebinding hole closed in v1.0 IN-01. A user with no squad matches no squad rule, falls through to the default DIRECT, and the union allow in its finalRules lets a name that flips to a LAN IP reach the LAN. Finalrules are per outbound, not per user.
+- **Recommendation: adopt PITFALLS.**
+  - One freedom outbound per squad: `DIRECT-<squad>` (outbound tag from a sanitised squad name), with `finalRules [block own, allow <that squad's CIDRs>]`, `domainStrategy: UseIP`.
+  - The default `DIRECT` carries only `block own`. It has no LAN allow. The private-range BLOCK covers everything else.
+  - Routing rule: `user:[keys] + ip:[squad CIDRs] -> DIRECT-<squad>`. ARCHITECTURE's `outboundTag: DIRECT` in the rule shape changes accordingly.
+  - Membership stays in `user` arrays only. Outbound definitions contain no users, so a membership change does not change the outbounds. A change of the outbound set happens only when a squad is declared or removed.
+  - A user in squads A and B gets the union. A rebinding hit from A's rule into B's CIDR is blocked by A's finalRules. This fails closed and is documented.
+  - Needs the spike: per-squad outbounds plus `UseIP` plus finalRules plus `user`+`ip` on a domain destination, on pinned Xray 26.11.9.
+
+### C4. Empty `user` list fails open (both agree; mechanism chosen here)
+
+- **Confirmed by both** (ARCHITECTURE F4, PITFALLS 1): Xray's `config.go` adds the user condition only when `len(UserEmail) > 0`, so `"user": []` matches everyone.
+- **Difference:** ARCHITECTURE renders a sentinel; PITFALLS renders nothing for an empty squad.
+- **Recommendation: sentinel, always.** The squad rule is always present, so the profile structure is stable and `enforce_declared` stays simple. Only the `user` array changes with membership. Omitting the rule changes the structure on every membership change and complicates both the diff and the enforcer.
+- **Sentinel value:** `xvpn:noone`, see C1.
+- **Defence in depth:** `lan_rules.py` and `remnawave_config_profile` both refuse to emit, and refuse to accept, an empty `user` on any rule that points to a `DIRECT-*` outbound. Add mutation-checked unit tests (empty squad, squad with only filtered-out members).
+
+### C5. CI AD fixture: Samba AD or OpenLDAP (STACK corrected)
+
+- **STACK** suggests OpenLDAP with the memberOf overlay as an option, and says a full Samba AD is heavy.
+- **PITFALLS 26** says OpenLDAP does not implement `LDAP_MATCHING_RULE_IN_CHAIN` (1.2.840.113556.1.4.1941) or the bitwise UAC match (1.2.840.113556.1.4.803), so an OpenLDAP-only green build proves nothing about the AD-specific filters.
+- **Recommendation: adopt PITFALLS.**
+  - Unit tests (container tier, fast): a fake LDAP source for paging, thresholds, username mapping, lifecycle, and the diff logic.
+  - VM tier, nightly or on PR to main: **Samba AD DC** as the fixture for the AD-specific filters (nested groups, UAC bit, paged results, `objectGUID`).
+  - An OpenLDAP LDAPS container is acceptable only for TLS-transport tests (CA trust, hostname, failure on bad cert). It must not be used to claim the AD filters work.
+  - Verify on the spike that Samba AD accepts 1.2.840.113556.1.4.1941 and 1.2.840.113556.1.4.803 in the chosen version (MEDIUM, from practitioner knowledge).
+
+### Additional conflicts (smaller, resolved here)
+
+| # | Topic | Files in conflict | Recommendation |
+|---|-------|-------------------|----------------|
+| C6 | Profile write lock | ARCHITECTURE: no cross-container lock. PITFALLS 4: shared `flock` between sync and playbook module | No cross-writer lock. Rely on level-triggered convergence: re-read immediately before PATCH, read-back after, next timer tick heals a lost write. The sync's own overlap is prevented by `Type=oneshot` plus `flock -n` in the unit, so a timer tick during a manual run exits 0 with a log line. Residual race: a stale playbook write can briefly re-add a removed LAN member until the next tick. Document it. |
+| C7 | What causes a restart | STACK: any membership change restarts every node that uses the profile. ARCHITECTURE F5/F6: membership churn is not a restart, only a routing change is | Refined: only a change to a LAN rule's `user` list restarts, because the list is part of the routing block (F5). Non-LAN squad changes never restart. Leavers do not PATCH (see Implications), so leaving causes no restart while joining does. **SPIKE:** confirm that a user-list-only PATCH restarts Xray, and measure client session impact. |
+| C8 | Managed squad set for AD users | PITFALLS 7 and STACK: exact set (replace). FEATURES and ARCHITECTURE open decision 1: manage only the mapped squads, keep the rest | Managed set = squads referenced by the AD group map plus the baseline squad(s) that carry the node inbound. Other squads on the user are preserved by read-modify-write of `activeInternalSquads`. Assert at startup that the baseline carries the node inbound (a user with no inbound squad cannot connect). Requirements must record this. |
+| C9 | Per-squad DNS | FEATURES section B: user-scoped DNS-DIRECT rules per squad, table stakes. PITFALLS 11 and ARCHITECTURE: single union `xvpn_node_lan_dns`, global DNS-DIRECT, residual existence oracle accepted | Adopt PITFALLS: no per-squad DNS in v1.1. Xray DNS queries are issued by the resolver and probably carry no user identity, so a user-scoped DNS rule is probably not matchable (**SPIKE**, MEDIUM). Document the residual: a no-LAN user can observe that an internal name exists, but cannot reach it. |
+| C10 | Sync token scopes | STACK: `users:*` plus read on internal-squads. PITFALLS 19: adds config-profiles read/write. ARCHITECTURE: the sync PATCHes profiles | The sync needs config-profiles write as well. Token scopes: `users:*`, `internal-squads:read`, `config-profiles:read,write`. Exact strings from `GET /api/tokens/scopes` on 3.4.11. |
+| C11 | Ownership marker and deletion deadline | STACK: tag `AD_SYNC` plus `description` `ad:guid=...;off=...`. FEATURES, ARCHITECTURE, PITFALLS: `tag=AD`, plus a "metadata API" in PITFALLS 6 | Tag `AD_SYNC` (within 16 chars, matches STACK). Store objectGUID and the disable timestamp in `description`, which is a verified field. Do not depend on a metadata API whose shape is unverified (LOW). |
+| C12 | Stale IDs and name reuse | PITFALLS 6 and 14: GUID-suffix collision policy and name-reuse guards | Moot under the id-keyed design (C1). Keep these guards only if the spike proves username is the key. |
 
 ## Key Findings
 
 ### Recommended Stack
 
-The stack is an Ansible-core 2.21 (2.22 also tested) controller with `containers.podman >= 1.21.2`, `ansible.posix >= 2.2.2` and `community.general >= 14.0.1`. The target EL10 host gets Podman (6.1.4 on Rocky 10.3; 5.x on 10.0 to 10.2, so the floor is `podman >= 5.4`), netavark, passt/pasta, container-selinux, crun, firewalld and the python SELinux bindings. Rootless networking is pasta, because slirp4netns is gone in Podman 6. Remnawave-side versions are pinned in role variables, never floating tags.
+Only additions and changes for v1.1 are listed. The v1.0 stack (Podman 6, Quadlet, Traefik 3.7.x, Postgres 18.4, Valkey 9, backend 3.4.11, node 3.4.6, molecule and ansible-lint 26.11) is unchanged.
 
-**Core technologies:**
-- **Podman 5.4+/6.x with Quadlet**: rootless runtime and systemd integration; the only supported container path on EL10.
-- **Remnawave backend 3.4.11 / node 3.4.6 (kept on the same minor) / subscription-page 8.0.1**: the Panel and Xray node; backend and node are released in lockstep.
-- **Postgres 18.4 and Valkey 9-alpine**: Panel DB and cache. Postgres 18 mounts data at `/var/lib/postgresql`, not `/data`. Valkey is upstream's Redis replacement and is wired over a unix socket on a shared named volume.
-- **Traefik v3.7.19**: Panel TLS edge (ACME HTTP-01, file provider, IP allowlist) and node-side TLS terminator for the decoy on `127.0.0.1:8443`. Do not use v3.8 RCs or v2.
-- **nginx-unprivileged 1.31-alpine**: static decoy site behind Traefik (Traefik cannot serve static files itself).
-- **Molecule 26.11.0 + molecule-plugins + ansible-lint 26.11.0**: lint, plus a container tier (not a gate) and a VM tier (the real gate).
+**Core additions:**
+- **python-ldap 3.4.7** from the EL10 AppStream RPM `python3-ldap`: the LDAPS client. Supported by the distro, gets security updates through dnf-automatic, supports paged results and `OPT_X_TLS_CACERTFILE`. Rejected: `ldap3` (last release 2021, EPEL-only); the `ldapsearch` CLI (LDIF scraping for security-sensitive data).
+- **A small local container image** built on the Panel host by a Quadlet `.build` unit, from a pinned Rocky minimal base plus `python3 python3-ldap`. A `Type=oneshot` `.container` and a `.timer` run it as the service user. Rejected: host Python or a host venv, pip at build time, a registry pipeline.
+- **Plain stdlib `urllib` Panel client** inside the sync. The existing `module_utils/remnawave.py` imports `ansible.module_utils` and cannot be reused in the container. Share the contract knowledge, not the file.
+- **`Network=host`** for the sync, consistent with Traefik on the same host, so `127.0.0.1:3000` is reachable and LDAPS egress uses the host resolver. No new listening port, firewall rule, or Traefik route.
+- **Podman `Secret=` as a file mount** for the bind password (`type=mount`, `mode=0400`), created via `containers.podman.podman_secret` with `no_log`. The CA bundle is a read-only file mount (`:ro,Z`).
+- **Scoped API token** for the sync, separate from the bootstrap `["*"]` token (see C10).
+
+**Remnawave 3.4.11 contract facts that drive the design:**
+- Users are listed with `GET /api/users/stream?tag=AD_SYNC&size=1000&cursor=...` (keyset). No username filter.
+- `POST /api/users` requires `username` (3–36 chars, `^[a-zA-Z0-9_-]+$`) and `expireAt`. Set a far-future `expireAt` so the Panel never expires AD users itself.
+- `PATCH /api/users` takes a `username` or `id` selector. Status accepts only `ACTIVE` or `DISABLED`. `activeInternalSquads` is a full replace. Username cannot be renamed.
+- Enable and disable are available as `POST /api/users/{id}/actions/enable|disable`. Re-enable keeps `shortUuid`, so the subscription link survives.
+- Bulk squad update takes up to 500 user ids. Per-user PATCH is fine at AD scale (hundreds).
+- `email` is nullable and is not the Xray identity (C1). Leave it null in v1.1.
+
+**Ansible-side additions:** one new role (`ad_sync`, or a task set in `panel`), no new collection. `containers.podman` >=1.21.2 is already required and provides `podman_secret`. Quadlet via `template`, `systemd_service scope: user`. `argument_specs` validates an `ldaps://` URL only, a non-empty group map, delete-days >= 1, and `dry_run` default false.
+
+**Do not add:** `ldap3`, pip packages, `sssd`/`realmd`/Kerberos (a read-only LDAPS bind is enough), `community.general` LDAP modules (the sync must run without Ansible), a database or state file (Panel `tag`/`description` is rebuild-safe), `requests`/`httpx`, a second Xray inbound per squad (violates single-443), `podman-auto-update`.
 
 ### Expected Features
 
 **Must have (table stakes):**
-- Panel stack as Quadlet units (backend, Postgres, Valkey) on a private network, with healthchecks, `Notify=healthy` ordering and linger
-- Traefik fronting the Panel with Let's Encrypt HTTP-01 and a persistent `acme.json` (0600)
-- Generate-once secrets (APP_SECRET, DB password, metrics credentials) that survive reruns
-- First-admin bootstrap (register only while no admin exists, else login) and a long-lived API token
-- Subscription page on its own domain, using the API token
-- Panel protection: at minimum an IP allowlist; subscription and node-to-panel paths must stay reachable
-- Node role: remnanode as a Quadlet unit with `SECRET_KEY` and `NODE_PORT=2222`, firewalld restricting 2222 to the Panel IP
-- Node registration via the Panel API: config profile (VLESS Reality, xtls-rprx-vision), node, hosts, internal squads
-- Self-steal: Reality `dest` to local Traefik with a real cert and a stub site
-- firewalld and SELinux contexts managed by the role; host hardening (SSH, fail2ban, dnf-automatic) as opt-in toggles
-- Postgres backup on a systemd timer with rotation, plus a tested restore procedure
-- Pinned-tag upgrades via role variables; idempotence (second run `changed=0`) enforced by Molecule
-- Examples, `no_log` on token/key tasks, vault layout, README
+- Global squad-to-CIDR map validated at preflight (CIDR syntax, squads exist). Fail loudly on unknown squads.
+- Implicit deny: a user in no LAN squad gets internet through the node and no LAN. Structural, from the existing private-range BLOCK.
+- Per-squad allow rules (`user` + `ip` -> `DIRECT-<squad>`), placed after the own-address BLOCK and before the private-range BLOCK.
+- Union for multi-squad users (one rule per squad, so the union falls out naturally).
+- Mutual exclusion with `xvpn_node_lan_cidrs`, asserted per node. Existing inventories with neither variable keep `changed=0`.
+- Rule updates on membership change without a full redeploy. The sync drives this.
+- Idempotent convergence between playbook and sync (`changed=0` both ways).
+- Sync: LDAPS with CA verification, nested groups via `LDAP_MATCHING_RULE_IN_CHAIN`, UAC disabled-account filter, paging, ownership tag, exact squads for the managed set (C8), disable immediately, delete after N days (0 = never), re-enable the same user on return (same id and subscription), dry-run, safety limits, journald summary, failure to the existing notify hook.
+- Leaver policy: disable now, delete only after the deadline, and only for tagged users that are DISABLED with their own deadline stamp.
 
-**Should have (differentiators):**
-- Declarative Panel API resources as custom modules with `check_mode`, `--diff` and real `changed`
-- LAN-access squad: dedicated `vless-lan` inbound on a separate port, its own squad, routing rules that allow declared subnets and block private, loopback and node-own addresses for everyone else
-- Default-deny private-IP routing for all public inbounds (`geoip:private`, loopback, link-local)
-- Inventory-driven topology (one `remnawave_nodes` list creating everything end to end)
-- Node decommission (`state: absent`, behind an explicit flag)
-- Pre-upgrade backup with rollback to the previous tag
-- Stub-site templates selectable by variable; cert-expiry monitoring; Cloudflare-proxy DNS sanity check
+**Should have (differentiators, pick carefully):**
+- Preflight "effective ACL" report (user to subnets), printed in check mode. Cheap once the rule builder exists.
+- e2e matrix A/B/C/D (member of X, member of Y, both, neither) with negatives, including the rebinding case.
+- Per-squad port and protocol restrictions (`{cidr, ports}`). Keep the schema extensible, ship CIDR-only first.
+- Warning on overlapping CIDRs across declared squads.
+- Per-run change summary to the webhook (`notify_on: [changes, guard, error]`).
+- Username normalisation with deterministic collision reporting (only if the username key is chosen, C1).
+- `--explain <user>` for support.
 
-**Defer (v2+ / v1.x):**
-- Offsite/encrypted backups (S3, age), Reality key rotation, metrics exposure
-- Marzban/3x-ui migration helper
-- Cookie/secret-path gate on the Panel (LOW confidence; ship IP allowlist first)
-- DNS-01 cert flows, EL8/9 or Debian support, Panel and Node on the same host, bundling a bot or billing
+**Defer (v1.2+ or later):**
+- Per-squad DNS (C9), per-node CIDR override, per-group traffic or expiry overrides, `accountExpires` mapping (gate behind an option), adoption of pre-existing untagged users, non-AD LDAP flavours (design the config so they are possible, test only AD), Prometheus metrics, restart-free rule edits via Xray `RoutingService` (not exposed by remnanode).
+
+**Anti-features (do not build):** a second inbound per group; allow rules before the own-address BLOCK; per-user ACL editing in Ansible; deny-list model; silent ignore of an unknown squad name; squad inferred from name patterns; delivering subscription links; passwords or credentials from AD; touching untagged users; bidirectional sync; delete on leave; uncapped delete; real-time sync; running the sync as a daemon; `regexp:` in `user` or encoding authorisation in usernames.
 
 ### Architecture Approach
 
-Two host types, never co-located. Each host runs a small set of dedicated rootless users (`rw-edge`, `rw-panel`, `rw-node`), each with lingering systemd user units under `~/.config/containers/systemd/`. Traefik runs `Network=host` in `rw-edge` on both hosts, using the file provider only. On the Panel, backend and subscription page publish only on `127.0.0.1`; Postgres and Valkey publish nothing. On the Node, remnanode runs `Network=host` (matches upstream), and Xray's `dest` points at Traefik's loopback TLS entrypoint. Ansible reaches the Panel API by SSH-delegating to the Panel host and calling `127.0.0.1:3000`, so the admin gate never blocks automation. The Panel connects to the node on 2222; the node never calls the Panel.
+The shape is: a pure stdlib `plugins/module_utils/lan_rules.py` (`lan_user_rules`, `apply_user_lists`, `xray_client_key`, the sentinel, sorting, the `xvpn-lan:` ruleTag prefix) is imported by the `remnawave_config_profile` module on the controller and vendored into the sync image. Both writers compute the same deterministic function over Panel state, so they converge (C6). The node role gets a squad branch in the profile template next to the existing LAN branch. The byte output of the no-LAN and `lan_cidrs` branches must not change.
 
-**Major components:**
-1. **`common` / `podman_rootless`**: users, linger, subuid/subgid, sysctl `ip_unprivileged_port_start=80`, firewalld baseline, SELinux-enforcing assertion, and one shared helper for user-scope systemd and Quadlet dry-run validation
-2. **`traefik`**: static and dynamic config, ACME resolver, entrypoints, and an `add_route` task interface consumed by other roles via `include_role tasks_from`
-3. **`panel`**: `.network`, Postgres, Valkey, backend Quadlets; env files (0600); bootstrap admin; token creation
-4. **`subscription_page`**: sub-page container and route, using the token
-5. **`selfsteal` / `node`**: decoy static container, Traefik `reality` entrypoint, remnanode Quadlet, firewall rules, cert-readiness wait
-6. **`node_registration` + `plugins/modules` + `plugins/filter`**: idempotent get/diff/patch of config profile, node, hosts and squads; Xray config builder filter with stable key order
-7. **`backup`**: user timer, `podman exec pg_dump` with pipefail and temp-file-then-move, rotation
+**Rule shape (first match wins, extends v1.0 Phase 4 D-04):**
+```
+[0] (only with LAN DNS) inboundTag xvpn-dns -> DNS-DIRECT        # unchanged
+[1] ip: own CIDRs                              -> BLOCK           # unchanged, first client rule
+[2..k] per declared and enabled squad, sorted by name:
+      {"type":"field","ruleTag":"xvpn-lan:<squad>",
+       "user":["<key>", ...],          # never empty; sentinel "xvpn:noone" if no members
+       "ip":["<squad cidrs>"], "outboundTag":"DIRECT-<squad>"}
+[k+1] ip: xvpn_node_blocked_cidrs              -> BLOCK           # unchanged
+```
+- Per-squad outbounds: `freedom`, `finalRules [block own, allow <squad CIDRs>]`, `domainStrategy: UseIP` (C3). Default DIRECT: `finalRules [block own]` only.
+- Keep `domainStrategy: IPIfNonMatch` plus `routeOnly` (CR-01). The `user`+`ip` rule on a domain destination depends on the second, resolved-IP pass. Prove it in the spike.
+- Deny by default is structural: a user absent from every list falls through to the private BLOCK and gets internet on the default DIRECT.
+
+**Ownership:** Playbook owns the outbounds, own BLOCK, squad-to-CIDR map, DNS, and sentinel structure. Sync owns only the `user` arrays of `xvpn-lan:*` rules, computed from fresh Panel state, and only when the normalised arrays differ from the stored profile. The sync never writes the whole profile and never touches DNS, own BLOCK, finalRules, inbounds or keys.
+
+**Components:**
+
+| Component | Status | Responsibility |
+|-----------|--------|----------------|
+| `plugins/module_utils/lan_rules.py` | NEW | Pure functions: rule-key derivation, user lists, apply to config. Unit-tested without Ansible, vendored into the image. |
+| `roles/ad_sync` | NEW | Rootless service user, `.build` plus `Type=oneshot` `.container` plus `.timer`, rendered config, Podman secrets (bind password, CA), scoped token, `OnFailure=` to `notify`. |
+| `files/xvpn_ad_sync/` | NEW | AD read (nested groups, UAC, paging), lifecycle reconcile, LAN-rule refresh via `lan_rules.py`. Pure `reconcile(ad_state, panel_state, now) -> actions` core, I/O at the edges. Its own urllib client. |
+| `node` filter `node_lan_squads_errors` | NEW | Validates the declaration: CIDR syntax, no overlap with own or blocked, envelope vs LAN-DNS, squad-name to outbound-tag sanitisation. |
+| `roles/node` defaults and argument_specs | MODIFIED | `xvpn_lan_squads` (global), `xvpn_node_lan_squads` (per-node opt-in, default `[]`). |
+| `roles/node/tasks/lan.yml` | MODIFIED | Mode selection, hard assert of mutual exclusion per node, envelope computation, unknown-squad failure. |
+| `roles/node/templates/config-profile.json.j2` | MODIFIED | New squad branch. Existing branches byte-for-byte unchanged. |
+| `roles/node/tasks/register.yml` | MODIFIED | Effective Panel squads for the node = `xvpn_node_squads` plus enabled LAN squads, so `prune_except` does not strip LAN members' node access. |
+| `remnawave_config_profile` | MODIFIED | New `lan_squads` option, injects `user` arrays, new enforce branch for the per-squad shape. Mutually exclusive with `required_lan_cidrs`. |
+| docs `lan-access` (en, ru), `variables.md` | MODIFIED | New mode, restart cost, migration order. |
+
+**Unchanged:** `remnawave_internal_squad`, `remnawave_node`, `remnawave_host`, the pending-apply protocol, edge/Traefik, backup, hardening.
+
+**Patterns:** level-triggered reconcile with no local state (departure timestamps live in Panel `description`); shared pure core with thin I/O shells; declaration beats override (the `enforce_*` family gets one more branch, and an override cannot delete or reorder squad rules); one scoped sync token, revocable independently of the module token.
+
+**Anti-patterns:** encoding squad in username or email, or regex over ids; `"user": []`; sync as sole writer of rules; sync writing the whole profile from its own template; patching on every timer tick; AD as the live membership source for rules (Panel is the source, so manual UI edits are covered too); running the sync on node hosts.
 
 ### Critical Pitfalls
 
-1. **Client source IP lost under bridge networking, so the Traefik IP allowlist fails silently.** Put Traefik on `Network=host` (or a pasta pod sharing localhost); add a Molecule check that the access log records a real source address.
-2. **Reality dest exposes Traefik's default cert and 404.** Set the TLS store default cert to the node-domain LE cert, add a catch-all decoy router, bind the internal entrypoint to `127.0.0.1` only, and gate Reality enablement on an `openssl s_client` check with the real SNI, a random SNI and no SNI.
-3. **PROXY-protocol (`xver`) mismatch between Xray and Traefik.** Default to `xver: 0`; enable only with `proxyProtocol.trustedIPs=127.0.0.1/32` and a probe-based verify.
-4. **Rootless ports below 1024 and the host-global sysctl.** Set `ip_unprivileged_port_start=80` persistently and live before the first container start; document the tradeoff; assert it in verify.
-5. **`systemctl --user` from Ansible (bus, XDG, linger race, ACL).** Use one shared helper that enables linger, waits for `/run/user/UID/bus`, and sets `XDG_RUNTIME_DIR`/`DBUS_SESSION_BUS_ADDRESS`; use `state: started`, never `enabled:`, on generated units; install `acl`.
-6. **Silent Quadlet generator failures and boot-ordering races.** Dry-run the generator as the target user and fail the play on errors; `Restart=always` with `RestartSec`; a `user@UID.service` drop-in ordered after `network-online.target`; a reboot test in the VM tier.
-7. **Secrets rotated on every run, and API non-idempotency (duplicate nodes, rotated Reality keys, Xray restarts).** Generate once and read back; diff normalised JSON before any PATCH; never regenerate x25519 keys or shortIds; persist the API token 0600 on the Panel host.
-8. **Admin registration race and missing proxy headers.** Start the Panel on loopback, create the admin there, and only then publish the Traefik router; send `X-Forwarded-Proto: https` and `X-Forwarded-For` on loopback API calls and healthchecks.
-9. **LAN leaks: private IPs, domain-to-private-IP bypass, shared DNS.** Use a generated routing block with `domainStrategy: IPIfNonMatch`; loopback/link-local/node-own blocks; negative tests from a non-LAN user (`127.0.0.1:22`, internal names).
-10. **Container-based CI cannot prove SELinux, rootless systemd or reboot behaviour.** Use a VM tier (libvirt, AlmaLinux 10 and Rocky 10, SELinux enforcing, zero AVC lines) as the real gate; containers only for fast checks.
+1. **Empty `user` renders a fail-open LAN rule** (PITFALLS 1). Prevention: sentinel always (C4), refuse empty `user` in both the renderer and the module, mutation-checked tests, e2e negative for a squad with no members.
+2. **Shared finalRules allow-union reopens the rebinding hole** (PITFALLS 2). Prevention: per-squad `DIRECT-<squad>` outbounds, default DIRECT with `block own` only (C3), VM negatives for a rebinding name from a no-squad user and from squad A into squad B's CIDR.
+3. **Every LAN-list change is a profile PATCH and an Xray restart** (PITFALLS 3, ARCHITECTURE F5). Prevention: PATCH only when the normalised diff is non-empty, one PATCH per profile per run, 15 min default interval, leavers do not PATCH, sequential node patching with `wait_applied`, document the few-second disconnect. Confirm the cost in the spike (C7).
+4. **Empty or partial LDAP result triggers mass disable or delete** (PITFALLS 5). Prevention: any LDAP error, missing final paging cookie, size-limit error, or empty result for a mapped base group aborts the run before any write. Canary check (mapped groups exist, bind account readable). Thresholds on disables and deletes (`max(5, 20%)`), with an explicit one-shot override only. Deletion needs a prior disable, an elapsed deadline, a cap per run, and K consecutive successful runs. Dry-run by default on first install. Kill-switch file. Failure goes to `notify`.
+5. **Identity keyed on name** (PITFALLS 6, 14). Under the id-keyed design this is largely moot (C1, C12). Under username keying it becomes mandatory: objectGUID stored in `description`, deterministic username mapping, collision handling, GUID-based re-enable only.
+6. **Sync touches users it does not own** (PITFALLS 7). Prevention: `tag = AD_SYNC`, list only tagged users, never re-enable a user disabled by an admin, preserve unmapped squads (C8), assert the baseline squad carries the node inbound.
+7. **Secret and TLS handling** (PITFALLS 18, 19). LDAPS with verification always on, no insecure option, DC FQDNs matching the certificate SAN, CA as a read-only file mount, bind password as a mount-type Podman secret with fingerprint idempotence, never in unit files or `command:` arguments, never logged.
+
+Also relevant: DST and clock handling for the delete deadline (PITFALLS 21: store UTC, never delete when the clock moved backwards), and paging, `member` ranged retrieval, nesting and primary-group caveats (PITFALLS 16: query users with the matching-rule filter, do not read `member`, document that VPN groups must not be primary groups).
 
 ## Implications for Roadmap
 
-Based on the dependency chain (`common/podman_rootless` before everything; Traefik before Panel and Node; Panel before API registration; node before registration; registration before LAN), the suggested phase structure is eight phases. Phase numbers are suggestions for the roadmapper.
+Phase numbers continue from v1.0 (phases 1 to 5). The roadmapper finalises them. The order below extends ARCHITECTURE's P6 to P9 and splits its AD sync phase in two.
 
-### Phase 0: Rootless foundation and harness spike
-**Rationale:** Every later role depends on the user/linger/XDG helper, the sysctl for ports 80/443, Quadlet validation, and a working VM test tier. Deciding these first avoids rewrites.
-**Delivers:** `common` and `podman_rootless` roles; a hello-world Quadlet on enforcing EL10; `galaxy.yml` skeleton, ansible-lint and yamllint config; VM Molecule scenario (AlmaLinux 10 / Rocky 10 via libvirt) with a reboot check; `getenforce` and zero-AVC assertions; decision recorded on Podman 5.x vs 6.x minimum.
-**Addresses:** firewalld and SELinux baseline; idempotence foundation; preflight checks
-**Avoids:** Pitfalls 4, 5, 6, 7, 14, 20, 24
+### Phase 6: Spike and design lock (gate)
+**Rationale:** Every later phase depends on five unverified Xray and Panel behaviours. Nothing else should be planned until they are proven or the design is changed.
+**Delivers:** Recorded decisions for C1 (id vs username), C3 (per-squad outbounds with `UseIP` and finalRules), C4 (sentinel), `ruleTag` round-trip through Panel PATCH/GET, cost and session impact of a user-list-only restart (C7), disable-drops-live-sessions on the Panel, profile size at 1k, 5k and 20k users (PATCH body limit, node restart time), sync token scope strings, Samba AD fixture feasibility (C5), and the C9 DNS matchability check.
+**Addresses:** the gate for all table-stakes A features.
+**Avoids:** PITFALLS 1, 2, 3, 10, 13.
+**Research flag:** YES. This is a live spike on a VM with a real Panel and a pinned node.
 
-### Phase 1: Traefik edge and Panel stack
-**Rationale:** The Panel is the control plane for everything after it. Traefik on `Network=host` settles the source-IP question before any allowlist is written.
-**Delivers:** Traefik role (static config, ACME HTTP-01 against LE staging first, file provider, `add_route`); Panel `.network`, Postgres 18.4, Valkey 9, backend 3.4.11 Quadlets; generate-once env files; loopback-only backend publish; ipAllowList admin gate; loopback-first admin bootstrap; subscription page route (container only).
-**Uses:** Traefik v3.7.19, Postgres 18.4, Valkey 9, backend 3.4.11, subscription-page 8.0.1; `ansible.builtin.template` for Quadlet files
-**Implements:** `traefik`, `panel`, `subscription_page` (container part) components
-**Avoids:** Pitfalls 1, 8, 9, 10, 16, 19
+### Phase 7: Shared rule core and config-profile module
+**Rationale:** Both writers depend on it. Pure and testable without Ansible or AD, so it can proceed while the spike result is being confirmed, using the most likely key.
+**Delivers:** `lan_rules.py` (`xray_client_key`, `lan_user_rules`, `apply_user_lists`, sentinel, sorting, ruleTag prefix); `remnawave_config_profile` `lan_squads` option (inject user arrays, enforce per-squad shape, refuse empty `user`, refuse non-declared outbounds); user API client in `module_utils` (list via stream, get, create, patch, enable, disable, squads); fake-Panel unit tests with mutation checks; golden profiles (no-LAN, two squads, empty squad, multi-membership).
+**Uses:** the `remnawave_*` module pattern, stdlib only.
+**Implements:** the shared pure function (ownership rule).
+**Avoids:** PITFALLS 1, 2, 9, 10 (no regexp), 13 (size guard in the renderer).
+**Research flag:** NO, once Phase 6 is closed.
 
-### Phase 2: Self-steal spike and remnanode (node host)
-**Rationale:** This is the highest-risk integration in the project. Hand-written configs should prove Reality-to-Traefik on loopback before the role is built. If the spike fails, revisit the Traefik decision (PROJECT.md allows this).
-**Delivers:** Spike result documented; Traefik `reality` entrypoint on `127.0.0.1:8443`; nginx-unprivileged decoy with at least two stub templates; node-domain cert in the TLS default store; remnanode `Network=host` Quadlet started with a manually supplied `SECRET_KEY`; firewalld rich rule (2222 from Panel IP only); `s_client` verification with correct, random and absent SNI.
-**Uses:** remnanode 3.4.6, nginx-unprivileged, Traefik
-**Implements:** `selfsteal` and `node` components
-**Avoids:** Pitfalls 2, 3, 21, 25
+### Phase 8: Node squad mode (Mode B) and end-to-end matrix
+**Rationale:** Depends on Phase 7 and gives a usable feature without AD: operators can populate squads by hand and still get LAN rules.
+**Delivers:** variables and argument_specs (`xvpn_lan_squads`, `xvpn_node_lan_squads`); `lan.yml` validation and per-node mutual exclusion; template squad branch; `register.yml` effective squads; migration path from `xvpn_node_lan_cidrs` (no outage, no leak window, C15 in PITFALLS); docs en and ru; node-VM e2e matrix A/B/C/D with negatives, the rebinding case, own address still blocked, and an old inventory still `changed=0`.
+**Addresses:** table-stakes A (squad map, deny by default, union, exclusivity); deferred C9 stays out.
+**Avoids:** PITFALLS 8, 9, 11 (accepted and documented), 15.
+**Research flag:** NO. Standard patterns once the spike passes.
 
-### Phase 3: Panel API layer and node registration
-**Rationale:** Registration depends on a running Panel (Phase 1) and a node (Phase 2). Idempotency rules must be enforced at this layer.
-**Delivers:** Token bootstrap (mint via `/api/tokens` with JWT, persist 0600 on Panel host); `keygen` secret handoff with `no_log`; config-profile builder filter (stable key order); idempotent get/diff/patch for config profile, node, hosts and internal squads; wait-for-connected with bounded retries; subscription page wired to the token; version adapter keyed to the pinned backend.
-**Uses:** `ansible.builtin.uri` first, then `plugins/modules` once tests pass
-**Implements:** `node_registration`, `plugins/modules`, `plugins/filter`
-**Avoids:** Pitfalls 11, 12
+### Phase 9: AD sync core (Panel lifecycle, no deployment)
+**Rationale:** The lifecycle and safety logic is the largest source of data-loss risk, so it should be built and tested in isolation before any timer runs against a real Panel. It can start after Phase 7; it does not need Phase 8.
+**Delivers:** Pure `reconcile(ad_state, panel_state, now) -> actions` with I/O at the edges; LDAPS client behind a thin interface (python-ldap); nested-group query with `1.2.840.113556.1.4.1941`, UAC filter plus client-side re-check, paging to the final cookie; username mapping (or id-based path per C1); lifecycle (create, disable now, delete after N days with deadline in `description`, re-enable the same user); managed squad set (C8); safety guards (C6 and PITFALLS 5); dry-run; idempotence; one PATCH per run for profile refresh via `lan_rules.py`; structured logging; fake LDAP and fake Panel unit tests, including empty, partial, failing, and 1,200-user and 2,000-member fixtures.
+**Addresses:** the sync table stakes and safety limits.
+**Avoids:** PITFALLS 5, 6, 7, 12, 16, 17, 21, 22.
+**Research flag:** YES for AD specifics (LDAPS CA under SELinux, Samba AD fixture, UAC and matching-rule behaviour on the chosen Samba version, `description` length, Panel throttler).
 
-### Phase 4: LAN access squad
-**Rationale:** Depends on a working node with the public inbound and the registration flow. It is the headline differentiator, but it is a security feature that needs negative tests.
-**Delivers:** `vless-lan` inbound on a separate port with its own Reality keys; `squad-lan` and `squad-public`; ordered routing rules (node-own-IP block above the LAN allow rule, loopback/link-local/`geoip:private` blocks, bittorrent block, default direct); `domainStrategy: IPIfNonMatch`; e2e tests from public and LAN test users.
-**Avoids:** Pitfall 13
-
-### Phase 5: Backups, restore and upgrades
-**Rationale:** Needs a running DB (Phase 1) and a pinned-tag mechanism. Standard patterns, but a backup that has never been restored is not a feature.
-**Delivers:** user timer running `podman exec pg_dump` with pipefail and temp-then-move; rotation that keeps the last N good backups; env/secret backup handling; separate restore playbook tested in the VM tier; pre-upgrade dump when the desired tag differs from the running image; Postgres major-upgrade guard.
-**Avoids:** Pitfalls 17, 18
-
-### Phase 6: Host hardening
-**Rationale:** Last among the functional phases because lockout risk is highest here and it should not block the Panel and Node work.
-**Delivers:** sshd drop-in with `validate: sshd -t`; fail2ban (EPEL, systemd backend, firewalld action); dnf-automatic security-only; full firewalld allow/deny tests.
-**Avoids:** Pitfalls 15, 23
-
-### Phase 7: CI hardening, examples and docs
-**Rationale:** Docs and examples are written alongside each phase, but final CI matrix and release polish come last.
-**Delivers:** ansible-core 2.21/2.22 matrix; Pebble for ACME in CI; idempotence and AVC-zero gates in the VM tier; examples (Panel plus two nodes, vault example); README and variable reference from `argument_specs`; decision on collection namespace.
-**Avoids:** Pitfalls 20, 22, 24
+### Phase 10: AD sync deployment and integration
+**Rationale:** Deployment and SELinux are the most likely failures on EL10 enforcing. They come last, after the logic is proven.
+**Delivers:** `ad_sync` role (rootless `.build`, `Type=oneshot` `.container`, `.timer` with `Persistent=true`, `RandomizedDelaySec`, `Network=host`, file-mount secrets, CA mount, scoped token, `OnFailure=` to notify, `flock -n` in the unit); VM-tier test on enforcing AlmaLinux or Rocky with a Samba AD DC (`ausearch -m avc` clean, no booleans added by reflex); integration e2e (AD change to sync to rules to Xray restart to client behaviour); playbook run during sync stays `changed=0`; backup and restore keeps ids and rules consistent; migration guide (run sync first with no LAN rules, then flip nodes to squad mode).
+**Addresses:** the deployment and integration half of the sync.
+**Avoids:** PITFALLS 4 (residual, C6), 15, 19, 20, 23, 24, 26.
+**Research flag:** YES. Rootless `.build` plus oneshot plus timer under SELinux enforcing is not verified.
 
 ### Phase Ordering Rationale
 
-- Phase 0 first because every role uses the same rootless helper and the test harness decision gates everything.
-- Traefik and Panel (Phase 1) before the node, because node registration requires a reachable Panel and the subscription page requires the token.
-- The self-steal spike (Phase 2) runs as early as possible because it is the riskiest integration; it can run in parallel with Phase 1 as a hand-written-config spike.
-- API registration (Phase 3) sits after both the Panel and a node exist, which mirrors the required data flow (keygen, profile, node, hosts, squads).
-- LAN (Phase 4) is deliberately late: it needs the public inbound and registration working, and it is a security feature that must not be rushed.
-- Backups (Phase 5) and hardening (Phase 6) are independent of each other and can be reordered if needed.
+- The spike (6) gates the design. Every later phase assumes its result, and C1, C3 and C7 change the rule shape if they fail.
+- The shared core (7) comes before both the node mode (8) and the sync (9) because both writers depend on the same function (ownership rule).
+- Node mode (8) comes before the sync deployment (10) so the routing feature is proven with hand-populated squads first, and the sync is only added on top of a working path.
+- The sync logic (9) and deployment (10) are split so that data-loss safety is tested with fakes before the timer ever touches a real Panel.
+- Phases 8 and 9 both depend only on 7 and could run in parallel if wanted.
 
 ### Research Flags
 
-Phases likely needing deeper research during planning (`/gsd:plan-phase --research-phase <N>`):
-- **Phase 0:** Podman 5.x vs 6.x differences visible to Quadlet on EL10.0 to 10.3; whether GitHub-hosted runners expose KVM reliably for the libvirt tier; `user@.service` drop-in details for boot ordering.
-- **Phase 2:** HIGH priority. Reality-to-Traefik handshake on loopback (TLS 1.3/h2, ALPN, `xver` behaviour); whether remnanode needs `NET_ADMIN` in rootless mode; SELinux `container_connect_any` and port-443 binding for `container_t`; default-cert behaviour under unknown SNI.
-- **Phase 1:** Admin gate. The ipAllowList baseline is standard; any cookie or secret-path gate is LOW confidence and needs a spike before it becomes a requirement. Also verify backend forwarded-header requirements and exact env set at 3.4.11 (`APP_SECRET` vs the older JWT secrets).
-- **Phase 3:** Exact REST contract (keygen, config-profiles, nodes, hosts, internal-squads, x25519 generation, token scopes) must be read from the OpenAPI/Swagger of backend 3.4.11 before any task is written. Endpoint names in FEATURES and ARCHITECTURE are recalled from memory.
-- **Phase 4:** Xray routing semantics at the node image's Xray version, `geoip:private` coverage (link-local, ULA), and DNS behaviour for LAN names.
+Needs research or spike during planning:
+- **Phase 6:** live Xray and Panel behaviour (all five unknowns above).
+- **Phase 9:** AD specifics, Samba AD fixture and filter support, `description` and throttling limits.
+- **Phase 10:** rootless `.build` plus oneshot plus timer under SELinux enforcing; LDAPS to AD and loopback to the Panel without AVCs; microdnf availability in the pinned Rocky minimal tag.
 
-Phases with standard patterns (skip research-phase):
-- **Phase 5:** Backup and restore via `pg_dump` in a container; well-understood.
-- **Phase 6:** sshd, fail2ban, firewalld and dnf-automatic are documented EL patterns; only the EPEL and firewalld-action details need a quick check.
-- **Phase 7:** Matrix, lint and docs are standard tooling.
+Standard patterns (skip research-phase):
+- **Phase 7:** pure functions and fake-Panel tests, following the existing module conventions.
+- **Phase 8:** variables, template branch and e2e matrix, following the v1.0 Phase 4 patterns.
 
 ## Confidence Assessment
 
 | Area | Confidence | Notes |
 |------|------------|-------|
-| Stack | MEDIUM-HIGH | Versions and package sets verified live against GitHub, PyPI, Galaxy, Docker Hub and Rocky mirrors on 2026-11-23. Remnawave env/API details verified against upstream `main`, not the pinned tag. SELinux booleans and nested-Podman CI are LOW/MEDIUM. |
-| Features | MEDIUM | Competitor landscape from web search summaries and domain knowledge. Remnawave API endpoint names are unverified (LOW-MEDIUM) until checked against the pinned Swagger. |
-| Architecture | MEDIUM | Node compose facts confirmed on docs.rw. Traefik PROXY-protocol behaviour, rootless/SELinux details and REST shapes are from training knowledge and marked [VERIFY]. |
-| Pitfalls | MEDIUM | Written from training knowledge without live doc fetches. HIGH on mechanism (systemd, Quadlet, Ansible) but MEDIUM on Remnawave- and Traefik-specific behaviour. |
+| Stack | MEDIUM-HIGH | Panel 3.4.11 contract and python-ldap choice are HIGH (read from tagged sources, package listings). Container build under rootless and SELinux is MEDIUM (not run). `microdnf` in the pinned minimal tag is unverified. |
+| Features | MEDIUM-HIGH | Remnawave user contract HIGH. AD and LDAP behaviour is well-established (HIGH for matching rules and UAC bits, MEDIUM for what users expect). Xray `user` semantics MEDIUM until the spike. |
+| Architecture | HIGH on facts, MEDIUM on design | F1 to F8 read from upstream source. The design is unspiked; the rule shape depends on C1, C3, C7. |
+| Pitfalls | MEDIUM-HIGH | Xray condition and config source reads HIGH. AD limits HIGH for the documented ones, MEDIUM for Samba coverage. Rootless and SELinux details LOW to MEDIUM. |
 
-**Overall confidence:** MEDIUM. Stack choices are well-grounded. The architecture is coherent, but its load-bearing integration (Reality to Traefik on loopback, rootless networking under SELinux) and the Remnawave API contract are not yet verified.
-
-### Source conflicts to resolve during planning
-
-- **Podman version on EL10:** STACK (verified from Rocky 10.3 mirror) says 6.1.4 ships on 10.3 and 5.x on 10.0 to 10.2. PITFALLS says "EL10 ships Podman 5.x". Treat STACK as authoritative; support both (`podman >= 5.4`).
-- **Traefik networking:** STACK proposes pasta; ARCHITECTURE and PITFALLS propose `Network=host`. Use `Network=host` for Traefik on both hosts.
-- **Secrets delivery:** STACK recommends Podman secrets (`Secret=`); ARCHITECTURE recommends 0600 env files for v1 because secrets cannot be updated in place without breaking idempotence. Use env files for v1.
-- **Remnawave secret variables:** STACK says `APP_SECRET` replaces the older JWT secrets in v3.4; PITFALLS names `JWT_AUTH_SECRET` and `JWT_API_TOKENS_SECRET`. Verify against backend 3.4.11 before writing the env template.
-- **Reality `dest` port:** ARCHITECTURE uses `127.0.0.1:9443`; STACK and PITFALLS use `127.0.0.1:8443`. Use `127.0.0.1:8443` and make it a variable.
-- **`xver`:** STACK and PITFALLS default to `xver: 0`; ARCHITECTURE's example shows `xver: 1`. Default to `xver: 0`.
-- **LAN routing order:** FEATURES places the LAN allow rule first; ARCHITECTURE places the node-own-IP block above it when the node address falls inside an allowed subnet. Use the ARCHITECTURE ordering.
-- **Quadlet authoring:** STACK recommends templates over `containers.podman.podman_container state: quadlet`; the other files are consistent with templates. Record the decision.
+**Overall confidence:** MEDIUM. The Remnawave and Xray facts are well sourced. The design is credible but three of its foundations (C1, C3, C7) are not yet proven on a live node, and the AD test fixture is not yet chosen.
 
 ### Gaps to Address
 
-- **Reality over Traefik loopback TLS:** not verified end to end. Address with the Phase 2 spike (hand-written configs first). Fallback: revisit Traefik.
-- **Remnawave REST contract at 3.4.11:** endpoint names, payload shapes, token scopes (`GET /api/tokens/scopes`), keygen semantics (panel-wide vs per-node), and whether the backend requires forwarded headers from loopback. Read the pinned OpenAPI at the start of Phase 3.
-- **Remnawave env set at 3.4.11:** `APP_SECRET` vs the older JWT secret variables; the exact required list. Preflight should compare the env template against the pinned image's documented variables.
-- **Node `NET_ADMIN` requirement:** unknown whether remnanode features need it in rootless mode. Test in Phase 2 by running the node without it and checking logs.
-- **SELinux for `container_t`:** whether binding 443 and connecting to arbitrary LAN ports need `container_connect_any` or `semanage port`. Make changes only where AVC logs prove them necessary (Phase 0 VM tier and Phase 2).
-- **Cookie or secret-path Panel gate:** no verified Traefik-native approach without plugins. Ship the ipAllowList baseline; treat the cookie gate as a Phase 1 spike that may be deferred.
-- **CI feasibility:** whether GitHub-hosted runners provide reliable KVM for the libvirt tier, and whether Molecule vagrant wiring works for a two-VM scenario. Address in Phase 0 and Phase 7.
-- **Xray version in the node image:** `geoip:private` coverage and post-resolution blocking depend on the image's Xray build. Address in Phase 4.
-- **Reboot survival with linger and `user@.service` ordering:** drop-in approach is MEDIUM confidence. Address with a reboot test in the Phase 0 VM tier.
+- **C1, Xray client key (id or username).** Spike: create a user, check the node access-log `email:` field, and check that a `user` rule matches it. Until then, the design uses `xray_client_key()` with the id default.
+- **C3, per-squad outbounds with `UseIP` and finalRules on a domain destination.** Spike on Xray 26.11.9 with a rebinding fixture. Until then, C3 is the recommendation, not a proven fact.
+- **C7, restart cost of a user-list-only change and client session impact.** Spike: measure the disconnect with a long-lived TCP connection through the node.
+- **Disable drops live sessions?** The Panel must drop connections on disable, or "disable immediately" is not true. Spike with a live connection and a VM assertion that it dies within seconds.
+- **Profile size ceiling.** Spike at 1k, 5k and 20k users against the PATCH body limit (100 KB default, may need raising) and node restart time. Document the supported ceiling.
+- **Sync token scope strings.** `GET /api/tokens/scopes` on 3.4.11, then confirm that the C10 set can do every call.
+- **Samba AD fixture.** Confirm the chosen Samba version supports 1.2.840.113556.1.4.1941 and 1.2.840.113556.1.4.803 and runs in CI within a reasonable time (C5).
+- **`description` length limit and marker format.** Test a realistic `ad:guid=...;off=...` string. Fallback: encode the deadline in the tag and `expireAt`.
+- **C9, whether a user-scoped DNS rule is matchable at all.** Spike. If it is not, DNS stays global (current recommendation).
+- **Rootless `.build` plus `Type=oneshot` plus timer under SELinux enforcing**, and LDAPS and loopback egress without AVCs. Phase 10 AVC probe. Escalate via checkpoint rather than adding a boolean by reflex.
+- **Requirements-level decisions not settled by research:** managed squad set (C8), disabled and leaver ids left in LAN lists until delete (recommended: yes, no restart on leave), username rename policy (only if username keying), route-reachability check default (warn), interval (15 min), and whether the first install is dry-run only.
 
 ## Sources
 
 ### Primary (HIGH confidence)
-- GitHub releases/tags API (queried 2026-11-23): remnawave/backend 3.4.11, remnawave/node 3.4.6, remnawave/subscription-page 8.0.1, traefik v3.7.19, ansible-core v2.22.0, molecule and ansible-lint v26.11.0, valkey 9.2.0, podman v6.2.0 / 5.8.10
-- Upstream Remnawave files on `main`: `backend/.env.sample`, `backend/docker-compose-prod.yml`, `node/docker-compose-prod.yml`, `subscription-page/docker-compose-prod.yml` and `.env.sample`, `backend/libs/contract/**`
-- Podman v6.0.0 release notes; Podman Quadlet man page (v6.0.2)
-- Rocky Linux 10 mirror package listings; EPEL 10 (fail2ban 1.1.0)
-- containers.podman CHANGELOG and `podman_container` module docs
-- Galaxy API: containers.podman 1.21.2, ansible.posix 2.2.2, community.general 14.0.1, community.postgresql 5.1.2
-- Ansible release and maintenance table
-- Node compose facts (host network, port 2222, SECRET_KEY origin, firewall advice): https://docs.rw/docs/install/remnawave-node (fetched)
-- Docker Hub tag listings; Vagrant Cloud box API (almalinux/10 libvirt 10.2.20260914)
+- `remnawave/backend` tag 3.4.11, `libs/contract/commands/users/*`, `libs/contract/models/users.schema.ts`, `libs/contract/api/controllers/{users,internal-squads,api-tokens}.ts`, `src/common/helpers/xray-config/xray-config.validator.ts` (email = `user.id.toString()`), `src/modules/nodes/events/add-user-to-node/add-user-to-node.handler.ts` (`username: id.toString()`), `src/modules/config-profiles/config-profile.service.ts`, `prisma/schema.prisma`.
+- `remnawave/node` tag 3.4.6, `src/modules/handler/handler.service.ts` (`addVlessUser`/`removeUser` with the `username` parameter), `src/modules/xray-core/xray.service.ts`, `src/modules/internal/internal.service.ts` (`isNeedRestartCore`, emptyConfig hash).
+- XTLS/Xray-core main (shipped 26.11.9): `app/router/condition.go` (`UserMatcher`: exact match, `regexp:` unanchored, invalid entries ignored), `app/router/config.go` (`if len(rr.UserEmail) > 0`), `infra/conf/router.go` (`ruleTag`), `app/router/command/command.proto` (`AddRule`/`RemoveRule`).
+- Xray routing docs https://xtls.github.io/en/config/routing.html (first match, AND semantics).
+- PyPI: python-ldap 3.4.8 (2026-09-16), ldap3 2.9.1 (2021-07-18). Rocky 10 mirror: `python3-ldap-3.4.7-1.el10`, `openldap-2.6.13-1.el10`. EPEL 10: `python3-ldap3-2.9.1`.
+- Docker Hub tags `rockylinux/rockylinux` (`10.3.20261112.0-minimal`).
+- Existing repo: `roles/node/{templates/config-profile.json.j2,tasks/lan.yml,tasks/register.yml,defaults/main.yml}`, `plugins/modules/remnawave_config_profile.py`, `roles/panel/tasks/bootstrap.yml`, `.planning/milestones/v1.0-phases/04-*/04-CONTEXT.md` (D-01, D-04), `04-SECURITY.md` (T-04-03, T-04-17, T-04-18, IN-01, AR-04-01).
 
 ### Secondary (MEDIUM confidence)
-- Xray Reality docs and community self-steal guides (unix-socket and `xver` patterns)
-- Competitor projects: vff-remnawave-auto, iphizic/remna-playbook, eGamesAPI/remnawave-reverse-proxy, DigneZzZ/remnawave-scripts
-- Remnawave official docs (Panel install, Node install, tinyauth for nginx)
-- Ansible module docs (`ansible.posix.firewalld`, `ansible.builtin.systemd`)
-- Traefik documented behaviour (entrypoints, `proxyProtocol`, ACME HTTP-01, TLS store default certificate)
+- Remnawave docs on squads and routing https://docs.rw/learn-en/server-routing (squads only select inbounds; no per-user routing).
+- Podman Quadlet `.build` docs https://docs.podman.io/en/latest/markdown/podman-build.unit.5.html (rootless use implied, not stated).
+- Microsoft AD documentation: `LDAP_MATCHING_RULE_IN_CHAIN` 1.2.840.113556.1.4.1941, bitwise AND 1.2.840.113556.1.4.803, `userAccountControl` ACCOUNTDISABLE 0x2, MaxPageSize 1000, MaxValRange 1500 (well-documented, not re-fetched this session).
+- Practitioner patterns from Keycloak LDAP federation, Authentik LDAP source, Grafana and GitLab LDAP sync, Tailscale, OpenVPN Access Server and Pritunl group ACLs (disable-then-delete, dry-run, empty-result guard, ownership scoping).
 
 ### Tertiary (LOW confidence, needs validation)
-- Remnawave REST endpoint names and payloads beyond what `libs/contract` confirms (verify against the pinned OpenAPI)
-- Traefik unix-socket entrypoint absence (no evidence found; treated as unsupported; verify in Phase 2 spike)
-- SELinux booleans `container_connect_any` and `container_t` port binding (not verified)
-- Traefik cookie/secret-path gate via core middlewares (unproven)
-- Xray `geoip:private` coverage and routing semantics (verify at the node image's Xray version)
-- Podman 5.x vs 6.x Quadlet key differences across EL10.0 to 10.3 (not fully verified)
+- Samba AD support for the matching rules listed above in the chosen version (C5).
+- Panel throttler values, `description` length, metadata API shape, drop-connections on disable.
+- The claim that Xray DNS queries carry no user identity (C9).
+- `microdnf` presence in `rockylinux/rockylinux:10.3.20261112.0-minimal`.
 
 ---
-*Research completed: 2026-11-23*
-*Ready for roadmap: yes*
+*Research completed: 2026-12-06*
+*Ready for roadmap: yes, after Phase 6 spike items are scheduled. Phases 7 and 9 may be planned in parallel with the spike.*
