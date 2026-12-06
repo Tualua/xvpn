@@ -25,7 +25,7 @@ must_haves:
     - "VMs are always destroyed at the end of the job (green, failed or cancelled), so no libvirt domain outlives the molecule step"
     - "The green path is unchanged in outcome: a passing scenario still ends green, skips the diagnostics and upload steps, and is destroyed by the explicit destroy step"
     - "When <node>:8443 answers from the Panel VM in node-vm verify, the assertion fail_msg carries `ss -ltnp` for :8443 with the owning process, `firewall-cmd --state`/`--list-all` and a bounded `nft list ruleset` excerpt gathered on the node; the pass path (8443 unreachable) is unchanged"
-    - "The artifact never contains env files, Quadlet Secret= contents, podman secrets, inventory/vault vars or `podman inspect` output; journal lines with secret-looking key=value pairs are redacted before upload"
+    - "The artifact never contains env files, Quadlet secret contents, podman secret store data, inventory or vault variables, or container inspect output; journal lines that look like credentials are masked before upload"
   artifacts:
     - path: extensions/molecule/diagnostics/collect.yml
       provides: "Best-effort diagnostics playbook (hosts: all) that writes per-VM tarballs to a controller directory"
