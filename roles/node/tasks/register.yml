@@ -38,7 +38,9 @@
         apply_pending_file: "{{ xvpn_node_apply_pending_file }}"
       register: xvpn_node_profile
 
-    # Union-only membership: inbounds of other profiles stay, a missing non-default squad is created.
+    # Exact membership (LAN-02): the loop adds the inbound to every listed squad (a missing non-default squad is
+    # created), the next task removes this node's inbound from every other squad. Inbounds of other profiles stay
+    # and squads are never deleted.
     - name: Node register | put the inbound into the squads
       xvpn.remnawave.remnawave_internal_squad:
         name: "{{ item }}"
@@ -46,6 +48,14 @@
         inbound_tags: ["{{ xvpn_node_inbound_tag }}"]
       loop: "{{ xvpn_node_squads }}"
       register: xvpn_node_squad_results
+
+    # After the loop, so a renamed squad gains the inbound before the old one loses it.
+    - name: Node register | remove the inbound from the dropped squads
+      xvpn.remnawave.remnawave_internal_squad:
+        config_profile: "{{ xvpn_node_profile_name }}"
+        inbound_tags: ["{{ xvpn_node_inbound_tag }}"]
+        prune_except: "{{ xvpn_node_squads }}"
+      register: xvpn_node_squad_prune
 
     # Fails with diagnostics when the Panel does not see the node connected within retries x delay.
     # isConnected survives a profile change (the Panel pushes it asynchronously and a start job that read the old
