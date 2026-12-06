@@ -142,8 +142,11 @@ argument_specs:
             required: true
       xvpn_node_squads:
         description: >-
-          Internal squads that receive the node inbound (union only, other members stay, squads are never deleted).
-          Default-Squad is seeded by the Panel; another listed squad is created when missing. Empty list adds the inbound nowhere.
+          The list is the exact set of internal squads that hold the node inbound. Every run adds the inbound to each listed squad
+          (Default-Squad is seeded by the Panel, another listed squad is created when missing) and removes the inbound of this
+          node from every squad not listed; inbounds of other profiles stay, squads are never deleted. An empty list removes the
+          inbound from every squad. Membership of this node's inbound added by hand in the Panel to an unlisted squad is removed
+          on the next run.
         type: list
         elements: str
         default: [Default-Squad]

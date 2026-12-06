@@ -19,7 +19,7 @@ remnawave_nodes:
           servers: [192.168.50.53]
 ```
 
-- There is one inbound on 443 only. Every client of the node reaches every declared subnet, so any host inside them (the Panel too, if it sits there) is reachable by all clients of that node. Access to the node itself is still decided by `xvpn_node_squads`.
+- There is one inbound on 443 only. Every client of the node reaches every declared subnet, so any host inside them (the Panel too, if it sits there) is reachable by all clients of that node. Access to the node itself is still decided by `xvpn_node_squads`, the exact squad list of the node inbound: removing a squad from it removes the inbound from that squad on the next run, so its clients lose node and LAN access. The squads themselves and inbounds of other nodes are not touched.
 - The own addresses of the node stay blocked even inside a declared subnet. Private, link-local and reserved destinations outside the declared subnets stay blocked as well, also when a name resolves to them.
 - The CIDR rules: a LAN subnet lies inside the private IPv4 ranges or the CGNAT range of the blocked list (IPv6 ULA is not accepted for LAN, see below), has no host bits and overlaps no other LAN entry. LAN access is IPv4 only in v1: IPv6 LAN subnets and IPv6 LAN DNS servers are rejected (the node's own IPv6 addresses are still blocked).
 - The CGNAT range 100.64.0.0/10 is accepted as a LAN subnet on purpose (real CGNAT and Tailscale LANs exist). On some cloud hosts it holds metadata endpoints (for example 100.100.100.200 on Alibaba Cloud), and every client of the node would reach them. Declare the narrowest prefix of the real LAN (for example a /24) instead of the whole range.

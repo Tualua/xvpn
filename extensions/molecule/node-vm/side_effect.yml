@@ -361,6 +361,7 @@
         that:
           - not xvpn_node_registration.changed
           - xvpn_node_squad_results.results | map(attribute='changed') | list == [false]
+          - not xvpn_node_squad_prune.changed
         fail_msg: "a registration run next to a foreign squad member reported a change"
         quiet: true
 
@@ -892,6 +893,220 @@
           - xvpn_np_config.log.loglevel == 'warning'
           - xvpn_np_checksum == (xvpn_se_recorded.content | b64decode | trim)
         fail_msg: "the run after the drift did not restore the loglevel or changed the Reality keys"
+        quiet: true
+      no_log: true
+
+# Squad narrowing (LAN-02): a squad dropped from xvpn_node_squads loses only this node's inbound; the squad stays.
+- name: Squad narrowing, join a second squad
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: Squad narrowing | run the role with a second squad
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+      vars:
+        xvpn_nested_flags:
+          - -e
+          - '{"xvpn_node_squads": ["Default-Squad", "xvpn-molecule-narrow"]}'
+
+    - name: Squad narrowing | assert the run passed
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+        fail_msg: "the run with the second squad failed, rc {{ xvpn_nested.rc }}"
+        quiet: true
+
+- name: Squad narrowing, a foreign inbound in the second squad
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  module_defaults:
+    group/xvpn.remnawave.remnawave:
+      api_url: http://127.0.0.1:3000
+      api_token_file: /var/lib/xvpn/rw-panel/secrets/api-token
+  tasks:
+    - name: Squad narrowing | create a profile with one plain inbound
+      xvpn.remnawave.remnawave_config_profile:
+        name: xvpn-narrow-foreign
+        config:
+          log: {loglevel: warning}
+          inbounds:
+            - tag: narrow-foreign-in
+              port: 4444
+              protocol: vless
+              settings: {clients: [], decryption: none}
+              streamSettings: {network: tcp, security: none}
+          outbounds:
+            - {tag: DIRECT, protocol: freedom, settings: {}}
+          routing: {rules: []}
+
+    - name: Squad narrowing | add the foreign inbound to the second squad
+      xvpn.remnawave.remnawave_internal_squad:
+        name: xvpn-molecule-narrow
+        config_profile: xvpn-narrow-foreign
+        inbound_tags: [narrow-foreign-in]
+
+    - name: Squad narrowing | read the foreign inbound uuid
+      ansible.builtin.include_tasks: ../shared/node_registration_read.yml
+      vars:
+        xvpn_nr_name: "{{ groups['remnawave_nodes'][0] }}"
+        xvpn_nr_profile: xvpn-narrow-foreign
+        xvpn_nr_tag: narrow-foreign-in
+
+    - name: Squad narrowing | keep the foreign uuid
+      ansible.builtin.set_fact:
+        xvpn_se_narrow_foreign_uuid: "{{ xvpn_nr_inbound_uuid }}"
+
+    - name: Squad narrowing | read our inbound uuid and the squads
+      ansible.builtin.include_tasks: ../shared/node_registration_read.yml
+      vars:
+        xvpn_nr_name: "{{ groups['remnawave_nodes'][0] }}"
+        xvpn_nr_profile: node
+        xvpn_nr_tag: vless-reality-node
+
+    - name: Squad narrowing | assert our inbound is in both squads
+      ansible.builtin.assert:
+        that:
+          - xvpn_se_narrow_foreign_uuid | length > 0
+          - xvpn_nr_inbound_uuid in xvpn_nr_squads['Default-Squad']
+          - xvpn_nr_inbound_uuid in xvpn_nr_squads['xvpn-molecule-narrow']
+          - xvpn_se_narrow_foreign_uuid in xvpn_nr_squads['xvpn-molecule-narrow']
+        fail_msg: "the second squad does not hold both our and the foreign inbound"
+        quiet: true
+      no_log: true
+
+- name: Squad narrowing, drop the second squad
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: Squad narrowing | run the role with the default squad list
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+      vars:
+        xvpn_nested_parse: true
+
+    - name: Squad narrowing | assert the run pruned the dropped squad
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_changed_tasks | select('search', 'remove the inbound from the dropped squads') | list | length == 1
+        fail_msg: "the narrowing run rc {{ xvpn_nested.rc }}, tasks that reported changed: {{ xvpn_nested_changed_tasks | default([]) }}"
+        quiet: true
+
+- name: Squad narrowing, the dropped squad lost only our inbound
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Squad narrowing | read our inbound uuid and the squads
+      ansible.builtin.include_tasks: ../shared/node_registration_read.yml
+      vars:
+        xvpn_nr_name: "{{ groups['remnawave_nodes'][0] }}"
+        xvpn_nr_profile: node
+        xvpn_nr_tag: vless-reality-node
+
+    - name: Squad narrowing | assert only our inbound left the dropped squad
+      ansible.builtin.assert:
+        that:
+          - xvpn_nr_inbound_uuid in xvpn_nr_squads['Default-Squad']
+          - "'xvpn-molecule-narrow' in xvpn_nr_squads"
+          - xvpn_nr_inbound_uuid not in xvpn_nr_squads['xvpn-molecule-narrow']
+          - xvpn_se_narrow_foreign_uuid in xvpn_nr_squads['xvpn-molecule-narrow']
+        fail_msg: "the dropped squad still holds our inbound, lost the foreign one or was deleted"
+        quiet: true
+      no_log: true
+
+- name: Squad narrowing, the second run changes nothing
+  hosts: remnawave_nodes
+  become: true
+  gather_facts: true
+  vars:
+    ansible_pipelining: true
+  tasks:
+    - name: Load vars/node-vm.yml
+      ansible.builtin.include_vars: vars/node-vm.yml
+
+    - name: Squad narrowing | run the role again
+      ansible.builtin.include_tasks: ../shared/node_nested_run.yml
+      vars:
+        xvpn_nested_parse: true
+
+    - name: Squad narrowing | assert the run changed nothing
+      ansible.builtin.assert:
+        that:
+          - xvpn_nested.rc == 0
+          - xvpn_nested_changed_tasks | length == 0
+        fail_msg: "the second run rc {{ xvpn_nested.rc }}, tasks that reported changed: {{ xvpn_nested_changed_tasks | default([]) }}"
+        quiet: true
+
+- name: Squad narrowing, clean up
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  module_defaults:
+    group/xvpn.remnawave.remnawave:
+      api_url: http://127.0.0.1:3000
+      api_token_file: /var/lib/xvpn/rw-panel/secrets/api-token
+  tasks:
+    - name: Squad narrowing | remove the foreign inbound from the second squad
+      xvpn.remnawave.remnawave_internal_squad:
+        name: xvpn-molecule-narrow
+        config_profile: xvpn-narrow-foreign
+        inbound_tags: [narrow-foreign-in]
+        state: absent
+
+    - name: Squad narrowing | delete the foreign profile
+      xvpn.remnawave.remnawave_config_profile:
+        name: xvpn-narrow-foreign
+        state: absent
+
+    - name: Squad narrowing | read the squads
+      ansible.builtin.include_tasks: ../shared/node_registration_read.yml
+      vars:
+        xvpn_nr_name: "{{ groups['remnawave_nodes'][0] }}"
+        xvpn_nr_profile: node
+        xvpn_nr_tag: vless-reality-node
+
+    # Test-harness cleanup, not a role feature. Route verified at remnawave/backend 3.4.11:
+    # DELETE /api/internal-squads/<uuid>.
+    - name: Squad narrowing | delete the test squad
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:3000/api/internal-squads/{{ xvpn_se_narrow_squad.uuid }}"
+        method: DELETE
+        headers:
+          X-Forwarded-For: 127.0.0.1
+          X-Forwarded-Proto: https
+          Authorization: "Bearer {{ xvpn_nr_token.content | b64decode | trim }}"
+        status_code: [200, 204]
+      vars:
+        xvpn_se_narrow_squad: >-
+          {{ xvpn_nr_lists.results[2].json.response.internalSquads | selectattr('name', 'equalto', 'xvpn-molecule-narrow') | first }}
+      changed_when: true
+      no_log: true
+
+    - name: Squad narrowing | read the squads again
+      ansible.builtin.include_tasks: ../shared/node_registration_read.yml
+      vars:
+        xvpn_nr_name: "{{ groups['remnawave_nodes'][0] }}"
+        xvpn_nr_profile: node
+        xvpn_nr_tag: vless-reality-node
+
+    - name: Squad narrowing | assert the test squad is gone and ours stays in the default squad
+      ansible.builtin.assert:
+        that:
+          - "'xvpn-molecule-narrow' not in xvpn_nr_squads"
+          - xvpn_nr_inbound_uuid in xvpn_nr_squads['Default-Squad']
+        fail_msg: "the test squad was not deleted or our inbound left Default-Squad"
         quiet: true
       no_log: true
 

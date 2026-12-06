@@ -31,7 +31,7 @@ The decoy is picked per node from the node domain (rendezvous hash over the bund
 
 ## Profile override
 
-`xvpn_node_profile_override` is merged recursively into the Xray config of the node profile. Lists are replaced, not merged, so an override of `routing.rules` must keep the own-address BLOCK rule first and the private-destination BLOCK rule over `xvpn_node_blocked_cidrs` (and, with a LAN, the LAN rule between them); the run fails when it does not, and when the override changes the Reality `target` or `serverNames` of the managed inbound. Reality keys and short ids in the override are ignored: they are generated once and never taken from inventory. `xvpn_node_squads` lists the internal squads that receive the node inbound (union only, squads are never deleted).
+`xvpn_node_profile_override` is merged recursively into the Xray config of the node profile. Lists are replaced, not merged, so an override of `routing.rules` must keep the own-address BLOCK rule first and the private-destination BLOCK rule over `xvpn_node_blocked_cidrs` (and, with a LAN, the LAN rule between them); the run fails when it does not, and when the override changes the Reality `target` or `serverNames` of the managed inbound. Reality keys and short ids in the override are ignored: they are generated once and never taken from inventory. `xvpn_node_squads` is the exact set of internal squads that hold the node inbound: every run adds it to the listed squads and removes this node's inbound from all others, so a dropped squad loses the inbound on the next run (its clients lose access to the node and, with a LAN, to the LAN). Inbounds of other nodes stay and squads are never deleted.
 
 
 ## Node API access

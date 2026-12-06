@@ -84,8 +84,10 @@ xvpn_node_lan_cidrs: []
 # (D-06); all other client names are resolved by the nameservers of the node's /etc/resolv.conf.
 xvpn_node_lan_dns: []
 
-# Internal squads that receive the node inbound (union only: inbounds of other profiles stay members, squads are never
-# deleted). Default-Squad is seeded by the Panel; any other listed squad is created when missing. Empty list: no squad.
+# Exact set of internal squads that hold the node inbound. Every run adds the inbound to each listed squad
+# (Default-Squad is seeded by the Panel, another listed squad is created when missing) and removes the inbound of this
+# node from every squad not listed; inbounds of other profiles stay, squads are never deleted. An empty list removes
+# the inbound from every squad. Membership added by hand in the Panel to an unlisted squad is removed on the next run.
 xvpn_node_squads:
   - Default-Squad
 # Country code of the node in the Panel (two letters; XX when unknown).
