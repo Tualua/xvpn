@@ -1,267 +1,214 @@
-# Architecture Patterns
+# Architecture: v1.1 per-squad LAN rules + Active Directory sync
 
-**Domain:** Ansible collection deploying Remnawave Panel + Node (Xray VLESS Reality self-steal, LAN egress group) on EL10, rootless Podman + Quadlet, SELinux enforcing, Traefik
-**Researched:** 2026-11-23
-**Overall confidence:** MEDIUM. Node compose facts (host network, `NODE_PORT=2222`, `SECRET_KEY` copied from Panel, firewall node port to Panel IP only) were confirmed on docs.rw. Panel REST endpoint names/shapes, Traefik PROXY-protocol behaviour, and rootless/SELinux details come from training knowledge and could not be re-verified (docs.rw API spec/self-steal pages were not fetchable). Items tagged **[VERIFY]** need a spike in the relevant phase.
+**Domain:** Ansible collection `xvpn.remnawave`, milestone v1.1 (integration with the shipped v1.0 architecture)
+**Researched:** 2026-12-06
+**Overall confidence:** HIGH on Remnawave/Xray facts (read from source, see Sources); MEDIUM on the design (not yet spiked on a VM)
 
-## Recommended Architecture
+Scope: only what v1.1 adds or changes. v1.0 roles (preflight/common/podman_rootless/edge/panel/node/backup/notify/hardening) and modules (`remnawave_*`) stay as shipped.
 
-Two host types, never co-located (per PROJECT.md): one **Panel host**, N **Node hosts**. Each host has a small number of dedicated rootless users (one per trust domain), each with lingering systemd user manager and Quadlet units in `~/.config/containers/systemd/`.
+---
 
-```
-                    Internet / LAN clients
-                       |80,443            |80,443 (+LAN-inbound port)
-                       v                  v
-  PANEL HOST                         NODE HOST
-  +-----------------------------+    +-------------------------------------------+
-  | user rw-edge                |    | user rw-edge                              |
-  |  traefik (Network=host)     |    |  traefik (Network=host)                   |
-  |   :80  ACME HTTP-01         |    |   :80 ACME HTTP-01 + redirect             |
-  |   :443 TLS, admin gate      |    |   127.0.0.1:9443 TLS + PROXY proto (dest) |
-  |   file provider (dynamic/)  |    |  decoy (static site) 127.0.0.1:8080       |
-  |        | loopback           |    |        ^ dest 127.0.0.1:9443 (xver=1)     |
-  | user rw-panel               |    | user rw-node                              |
-  |  [remnawave.network]        |    |  remnanode (Network=host)                 |
-  |  backend  127.0.0.1:3000    |    |   Xray :443  public Reality inbound       |
-  |  sub-page 127.0.0.1:3010    |    |   Xray :LAN  LAN Reality inbound          |
-  |  postgres (net only)        |    |   API  :2222 mTLS+JWT  <-- Panel IP only  |
-  |  valkey   (net only)        |    +-------------------------------------------+
-  |  backup timer (pg_dump)     |
-  +-----------------------------+
-        |  Panel ---- HTTPS/mTLS to node:2222 (Panel initiates) ---->  Node
-        |  Controller (Ansible) ---- SSH ---> Panel host ---- 127.0.0.1:3000 REST ----> backend
-```
+## 1. Verified facts that drive the design
 
-Key decisions (opinionated):
+| # | Fact | Source (read this session) | Conf. |
+|---|------|----------------------------|-------|
+| F1 | The Xray `email` of a client is **`String(users.id)`**: the Panel's autoincrement `BigInt` primary key, the same `id` the Panel API returns (`users.schema.ts: id: z.number()`), not the username, not the uuid. Both paths agree: config-file clients (`xray-config.validator.ts addUsersToInbound`: `email: user.id.toString()`) and live gRPC adds (`add-user-to-node.handler.ts`: `username: id.toString()`, passed to node `handler.service.ts` -> `xtlsApi.handler.addVlessUser({username})`). | remnawave/backend 3.4.11, remnawave/node 3.4.6 | HIGH |
+| F2 | The id is stable across: username/description/status/squad changes, disable/enable, backup restore to a new host (same DB). It is **not** stable across delete+recreate (new id). `username` is a selector in `PATCH /api/users` (`username` or `id`), not a renamable field, and must match `[A-Za-z0-9_-]{3,36}` (AD names with dots do not fit). | `update-user.command.ts`, `create-user.command.ts`, prisma schema | HIGH |
+| F3 | Xray routing `user` is an exact-string match against the email, plus (since Sep 2024, xray-core 3a8c5f3/5164a82, present in pinned 26.11.9) `regexp:` entries (invalid regexp silently ignored). The email is a bare number, so regex cannot encode a squad. **There is no way to put a squad into the email**; Remnawave fixes email=id. A rule must enumerate ids. | `xray-core app/router/condition.go` (`UserMatcher`) | HIGH |
+| F4 | **An empty `user` list does not mean "nobody"**: `config.go: if len(rr.UserEmail) > 0 { conds.Add(NewUserMatcher) }`, so a rule with `"user": []` silently loses the user condition and matches **everyone** (becomes an ip-only rule). Fail-open pitfall. Mitigation in section 4 (sentinel). | `app/router/config.go` | HIGH |
+| F5 | `PATCH /api/config-profiles` with a `config` calls `startAllNodesByProfile`. The node compares `emptyConfig` hash (everything except the per-inbound user sets): a changed routing block => `isNeedRestartCore` true => **Xray process restart** (s6) => all client connections on that node drop for a few seconds and reconnect. Unchanged config => no restart. | `config-profile.service.ts updateConfigProfile`, `node xray.service.ts`, `internal.service.ts isNeedRestartCore` | HIGH |
+| F6 | User add/remove/enable/disable/squad change is applied to running Xray over gRPC (`addVlessUser` / `removeUser`); `isNeedRestartCore` only looks at the per-inbound user-set hash on a (re)start. **Membership churn does not restart Xray**; only a change of the routing rules does. | `handler.service.ts`, `internal.service.ts` | HIGH |
+| F7 | Profile `config` is `z.looseObject({})`; the Panel does not strip `ruleTag` or unknown routing keys; `ruleTag` is a native Xray field (`infra/conf/router.go RuleTag`). `enforce_own_and_lan` already tolerates `ruleTag` on the own-BLOCK rule. | `update-config-profile.command.ts`, `router.go` | HIGH (Panel round-trip of `ruleTag` still to be proven in the spike, MEDIUM) |
+| F8 | Membership read path: `GET /api/users` (page size max 1000) returns `id`, `username`, `status`, `activeInternalSquads[]`, plus `tag` (<=16, `[A-Z0-9_]`) and `description` (free text). Squad writes: `PATCH /api/users` `activeInternalSquads: [uuid]` (full replace) or the bulk squad endpoints. `GET /api/internal-squads` only has `membersCount`, not members. Scoped API tokens exist (`/api/tokens`, `/api/tokens/scopes`). | `libs/contract` | HIGH |
+| F9 | Xray also has runtime `RoutingService.AddRule/RemoveRule/ListRule` over gRPC, which would allow restart-free rule edits. Remnawave node does not expose it and the Xray API socket is node-internal. Not usable in v1.1; record as a future optimisation only. | `app/router/command/command.proto` | MEDIUM |
 
-1. **Traefik always runs `Network=host`, in its own user (`rw-edge`), with the file provider only (no Podman socket).** Gives real client IP (needed for admin IP allowlist and logs) without rootless port-forwarder quirks, binds 80/443 directly, and is the same role on Panel and Node. Backends are reached on `127.0.0.1:<port>` published by their own rootless user.
-2. **Panel data plane (backend, postgres, valkey, subscription page) on one Quadlet `.network` under `rw-panel`.** Postgres/Valkey publish nothing. Backend and sub-page publish only `127.0.0.1`. No `.pod` (independent restarts, health ordering through `After=`/`Requires=`).
-3. **remnanode `Network=host`** (matches upstream compose). Best throughput, true client IP, and LAN/egress use the host stack. Trade-off: Xray can reach host loopback/own IPs, so routing must block them (see section 6). pasta/pod variant is a documented alternative, not v1 default **[VERIFY]**.
-4. **Env files (0600, templated) instead of Podman secrets** for v1. Same-UID trust makes Podman secrets marginal, and they cannot be updated in place (breaks idempotence).
-5. **Ansible talks to the Panel API via SSH delegation to the Panel host and `127.0.0.1:3000`**, not through the public/gated URL. Send `X-Forwarded-Proto: https` and `X-Forwarded-For: 127.0.0.1` headers (the backend refuses plain-HTTP requests lacking them) **[VERIFY]**. The admin gate therefore never blocks automation.
+Consequence of F1+F3+F5: with "one inbound, one port" and `user`-based rules, **per-squad LAN access is necessarily a static rule list of numeric ids inside the config profile**, and **every change of a LAN squad's member list costs one Xray restart on each node that carries that squad's rule**. The design below minimises how often that happens and removes any writer conflict.
 
-### Component Boundaries
+---
 
-| Component | Responsibility | Communicates With |
-|-----------|---------------|-------------------|
-| `common` (hardening) | SSH, fail2ban, dnf-automatic, base firewalld zone, SELinux-enforcing assertion, chrony, sysctl | Host only |
-| `podman_rootless` | Install podman/quadlet deps, create service users, subuid/subgid, linger, `net.ipv4.ip_unprivileged_port_start`, user-systemd helper tasks (`deploy_quadlet`, generator dry-run validation, daemon-reload, restart handlers) | Used by every container role via `include_role tasks_from` |
-| `traefik` | Static config, ACME HTTP-01 resolver, file-provider `dynamic/` dir, entrypoints, firewalld ports; exposes `add_route` task interface | Backends on loopback; Let's Encrypt |
-| `panel` | postgres + valkey + backend Quadlets, `.network`, env/secret generation, admin bootstrap, API token creation, Traefik route + admin-gate middleware | `traefik` (route files), DB/cache, API token file |
-| `subscription_page` | sub-page container, route on separate domain, uses API token | backend (via localhost), `traefik` |
-| `backup` | systemd user timer + `pg_dump` via `podman exec`, rotation, optional offsite hook, restore doc/task | postgres container |
-| `node` | remnanode Quadlet, env (`NODE_PORT`, `SECRET_KEY`), firewalld rich rule for panel IP, sysctl | Panel (inbound only), `traefik`, `selfsteal` |
-| `selfsteal` (could live in `node`) | Decoy site container, Traefik node entrypoint `reality` + cert for node domain, readiness wait for cert | `traefik`, Xray dest |
-| `node_registration` | Idempotent API sequence: config profile, node, hosts, internal squads; returns `SECRET_KEY`, waits until node connected | Panel API (delegated), `node` role |
-| `plugins/modules` + `module_utils` | `remnawave_config_profile`, `_node`, `_host`, `_internal_squad`, `_api_token` (check_mode, diff, no_log) | Panel API |
-| `plugins/filter` | `xray_config` builder: inbounds, Reality, routing rules from structured vars | `node_registration` |
-
-### Data Flow
-
-- **Client data path:** Client -> node :443 -> Xray Reality. Authenticated (valid shortId/key) -> VLESS -> routing -> outbound (direct). Unauthenticated or probe -> Xray forwards the raw TLS to `dest` 127.0.0.1:9443 -> Traefik presents the real LE cert for node domain -> decoy site. Probes see a legitimate site.
-- **Control path:** Panel -> node:2222 (mTLS + JWT signed by Panel key). Node never calls Panel. Panel pushes Xray config, pulls stats.
-- **Provisioning path:** Controller -> SSH -> Panel host -> `127.0.0.1:3000` REST with API token. Token produced once by `panel` role bootstrap, stored 0600 on Panel host (never on the controller).
-- **Cert path:** Traefik :80 HTTP-01 -> LE. State in `acme.json` (0600) in `rw-edge` home; persisted volume, so reruns do not re-issue.
-
-### Collection layout
+## 2. Recommended architecture
 
 ```
-xvpn/remnawave/
-  galaxy.yml  README.md  meta/runtime.yml (requires_ansible)
-  docs/  examples/inventory/{hosts.yml,group_vars/}
-  playbooks/  site.yml  panel.yml  node.yml  update.yml  backup_restore.yml
-  roles/
-    common/            meta/argument_specs.yml
-    podman_rootless/   tasks/{main,user,deploy_quadlet,validate}.yml
-    traefik/           tasks/{main,add_route}.yml  templates/{traefik.yml,dynamic/*.j2}
-    panel/             tasks/{main,db,valkey,backend,bootstrap}.yml
-    subscription_page/
-    backup/
-    node/
-    selfsteal/
-    node_registration/
-  plugins/{modules,module_utils,filter}/
-  extensions/molecule/<scenario>/    # collection-level molecule layout
-  tests/ (sanity/unit for modules)   .github/workflows/ci.yml
+ group_vars/all                 host_vars of node            host_vars of Panel host
+  xvpn_lan_squads:               xvpn_node_lan_squads: [..]   xvpn_ad_sync_* (AD, group->squad map)
+   lan-hq:    [10.1.0.0/16]      (opt-in, default [])
+   lan-branch:[10.2.0.0/24]      xvpn_node_lan_cidrs: []   <- mutually exclusive with the above
+        |                              |                               |
+        v                              v                               v
+ +-------------------------------------------------+        +---------------------------+
+ | role node (MODIFIED)                            |        | role ad_sync (NEW)        |
+ |  lan.yml  : mode + envelope validation          |        |  Quadlet oneshot + timer  |
+ |  template : skeleton + N tagged squad rules     |        |  (rootless, Panel host)   |
+ |  register : remnawave_config_profile            |        |  LDAPS -> AD (read only)  |
+ +--------------------|----------------------------+        |  http://127.0.0.1:3000    |
+                      | delegate_to Panel host              +------------|--------------+
+                      v                                                  |
+        +---------------------------------------------------------------+-----+
+        |  plugins/module_utils/lan_rules.py  (NEW, pure stdlib, no ansible)    |
+        |   lan_user_rules(declared_squads, users) -> {squad: sorted ids}       |
+        |   apply_user_lists(config, lists)        -> config'                   |
+        |  imported by remnawave_config_profile AND vendored into ad_sync image |
+        +---------------------------------+-------------------------------------+
+                                          v
+                           Remnawave Panel API (config profile = Xray config)
+                                          |  PATCH only when normalized diff != empty
+                                          v
+                           node: Xray restart (F5) only on rule diff
 ```
 
-Conventions: every role has `meta/argument_specs.yml` (validates inputs, doubles as docs). Variable prefixes `xvpn_<role>_*` (e.g. `xvpn_panel_domain`). No `meta` role dependencies; ordering lives in playbooks (explicit, testable). Image tags are plain vars (`xvpn_panel_backend_image: remnawave/backend:2.x`), optional digest pin. Roles do not know each other: `traefik` exposes `add_route` (params: name, rule, service URL, middlewares), consumed via `include_role ... tasks_from: add_route`.
+### The ownership rule (answers "who writes, how to avoid fights")
 
-Molecule: tier 1 (fast, every PR) ansible-lint + yamllint + module unit tests + Molecule with podman/systemd containers for templating, idempotence (`changed=0` second run), and Quadlet validation via `/usr/lib/systemd/system-generators/podman-system-generator --user --dryrun`. Tier 2 (VM-based, EL10 cloud image under KVM) for what containers cannot prove: SELinux enforcing, rootless user systemd, sysctl, firewalld, real 80/443. Use Pebble (ACME test server) in tier 2 with Traefik `caServer` override. **[VERIFY]** runner KVM availability; this is the largest CI risk.
+**Both write, but both compute the same pure function of the same source of truth, so they cannot fight.**
 
-## Panel host details (2)
+- Source of truth for membership = the Panel (`activeInternalSquads` of every user, read from the Panel, never from AD directly and never from a stored copy of the previous rule).
+- Source of truth for structure = the declaration (`xvpn_lan_squads` + per-node opt-in), rendered by the playbook into the profile skeleton.
+- `lan_user_rules(...)` maps (declared squad names, Panel users) -> sorted list of id strings per squad. Deterministic, ordering-stable, no timestamps.
+- **Playbook path:** `remnawave_config_profile` gets a new option `lan_squads` (list of `{name, cidrs}`). Before comparing with the stored profile it fetches users, runs `lan_user_rules`, and injects the `user` arrays into the declared rules (exactly like `inject_keys` injects Reality keys today). A converged profile therefore compares equal -> no PATCH -> `changed=0` (preserves the v1.0 idempotence guarantee and the pending-apply protocol).
+- **Sync path:** after the AD phase the service scans every config profile for rules whose `ruleTag` starts with `xvpn-lan:`, recomputes the user arrays from fresh Panel state, and PATCHes a profile only when the normalized arrays differ. It never touches anything else in the profile (own BLOCK, finalRules, dns, inbounds, keys).
+- Residual race: playbook read-modify-write vs sync PATCH within the same few hundred ms. Each writer re-reads immediately before PATCH and the sync does a read-back check; a lost write is healed by the next timer tick (<= interval) and always fails closed (see section 4). No cross-container file lock is introduced (SELinux/rootless cost is not worth it).
+- No special "preserve stored lists" mode is needed: because the playbook recomputes membership itself, it never wipes the sync's work, and an AD-less operator can still populate lists by running the playbook after manual squad edits.
 
-- Units (`rw-panel`): `remnawave.network`, `remnawave-db.container` (postgres, volume `:Z`, healthcheck), `remnawave-valkey.container`, `remnawave-backend.container` (`After/Requires` db+valkey, `PublishPort=127.0.0.1:3000:3000`, `EnvironmentFile=`), `remnawave-sub.container` (`PublishPort=127.0.0.1:3010:3010`, env `REMNAWAVE_PANEL_URL`, `REMNAWAVE_API_TOKEN`). Valkey vs Redis: follow current upstream compose.
-- Generated secrets (JWT secrets, DB password): created once on first run, persisted in the 0600 env file; template uses lookup of existing value so reruns are `changed=0`.
-- Traefik routes (file provider): `panel_domain` -> `127.0.0.1:3000`, `sub_domain` -> `127.0.0.1:3010`, both HTTPS with `certResolver`.
-- **Admin login protection, ranked:** (a) `ipAllowList` middleware on panel router (default when LAN/VPN reachable); (b) secret-cookie gate using only core Traefik: router A matches `Host && Query(key=X)` with a headers middleware setting `Set-Cookie` plus redirect to `/`; router B (panel) matches `Host && HeaderRegexp(Cookie, ...)`; catch-all returns 404/decoy **[VERIFY: Set-Cookie survives the redirect middleware chain]**; (c) hidden path is NOT recommended (the panel SPA does not support a sub-path). Avoid Traefik plugins (they download from the plugin catalog at start, a supply-chain and offline risk). Never gate the subscription domain (clients fetch it) and never gate API through the Ansible path (loopback).
-- Backend `IS_DOCS_ENABLED=false` and metrics bound to loopback.
+### Rule shape in the profile (squad mode)
 
-## Node host details (3)
-
-### Self-steal with Traefik (feasibility: YES, MEDIUM confidence)
-
-Xray inbound (public), schematic:
-
-```json
-{ "tag": "vless-public", "port": 443, "protocol": "vless",
-  "settings": {"clients": [], "decryption": "none"},
-  "streamSettings": {"network": "tcp", "security": "reality",
-    "realitySettings": {
-      "dest": "127.0.0.1:9443", "xver": 1,
-      "serverNames": ["node1.example.com"],
-      "privateKey": "...", "shortIds": ["..."] } } }
-```
-
-- Traefik node static config: `web` entrypoint `:80` (ACME HTTP-01 + redirect to https), `reality` entrypoint `127.0.0.1:9443` with `proxyProtocol.trustedIPs=["127.0.0.1/32"]`, default TLS options `minVersion: VersionTLS12` (TLS 1.3 and h2 are available by default, which Reality requires of a dest), `certificatesResolvers.le.acme.httpChallenge.entryPoint=web`. Router `Host(node domain)` on `reality` entrypoint -> decoy service `127.0.0.1:8080`. Traefik cannot serve static files itself, so a tiny static container (e.g. nginx-unprivileged or caddy file_server) is the decoy.
-- **Why TCP loopback, not unix socket:** upstream Remnawave docs show nginx on a unix socket; Traefik entrypoints cannot listen on unix sockets, so use `127.0.0.1:9443` (not reachable externally, so no firewall hole).
-- **xver / proxy protocol:** `xver: 1` makes Xray prepend a PROXY header (v1) on the connection to `dest` so the TLS terminator sees the real client IP (decoy access logs, optional rate limiting). It is optional for masking. If enabled, Traefik MUST have `proxyProtocol` on that entrypoint and trust only 127.0.0.1; if not, TLS handshake fails and the self-steal breaks (loud smoke test: `openssl s_client -connect node:443 -servername node-domain` must return the LE cert). Whether Traefik rejects header-less connections on that entrypoint must be confirmed **[VERIFY]**. Fallback: `xver: 0` and no proxyProtocol (lose client IP in decoy logs only).
-- **Cert issuance with 443 owned by Xray:** HTTP-01 uses :80 only, which Xray does not own, so it works. DNS A record for node domain must point to the node. Role waits (bounded retry) for the domain in `acme.json` before declaring Traefik ready; node can start before the cert exists (cert needed only when probes arrive), but the verification task must assert it. LE rate limits: use staging resolver flag in tests.
-- **Panel does not push Traefik config.** Traefik/decoy are managed by Ansible only; Panel only controls Xray.
-
-### Rootless networking (80/443, client IP, LAN)
-
-| Concern | `Network=host` (v1 default) | pasta/pod alternative |
-|---------|------------------------------|-----------------------|
-| Bind 80/443 | Needs `net.ipv4.ip_unprivileged_port_start=80` (sysctl.d, set by `podman_rootless`); alternative nft redirect 80/443 to high ports, preserves source IP but more moving parts | Same sysctl needed for published ports if pod binds <1024 |
-| Client IP | Preserved natively | pasta preserves source IP for forwarded ports **[VERIFY]**; slirp4netns/rootlessport on bridge networks historically hid it |
-| LAN reachability | Direct, host stack and routes | Outbound via pasta using host addressing; reachable but host-own addresses need `--map-gw` |
-| Host loopback exposure | Xray can dial 127.0.0.1 and own IPs: MUST block in routing | Naturally isolated |
-| `NET_ADMIN` | Capability is namespaced to the user namespace and does not apply to the host netns, so features needing it (torrent-blocker nftables) will not work **[VERIFY]**; Xray proxying does not need it | Same |
-| SELinux | `container_t` binding 443/http_port_t **[VERIFY]**, fall back to documented `semanage port` | Published by Podman, not the container |
-
-SELinux rules of thumb: all bind mounts `:Z` (private) or `:z` (shared across users never needed), no `SecurityLabelDisable`, no `container_use_devices`/boolean loosening in v1; any needed `semanage` change is an explicit, idempotent task (`community.general.seport`, `ansible.posix.seboolean`), never `setenforce 0`. The `common` role asserts `getenforce == Enforcing`.
-
-Firewalld (node): `80/tcp`, `443/tcp`, LAN-inbound port public; `2222/tcp` via rich rule/source zone for Panel IP only. Nothing else; loopback ports need no rules.
-
-## Panel <-> Node communication (4)
-
-- Direction: Panel connects to `node:NODE_PORT` (default 2222). Node API is mTLS with certs generated by Panel and a JWT verified against Panel's public key, all packed in `SECRET_KEY` which the node needs at startup (docs.rw: copied from Panel "Add node", HIGH).
-- `SECRET_KEY` retrieval for automation: Panel key endpoint (believed `GET /api/keygen`, returns the key material to embed) **[VERIFY exact shape in v2]**. Treat value as a secret (`no_log`), write only to node env file 0600.
-- Firewall: node `2222` restricted to Panel public/LAN IP (docs.rw, HIGH). Panel needs no inbound from nodes.
-- Panel -> node address is the node's IP or domain (domain preferred; avoids breakage if IP changes).
-
-## Automated registration data flow (5)
-
-Order matters (each step yields UUIDs consumed by the next):
+Order (first match wins; extends Phase 4 D-04):
 
 ```
-[panel role]   bootstrap admin (register if none, else login) -> POST /api/tokens -> token file (0600)
-[registration] 1 x25519 keypair  : read from existing profile if present, else generate (panel tool endpoint
-                                   or `xray x25519`) -> never regenerate on rerun
-               2 config profile  : POST/PATCH /api/config-profiles {name, config(JSON from filter)}
-                                   -> uuid + inbounds[{uuid, tag, port}]
-               3 node            : POST/PATCH /api/nodes {name, address, port, configProfile:
-                                   {activeConfigProfileUuid, activeInboundsUuids}} -> uuid
-               4 SECRET_KEY      : keygen endpoint -> to node role env
-               5 hosts           : POST/PATCH /api/hosts (one per inbound: address=node domain,
-                                   port, sni=node domain, remark) linking inbound uuid
-               6 internal squads : POST/PATCH /api/internal-squads {name, inbounds:[uuids]}
-[node role]    render env with SECRET_KEY, start remnanode
-[registration] poll GET /api/nodes/{uuid} until connected (bounded retry) -> fail with diagnostics
+[0] (only with LAN-DNS) inboundTag xvpn-dns -> DNS-DIRECT        # unchanged from v1.0
+[1] ip: own CIDRs                 -> BLOCK                       # unchanged, still first client rule
+[2..k] per declared+enabled squad, one rule each:
+      {"type":"field","ruleTag":"xvpn-lan:<squad>",
+       "user":["<id>", ...],        # sentinel "xvpn-noone" when the squad has no members (F4)
+       "ip":["<squad cidrs>"], "outboundTag":"DIRECT"}
+[k+1] ip: xvpn_node_blocked_cidrs -> BLOCK                       # unchanged (deny by default for everyone else)
 ```
-(Endpoint paths and field names are MEDIUM confidence, from training memory of the v2 API; confirm against `/api` OpenAPI of the pinned version. Pin Panel version and test per supported minor.)
 
-**Idempotence pattern (get-or-create-or-patch) implemented in custom modules, not raw `uri`:**
-1. Natural keys: profile `name`, node `name`, host `remark`, squad `name`, token `name`. Lookup via list endpoint.
-2. Absent -> create (`changed=true`). Present -> compute desired vs actual on a **normalized** subset (sorted keys, ignore server-owned fields, uuids, timestamps, and secrets like generated privateKey that are preserved) -> PATCH only on diff.
-3. Generated-once values (Reality private key, shortIds, API token) are read back from the system of record (Panel profile / token file) and never regenerated; the token value is shown once at creation, hence persisted on the Panel host.
-4. `check_mode` + `--diff` supported; all secrets `no_log`; HTTP retries on 5xx while backend starts (`until/retries`); wait for `/api/auth/status`-style health before the first call.
-5. Do not delete unmanaged objects by default (`state: absent` explicit only). Users are out of scope for the collection (Panel manages users); only squads are.
-6. Config JSON built by a filter from structured vars so a rerun produces byte-identical output (stable key order).
+- DIRECT outbound `finalRules` = `[block own, allow <union of the node's enabled squad CIDRs>]` (envelope). Even a wrong `user` list can never reach beyond the envelope; this is the same second layer v1.0 uses.
+- A user in several squads matches several allow rules; union semantics, order among squad rules is irrelevant (sort by squad name for stable diffs).
+- Deny by default is structural: a user absent from every list falls through to the private-range BLOCK and still gets internet on the final DIRECT (v1.0 behaviour), no new rule is needed.
+- `domainStrategy: IPIfNonMatch` + `routeOnly` (CR-01) stays mandatory; `user`+`ip` rules rely on the second (resolved-IP) matching pass for domain destinations. **Must be proven in the spike** against pinned Xray 26.11.9 (the Phase 4 spike only proved ip-only rules).
 
-Cross-host variable handoff (Node play needs data from Panel play): `node_registration` runs with `delegate_to: <panel host>` and registers `remnawave_node_secret` via `set_fact` on the node host (`delegate_facts` not needed), keeping a single `playbooks/node.yml` per node that works with `--limit`.
+---
 
-## LAN-access design (6)
+## 3. Component boundaries: new vs modified
 
-- **Two inbounds in one config profile** (a Reality inbound cannot share port 443 with another inbound, and per-user routing by email is unreliable): `vless-public` tag, port 443; `vless-lan` tag, separate port (e.g. 8444; still TLS-looking), its own Reality keypair/shortIds, `dest` = same Traefik `127.0.0.1:9443` with the same node domain in `serverNames` (so probes on the LAN port also see the decoy).
-- **Internal squads:** `squad-public` -> `[vless-public]`; `squad-lan` -> `[vless-lan]` (optionally also public). Users only receive credentials/links for inbounds in their squads, so non-LAN users cannot even connect to the LAN inbound. A host entry per inbound makes subscription links.
-- **Routing rules, ordered (first match wins), `domainStrategy: IPIfNonMatch`** (so a public hostname resolving to a private IP, i.e. DNS rebinding, still hits IP rules):
+### NEW
 
-```json
-"rules": [
-  {"type":"field","inboundTag":["vless-lan"],"ip":["192.168.10.0/24","10.20.0.0/16"],"outboundTag":"DIRECT"},
-  {"type":"field","ip":["127.0.0.0/8","<node-own-IP>/32"],"outboundTag":"BLOCK"},
-  {"type":"field","ip":["geoip:private"],"outboundTag":"BLOCK"},
-  {"type":"field","protocol":["bittorrent"],"outboundTag":"BLOCK"}
-]
-```
-  The allow-list is the operator's `xvpn_node_lan_subnets` variable; node-own-IP block comes before nothing broader needed because allow rule is first, so place the node-own-IP block **above** the LAN allow rule if the node's address lies inside an allowed subnet (LAN users should not reach the node host's own services). The catch-all default is DIRECT to the Internet. `geoip:private` is built into Xray (no geoip.dat dependency) **[VERIFY list includes link-local/ULA]**.
-- Also deny IPv6 private ranges and decide DNS: LAN users may need internal names, resolved via node resolver (freedom outbound) and matched by IP rules afterwards; optional Xray `dns` block with internal server for LAN inbound is a v1.x enhancement.
-- Verification tests (e2e): public-squad user fails to reach LAN host and `127.0.0.1:2222`; LAN-squad user reaches allowed subnet only, not other RFC1918 ranges and not node loopback.
+| Component | Responsibility | Talks to |
+|-----------|----------------|----------|
+| `plugins/module_utils/lan_rules.py` | Pure stdlib functions: `lan_user_rules`, `apply_user_lists`, `RULE_TAG_PREFIX="xvpn-lan:"`, sentinel constant, normalisation. No `ansible` imports so it is unit-testable and vendorable into the sync image. | imported by module; copied into ad_sync image |
+| `roles/ad_sync` (Panel host) | Service user (via `podman_rootless`), Quadlet `.container` (`Type=oneshot`, `Network=host` to reach `127.0.0.1:3000`) + `.timer`, rendered config (AD URL, base DN, group->squad map, grace days), Podman secrets for LDAP bind password and AD CA bundle, scoped Panel API token, `OnFailure=` hook into role `notify`. | AD over LDAPS 636, Panel API on loopback |
+| `files/xvpn_ad_sync/` (Python app) | AD read-only query (nested groups via `1.2.840.113556.1.4.1941`), user lifecycle, squad assignment, then the LAN-rules reconcile phase using `lan_rules.py`. Tiny urllib client of its own (cannot import `module_utils/remnawave.py`, which needs ansible). Pure `reconcile(ad_state, panel_state, now) -> actions` core, I/O at the edges. | AD, Panel |
+| filter `node_lan_squads_errors` (next to `node_lan_errors`) | Validation of declaration: CIDR syntax, no overlap with own/blocked, envelope vs LAN-DNS servers, squad name rules, no regex chars issue in ruleTag. | role node |
 
-## Patterns to Follow
+### MODIFIED
 
-### Pattern 1: Per-trust-domain rootless user + lingering
-Users `rw-edge`, `rw-panel`, `rw-node`; `loginctl enable-linger`; tasks run with `become_user` and `XDG_RUNTIME_DIR=/run/user/<uid>`; `ansible.builtin.systemd scope=user`. Quadlet files written to `~/.config/containers/systemd/`; handler does `daemon-reload` then restart only changed units; a validate step runs the Quadlet generator dry-run so syntax errors fail the play instead of silently producing no unit.
+| Component | Change |
+|-----------|--------|
+| `roles/node/defaults + meta/argument_specs` | `xvpn_lan_squads` (dict squad -> [CIDR], declared in group_vars, global) and per-node `xvpn_node_lan_squads` (list of squad names enabled on this node, default `[]`). `xvpn_node_lan_cidrs` unchanged. |
+| `roles/node/tasks/lan.yml` | Mode selection + hard assert of mutual exclusion (`xvpn_node_lan_cidrs` non-empty AND `xvpn_node_lan_squads` non-empty => fail before any change); compute envelope = union of enabled squad CIDRs; run existing `node_lan_errors` on the envelope (LAN-DNS servers must be inside the envelope); unknown squad name => fail. |
+| `roles/node/templates/config-profile.json.j2` | New `squad` branch next to the `lan` branch: N tagged rules with sentinel users, DIRECT finalRules from the envelope. The `lan`/no-LAN branches are byte-for-byte unchanged (existing inventories keep `changed=0`). |
+| `roles/node/tasks/register.yml` | Pass `lan_squads` to `remnawave_config_profile`; effective Panel squads for the node = `xvpn_node_squads` U enabled LAN squads (otherwise users of a LAN squad would not see the node, and `prune_except` would strip them). |
+| `plugins/modules/remnawave_config_profile.py` | New option `lan_squads`; injects user arrays (via `lan_rules`), new `enforce` branch: between own BLOCK and blocked BLOCK there must be exactly the declared tagged squad rules (replaces today's "exactly one LAN rule" check, which stays for `required_lan_cidrs` mode); user-arrays treated as non-drift only when equal to the computed ones. Mutually exclusive with `required_lan_cidrs`. |
+| `playbooks/panel.yml` / `site.yml` | Include `ad_sync` when `xvpn_ad_sync_enabled`. |
+| Molecule node-vm scenario | Needs Panel users + squads created through the API, expected `-> DIRECT` / `-> BLOCK` per user. |
+| docs `lan-access.md` (en, ru), `variables.md` | New mode, restart cost, migration from `xvpn_node_lan_cidrs`. |
 
-### Pattern 2: Dynamic route drop-ins
-Roles drop `dynamic/<role>-<name>.yml`; Traefik file provider hot-reloads, so no Traefik restarts on route changes.
+### UNCHANGED (verified to need nothing)
 
-### Pattern 3: Versions as variables, update = rerun
-Pinned tags in vars, `Pull=missing`, Quadlet file change triggers restart; `playbooks/update.yml` bumps and verifies health. Backup before backend major bump.
+`remnawave_internal_squad` (already creates missing squads and prunes exactly), `remnawave_node` (already re-syncs when the profile changed), `remnawave_host`, pending-apply marker protocol, edge/Traefik, backup, hardening.
 
-### Pattern 4: Health-gated readiness
-`wait_for` / `uri` checks after each tier (DB healthy -> backend 200 via loopback -> route 200 via HTTPS -> node connected) so failures point to the layer.
+---
 
-## Anti-Patterns to Avoid
+## 4. Data flow
 
-### Anti-Pattern 1: Raw `uri` task chains with `changed_when: true`
-Breaks idempotence and leaks secrets. Use purpose-built modules with normalized diffing.
+**Playbook converge (node.yml):** group_vars squads + host_vars opt-in -> lan.yml validates -> template renders skeleton -> (on Panel host) module fetches users -> `lan_user_rules` -> injects ids -> normalized diff -> PATCH only if different -> node `wait_applied` if changed.
 
-### Anti-Pattern 2: Mounting Podman socket into Traefik / Docker provider
-Rootless socket exposure and SELinux fights. Use file provider.
+**Sync run (timer, every N minutes):**
+1. Read AD groups -> desired `{ad_user: set(squads)}`. Abort without writing if AD is unreachable, the bind fails, or the result is implausible (empty, or drops by more than a configured percentage): protects from mass-disable on an AD outage.
+2. Read Panel users where `tag == "AD"` (ownership marker; users without it are never touched).
+3. Apply: create new users (username mapped to `[A-Za-z0-9_-]{3,36}`, keep AD objectGUID in `description`), set `activeInternalSquads` exactly for managed squads, disable leavers immediately (stamp departure date in `description`), delete after N days, re-enable a returner (same row => same id => same subscription link) after re-reconciling squads.
+4. Re-read Panel users, compute user arrays, PATCH each affected profile once (grants and revokes in the same PATCH), read back, verify.
+5. Exit non-zero on any failure so `OnFailure=` alerts fire; next tick is a safe retry (everything is level-triggered/idempotent, no local state needed; state lives in Panel fields so Postgres backups cover it).
 
-### Anti-Pattern 3: Weakening SELinux to make containers work
-Diagnose with `ausearch -m avc`, use `:Z`, targeted `semanage`. Never permissive, never blanket booleans.
+**Fail-closed properties**
+- Sentinel `"xvpn-noone"` (non-numeric, can never equal an id) instead of `[]` for empty squads (F4). The module and the sync must never emit an empty `user`; enforce in `lan_rules.py` and in the enforcer.
+- Disable is the revoke that matters (F6: gRPC removeUser, no restart, immediate). Departed users keep their ids in LAN lists until deletion; this is harmless (not on Xray) and means **leavers cause no restart**. Rule restarts happen only when a user *joins or leaves a LAN squad while active* or is deleted/created into a LAN squad.
+- A returning user: squads reconciled first, then enable.
 
-### Anti-Pattern 4: Exposing Panel API through the admin gate to automation
-Couples provisioning to allowlists/cookies. Use SSH + loopback.
+**Restart-cost controls (answers "cost of frequent profile updates")**
+- One PATCH per profile per run, only when the normalized diff is non-empty; unchanged runs send nothing (matches F5: same config => no restart).
+- Default interval 15 min (variable); membership changes within an interval coalesce into one restart.
+- Per node, only profiles that carry a rule for a changed squad are patched; nodes with no LAN squads are never restarted by sync.
+- Document that LAN-squad joins/leaves bounce that node's connections for a few seconds; do not promise zero-downtime. Restart-free edits via Xray `AddRule` (F9) are a future idea, not v1.1.
 
-### Anti-Pattern 5: Using the same Reality inbound for LAN and public with email-based routing
-Fragile and unauditable. Separate inbound tag + squad.
+---
 
-### Anti-Pattern 6: Role-to-role `meta` dependencies
-Hidden ordering, hard Molecule isolation. Orchestrate in playbooks.
+## 5. Per-node vs global
 
-## Scalability Considerations
+- **Global declaration, per-node opt-in.** `xvpn_lan_squads` (group_vars/all) says what a squad means; `xvpn_node_lan_squads` (host_vars) says which of them this node's physical LAN can actually reach. Default `[]` means the node has no squad LAN (internet only) - the safe default.
+- Why opt-in and not "all squads on all nodes": a node outside the subnet would send `10.1.x.x` traffic out its own default route, which can leak into an unrelated corporate network or hit provider-private ranges. The envelope in finalRules also stops this being broader than declared.
+- Guard rail (recommended, optional variable): on the node run `ip route get <first host of each enabled CIDR>` and warn (or fail when strict) if the route leaves via the default gateway/public interface, i.e. the subnet is not on-link/routed from this node.
+- Same squad on two nodes with different reachable LANs is not expressible (one CIDR set per squad). If needed later: per-node override dict `xvpn_node_lan_squad_cidrs`. Deferred; note it in requirements as a known limitation.
+- Mutual exclusion is per node (not per inventory): node A may stay on `xvpn_node_lan_cidrs` while node B uses squads. Both modes feed the same template with disjoint branches.
 
-| Concern | 1 node | 10 nodes | 100 nodes |
-|---------|--------|----------|-----------|
-| Registration | Sequential API calls | `--limit`/serial per node, API calls serialized through Panel host | Batch/`throttle: 1` on registration tasks; consider fewer profile objects (shared profile, per-node reality keys optional) |
-| Config profile | One per node | Shared profile per node group, per-node domain via host entries | Same, with group_vars templates |
-| Certs | One LE cert/node | LE rate limits fine (distinct domains) | Watch 50 certs/week/registered domain limit; stagger |
-| Panel DB | Trivial | Trivial | Backups sized; stats retention tuning |
+---
 
-## Suggested Build Order
+## 6. Patterns to follow
 
-1. **Scaffolding + CI skeleton**: `galaxy.yml`, ansible-lint config, Molecule tier-1, argument_specs pattern, tier-2 VM harness decision (EL10 + SELinux enforcing). Foundation for "changed=0" gate on everything.
-2. **`common` + `podman_rootless`**: users, linger, sysctl, firewalld base, SELinux assertion, `deploy_quadlet` helper with generator validation. Prove a hello-world Quadlet on enforcing EL10.
-3. **`traefik`** (host network, file provider, ACME HTTP-01 against Pebble/staging, `add_route`). **Parallel risk spike:** Xray Reality `dest` -> Traefik `:9443` with `xver`/proxyProtocol on EL10 (hand-written config), because the whole project hinges on it. If it fails, revisit the Traefik decision (PROJECT.md allows this).
-4. **`panel`**: network, db, valkey, backend, env secrets, route + admin gate, bootstrap admin + API token.
-5. **API modules + `subscription_page`**: client library, `remnawave_api_token` etc.; sub-page needs the token.
-6. **`backup`**: timer, rotation, restore test (needs running DB).
-7. **`node` + `selfsteal`**: remnanode host-network Quadlet, firewall rule, decoy, Traefik node entrypoint; first with manually supplied `SECRET_KEY`.
-8. **`node_registration`**: config profile, node, hosts, squads, secret handoff, connected-wait; xray config filter; idempotence tests.
-9. **LAN access**: second inbound, squads, routing rules, negative/positive reachability e2e.
-10. **Hardening completion, update playbook, docs/examples, full e2e VM matrix (Rocky + Alma 10).**
+1. **Level-triggered reconcile, no local state.** Same philosophy as `remnawave_*` modules. The sync keeps nothing but its config; departure timestamps live in Panel `description` (verify max length in the spike; fallback: encode in `tag`+`expireAt`).
+2. **Shared pure core, thin I/O shells** (`lan_rules.py`, `reconcile`). Unit tests under `tests/unit` without Panel/AD, like the existing stdlib+fake-Panel tests.
+3. **Declaration beats override** stays: the `enforce_*` family gets one more branch; an `xvpn_node_profile_override` cannot delete squad rules or reorder them before own BLOCK.
+4. **Dedicated, scoped API token for the sync** created at deploy time on the Panel host (Panel keeps `/api/tokens` scopes); stored as a Podman secret, never on the controller. Revocable independently of the module token.
 
-Dependencies: 2 -> everything; 3 -> 4 and 7; 4 -> 5, 6, 8; 7 + 5 -> 8; 8 -> 9.
+## 7. Anti-patterns to avoid
 
-## Research Flags
+- **Encoding squad in username/email or using regex over ids.** Email is a number (F1/F3); regex cannot select a squad and an invalid regexp is silently ignored.
+- **`"user": []` for empty squads** (F4, fail-open). Always sentinel.
+- **Sync as sole writer of rules and playbook as "preserve what I find".** Leaves an AD-less operator with no way to populate lists and makes first converge produce fail-closed-but-empty lists; the shared-function design is simpler and idempotent.
+- **Sync writing the whole profile from its own template.** It would duplicate node facts (own CIDRs) it cannot know. Sync edits only `xvpn-lan:*` rules' `user` arrays in the stored profile.
+- **Patching on every timer tick** (restart storm) - always diff first.
+- **Using AD as the live membership source for rules.** Rules follow Panel membership (also covers manual UI edits); AD only drives the Panel.
+- **Coupling AD sync to the node role** or running it on node hosts: it needs the Panel token and loopback API (Panel host only).
 
-| Phase | Flag |
-|-------|------|
-| Spike in 3 | Traefik PROXY protocol behaviour with Xray `xver`; Reality + Traefik TLS handshake compat (HIGH priority) |
-| 2/7 | Rootless host-network: 443 bind under SELinux, `NET_ADMIN` effect, client IP |
-| 4 | Admin cookie-gate with core Traefik middlewares; backend forwarded-header requirement; Postgres/Valkey versions per pinned Panel |
-| 5/8 | Exact v2 REST contract (keygen, config-profiles, nodes, hosts, internal-squads, x25519) from OpenAPI of pinned version |
-| 1 | CI feasibility of SELinux-enforcing rootless tests (KVM runners) |
-| 9 | Xray `geoip:private` coverage, node-own-IP blocking, DNS behaviour for LAN names |
+---
+
+## 8. Scalability
+
+| Concern | 50 users | 1 000 users | 10 000 users |
+|---------|----------|-------------|--------------|
+| Rule size | trivial | ~10 KB of ids per squad rule, fine | ~100 KB per rule; Xray matches by linear scan of exact strings per connection (cheap for thousands, measure at 10k); consider splitting by squad only |
+| Users API paging | 1 page | 1 page (max 1000) | 10 pages per run, fine |
+| Restart frequency | rare | bound by interval and LAN-squad churn | batch window / longer interval recommended |
+| AD query | single | paged LDAP (page size 500) | paged, nested-group matching rule still OK |
+
+---
+
+## 9. Suggested build order (dependency-driven)
+
+1. **Spike (first, throwaway, on a VM with a real Panel + pinned node):** (a) create a user, confirm access-log `email:` equals Panel `id`; (b) `user`+`ip` rule with a domain destination under `IPIfNonMatch` + `routeOnly`; (c) empty `user: []` behaviour (confirm F4) and sentinel; (d) `ruleTag` survives a Panel PATCH/GET round-trip and the module's normalisation; (e) rule change restarts Xray, user add does not (F5/F6) and how long clients are disconnected; (f) 1 000-id rule load. Gate for everything else.
+2. **`lan_rules.py` + unit tests**, then **`remnawave_config_profile` `lan_squads`** (injection + enforce) with fake-Panel unit tests. Everything downstream depends on these two.
+3. **Node role squad mode**: variables, argument_specs, `lan.yml` validation and mutual exclusion, template branch, `register.yml`, squad union; node-vm e2e with API-created users: member reaches LAN, non-member gets internet only, member of squad A cannot reach squad B CIDR, own address still blocked, old `xvpn_node_lan_cidrs` inventory still `changed=0`. Docs (en/ru).
+4. **`ad_sync` role + app**: needs step 2 for its rules phase. Sub-order: Panel-side lifecycle with an injected fake AD (unit), then real LDAP (CI: Samba AD DC or OpenLDAP container for LDAPS + memberOf/nested groups), then Quadlet timer + secrets + `notify` hook, then VM-tier test on the Panel host (SELinux enforcing, rootless, loopback API, LDAPS to a test AD).
+5. **Integration e2e + hardening of the seams**: AD change -> sync -> rules -> Xray restart -> client behaviour; playbook run while sync populated lists stays `changed=0`; backup/restore keeps ids and rules consistent; docs and migration notes.
+
+Phase mapping for the roadmap: P6 = spike + shared lib + module (steps 1-2); P7 = node squad mode (3); P8 = AD sync (4); P9 = integration/e2e/docs (5). P7 and P8 only share `lan_rules.py`, so P8 could start after P6 if parallelism is wanted.
+
+**Research flags**
+- P6: needs the live spike above (the only unverified Xray behaviours are `user`+`ip`+domain and the `ruleTag` round-trip).
+- P8: needs phase research for AD specifics (LDAPS CA trust under SELinux, nested groups, paging, `userAccountControl` disabled flag, objectGUID handling, test AD container choice) and image build approach (`.build` Quadlet vs prebuilt image with pinned `ldap3`).
+- P7: standard patterns, low risk once the spike passes.
+
+## 10. Open decisions for requirements
+
+1. Managed-squad semantics for AD users: exact set of all Panel squads (hard "exact") vs exact only within squads named in the AD mapping (leaves hand-added squads). Recommended: managed set only, documented.
+2. Disabled/leaver ids stay in LAN lists until deletion (recommended: no restart on leave) vs prune immediately (restart per leaver).
+3. Interval and optional "grant window" (batch grants to off-hours); default 15 min, no window in v1.1.
+4. Route-reachability check: warn vs fail default.
+5. AD username mapping (dots, case, length >36) and collision policy.
 
 ## Sources
 
-- https://docs.rw/docs/install/remnawave-node (fetched; HIGH for node compose, port 2222, SECRET_KEY origin, firewall advice)
-- https://docs.rw/docs/install/reverse-proxies/nginx (fetched; MEDIUM, nginx reverse-proxy shape only)
-- Remnawave backend OpenAPI / docs.rw `/api` (NOT retrievable this session; endpoint names are from training knowledge, LOW-MEDIUM until verified)
-- Xray-core Reality/routing docs, Traefik v3 entrypoint proxyProtocol/ACME docs, Podman Quadlet/pasta docs (training knowledge, MEDIUM; verify during phase research)
+- remnawave/backend tag 3.4.11: `src/common/helpers/xray-config/xray-config.validator.ts`, `src/modules/nodes/events/add-user-to-node/add-user-to-node.handler.ts`, `src/modules/config-profiles/config-profile.service.ts`, `libs/contract/commands/users/*`, `libs/contract/models/users.schema.ts`, `libs/contract/api/controllers/{internal-squads,api-tokens}.ts`, `prisma/schema.prisma` - HIGH
+- remnawave/node tag 3.4.6: `src/modules/handler/handler.service.ts`, `src/modules/xray-core/xray.service.ts`, `src/modules/internal/internal.service.ts` - HIGH
+- XTLS/Xray-core main (latest release v26.11.9): `app/router/condition.go` (UserMatcher + regexp), `app/router/config.go` (empty user list), `infra/conf/router.go` (ruleTag), `app/router/command/command.proto` (AddRule) - HIGH
+- In-repo: `roles/node/{templates/config-profile.json.j2,tasks/lan.yml,tasks/register.yml,defaults/main.yml}`, `plugins/modules/remnawave_config_profile.py`, `.planning/milestones/v1.0-phases/04-*/04-CONTEXT.md` (D-01, D-04, deferred variant B) - HIGH

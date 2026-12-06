@@ -1,203 +1,164 @@
-# Technology Stack
+# Technology Stack: milestone v1.1 (per-squad LAN + AD sync)
 
-**Project:** xvpn.remnawave (Ansible collection: Remnawave Panel + Node on EL10, rootless Podman + Quadlet, SELinux enforcing, Traefik)
-**Researched:** 2026-11-23
-**Overall confidence:** MEDIUM-HIGH (versions verified live against GitHub/PyPI/Galaxy/Docker Hub/Rocky mirrors on 2026-11-23; CI-for-rootless-systemd and SELinux booleans are MEDIUM/LOW, see flags)
+**Project:** xvpn.remnawave
+**Researched:** 2026-12-06
+**Scope:** only additions and changes for v1.1. The v1.0 stack (Podman 6, Quadlet, Traefik 3.7.20, Postgres 18.4, Valkey 9, backend 3.4.11, node 3.4.6, molecule/ansible-lint 26.11) is validated and unchanged; v1.0 research is in git history.
+**Overall confidence:** HIGH on the Panel API contract (read from `remnawave/backend` tag 3.4.11 and `remnawave/node` tag 3.4.6), MEDIUM on the container build and SELinux behaviour (not yet run on an enforcing VM).
 
-> Headline surprise: **Rocky 10.3 ships Podman 6.1.4**, not 5.x. Podman 6 removed slirp4netns, CNI, iptables, BoltDB and cgroups v1, and changed the `podman quadlet` on-disk layout. Older EL10 minors (10.0-10.2) carry Podman 5.x. The collection must work on both lines. `containers.podman` >= 1.21.0 is the first release with Podman 6 support.
+## Headline answers
 
-## Recommended Stack
+1. **LDAP library: `python-ldap` 3.4.7 from the EL10 AppStream RPM `python3-ldap`.** No pip, no EPEL.
+2. **Packaging: a small local container image, built on the Panel host by a Quadlet `.build` unit** from the Rocky 10 minimal base plus `microdnf install python3 python3-ldap`. A one-shot `.container` unit runs it, and a `.timer` in the service user's systemd triggers it. Do not run Python on the host.
+3. **Panel API client: plain stdlib `urllib` in the sync script.** The `plugins/module_utils/remnawave.py` code imports `ansible.module_utils` and cannot be reused inside the container. Share the contract knowledge, not the file.
+4. **Remnawave 3.4.x has NO native per-squad or per-user routing.** An internal squad is only `{uuid, name, tags, inbounds[]}` (`libs/contract/models/internal-squad.schema.ts`), a set of inbounds that its members may use. Per-user LAN routing must be done with Xray `routing.rules[].user`, as planned.
+5. **Xray routing `user` = Remnawave `username`.** The node's `handler.service.ts` passes `item.username` into `xtls-sdk` `addVlessUser({tag, username, ...})`, and that value becomes the inbound client email. Routing rules therefore match the Panel username, not the Panel `email` field. This ties the AD-to-username mapping to routing correctness.
+6. **Changing routing rules means changing the config profile, and that restarts Xray on every node that uses it.** Group membership changes therefore have a connection cost. Section "Critical integration constraint" below.
 
-### Control node (where `ansible-playbook` runs)
+## Recommended additions
 
-| Technology | Version (verified) | Purpose | Why | Confidence |
-|------------|--------------------|---------|-----|------------|
-| ansible-core | **2.21.x primary, 2.22 (GA Nov 2026, latest tag v2.22.0) also tested** | Engine | Molecule supports only N/N-1 Ansible = 2.22/2.21. 2.21 runs on Python 3.12-3.14 (works on an EL10 control node, Python 3.12). 2.22 needs controller Python >= 3.13. Target-side Python 3.12 on EL10 is supported by both. | HIGH |
-| `requires_ansible` in galaxy/meta | `>=2.20.0` | Collection floor | 2.20 is in security-only support until 2 Nov 2026 and EOL May 2027. Do not claim older cores; do not test them. | MEDIUM |
-| Python (controller) | 3.12 (2.21) / 3.13 (2.22) | | Constraint above | HIGH |
+### Sync service runtime (Panel host, service user)
 
-### Target host packages (EL10, installed by roles via dnf)
+| Technology | Version | Purpose | Why | Confidence |
+|---|---|---|---|---|
+| `python3` (container) | 3.12 (EL10 AppStream) | Sync script runtime | Same major as the host target Python. No venv, no pip, no compile step. | HIGH |
+| `python-ldap` via RPM `python3-ldap` | **3.4.7-1.el10** (Rocky 10 AppStream; PyPI latest is 3.4.8, 2026-09-16, ignore) | LDAPS client | See comparison below. Supported by the distro (security updates through dnf-automatic), links libldap with OpenSSL, supports the paged-results control and `OPT_X_TLS_CACERTFILE`. | HIGH |
+| `openldap` | 2.6.13-1.el10 (dependency, pulled in automatically) | libldap | Not added explicitly. `openldap-clients` (`ldapsearch`) is useful only inside a debug shell; do not install it in the image by default. | HIGH |
+| Base image `docker.io/rockylinux/rockylinux` | **`10.3.20261112.0-minimal`** (pin the dated tag; `10-minimal` also exists, last updated 2026-11-16) | Image base for the sync container | The project already uses Rocky as the container-tier base. The minimal image has `microdnf`. Any host distro (Alma/Oracle) can run it, because the userland is the container's. Make image and tag role variables. | MEDIUM (microdnf presence in this tag not executed here; verify in the first build) |
+| Quadlet `.build` unit | Podman >= 5.4 (project floor; `.build` units are in current Quadlet docs, keys `File=`, `SetWorkingDirectory=`, `ImageTag=`, `Pull=`) | Build `localhost/xvpn-ad-sync:<tag>` on the Panel host | Avoids a registry, a CI image pipeline and a new trust anchor. `Image=xvpn-ad-sync.build` in the `.container` creates the ordering dependency. | MEDIUM (verify on a rootless run; docs do not state rootless explicitly, but rootless Quadlet is the normal use) |
+| `.container` with `[Service] Type=oneshot` + `.timer` | systemd user units, `OnCalendar=` role variable, `Persistent=true`, `RandomizedDelaySec` | Periodic sync | A timer-activated one-shot container needs no resident process. Keep `Network=host` (as Traefik does on this host) so `127.0.0.1:3000` is reachable and LDAPS egress uses the host resolver. `TimeoutStartSec` generous (first build). `AutoUpdate=` off. | HIGH |
+| Podman `Secret=` | core | AD bind password | `Secret=xvpn-ad-bind,type=env,target=LDAP_BIND_PASSWORD`. Never put it in the unit or env file. Create the secret with `containers.podman.podman_secret` (`no_log`). | HIGH |
 
-| Package | Version on Rocky 10.3 (verified from mirror) | Purpose | Notes |
-|---------|-----------------------------------------------|---------|-------|
-| podman | 6.1.4 (10.3); 5.x on 10.0-10.2 | Runtime + Quadlet generator | Declare min supported `podman >= 5.4`; assert via `podman --version` pre-task. |
-| netavark / aardvark-dns | 2.1.0 | Container networking + name resolution | Only supported backend (CNI gone in Podman 6 and unsupported in RHEL 10). |
-| passt (+ passt-selinux) | 0^20260728 | **pasta** rootless networking | Only rootless net stack on EL10/Podman 6. Preserves client source IP (unlike slirp4netns). |
-| container-selinux | 2.250.0 | SELinux policy for `container_t` | Required; do not touch policy modules unless an AVC proves it necessary. |
-| crun | 1.30.1 | OCI runtime | Default; cgroups v2 only. |
-| firewalld | 2.4.3 | Host firewall | nftables backend (Podman 6 dropped iptables, EL10 is nftables-native). |
-| python3-libselinux, python3-policycoreutils | 3.11 | Required by `ansible.posix.seboolean`/`selinux`/`sefcontext` on the target | Python 3.12 on target; install before using those modules. |
-| fail2ban (EPEL 10) | 1.1.0 | Hardening | Needs `epel-release`; use `fail2ban-firewalld` + `fail2ban-selinux`. |
-| dnf-automatic (BaseOS) | 4.20 | Automatic security updates | Configure `upgrade_type = security`; no extra repo. |
+### LDAP library decision
 
-### Container images (pin exact tags; every tag is a role variable)
+| Criterion | python-ldap 3.4.7 (recommended) | ldap3 2.9.1 | `ldapsearch` CLI (stdlib + subprocess) |
+|---|---|---|---|
+| EL10 packaging | AppStream `python3-ldap` | EPEL 10 `python3-ldap3` only | AppStream `openldap-clients` |
+| Upstream activity | Active (3.4.8 on 2026-09-16) | **Last release 2021-07-18**, unmaintained | Active (openldap 2.6.13) |
+| TLS stack | libldap + OpenSSL (system trust bundle, `LDAPTLS_CACERT` or option) | Python `ssl` | libldap |
+| Paging (AD MaxPageSize 1000) | `SimplePagedResultsControl` | built-in generator (nice) | `-E pr=1000/noprompt`, LDIF output to parse |
+| Parsing / binary attrs (objectGUID) | Returns bytes, straightforward | Returns typed values | LDIF base64 parsing, easy to get wrong |
+| Needs compile / pip | No (RPM) | No (RPM from EPEL) | No |
+| Extra repo | No | **EPEL 10 required** | No |
 
-| Image | Pinned default (2026-11-23) | Purpose | Notes |
-|-------|------------------------------|---------|-------|
-| `docker.io/remnawave/backend` | **3.4.11** (also `ghcr.io/remnawave/backend`) | Panel API + UI | Floating `:3` and `:latest` exist; never default to them. API contract changes between 3.x minors are possible, so pin and CI-test the pinned version. |
-| `docker.io/remnawave/node` | **3.4.6** (`ghcr.io/remnawave/node`) | Xray-core node (`remnanode`) | Official compose uses `:latest`; pin instead. Backend and node versions are released in lockstep (3.4.x); keep them within the same minor. |
-| `docker.io/remnawave/subscription-page` | **8.0.1** (Docker Hub tags: `8.0.1`, `8.0.0`, `7.2.6`, `latest`, `dev`) | Subscription page | Separate major line from backend. Needs an API token to talk to the Panel. |
-| `docker.io/library/postgres` | **18.4** (what upstream `docker-compose-prod.yml` uses) | Panel DB | PG18 image keeps data under `/var/lib/postgresql` (mount the volume there, NOT `/var/lib/postgresql/data`). `TZ=UTC` mandatory (upstream warns), `shm_size 512mb` equivalent via `ShmSize=`. Do not move to 17/16 without a reason: PG major upgrades are not in-place. |
-| `docker.io/valkey/valkey` | **9-alpine** (Valkey 9.2.0 current) | Redis-compatible cache/queue | Upstream already moved from Redis to Valkey. Run with `--save "" --appendonly no --maxmemory-policy noeviction`. Upstream wires it to the backend over a **unix socket on a shared volume** (`REDIS_SOCKET=/var/run/valkey/valkey.sock`, `--unixsocketperm 777`, `--port 0`); replicate with a named Quadlet `.volume` shared by two containers (SELinux: named volumes are auto-labelled; do NOT use host bind mounts for the socket). |
-| `docker.io/library/traefik` | **v3.7.19** (v3.8.0-rc.3 exists; do not use RC) | Reverse proxy / TLS terminator | See Traefik section. |
-| `docker.io/nginxinc/nginx-unprivileged` | **1.31-alpine** (tag family `1.31.x-alpine`) | Static decoy website behind Traefik | Traefik cannot serve static files itself; needs a tiny backend. Unprivileged variant listens on 8080, fits rootless. Alternative of equal merit: `static-web-server`. |
+Verdict: python-ldap. ldap3 is pleasant but dead upstream and needs EPEL; the CLI route turns a security-sensitive parsing job into LDIF scraping. The existing "stdlib only" rule applies to the Ansible modules that run on the controller or via `delegate_to`, not to a separate containerised service.
 
-### Remnawave runtime contract (verified from upstream `main`: `.env.sample`, `docker-compose-prod.yml`, `libs/contract`)
+Also: **do not use `community.general.ldap_search`/`ldap_entry`** for the sync. They run through Ansible, need python-ldap on the target and make the timer depend on Ansible being run.
 
-**Backend (`remnawave/backend`)** - ports: `APP_PORT=3000` (API+UI), `METRICS_PORT=3001` (`/health`, `/metrics`, basic-auth `METRICS_USER`/`METRICS_PASS`). Bind published ports to `127.0.0.1` only. Required env: `DATABASE_URL=postgresql://user:pass@remnawave-db:5432/db`, `REDIS_SOCKET` (socket path), `APP_SECRET` (replaces older JWT secrets in v3.4; verify per-version in a phase research), `PANEL_DOMAIN`, `FRONT_END_DOMAIN`, `SUB_PUBLIC_DOMAIN` (e.g. `panel.domain.com/api/sub`, must match the public subscription URL), `POSTGRES_USER/PASSWORD/DB`, `API_INSTANCES=1`. Upstream compose sets `nofile 1048576` (use `Ulimit=nofile=1048576:1048576`). Healthcheck: `curl -f http://localhost:3001/health`. Optional: Telegram/webhook vars (expose as free-form `remnawave_panel_extra_env` dict, do not model each one). Swagger/Scalar live at `/backend-tools/swagger` and `/backend-tools/scalar`.
-**Secrets handling:** backend reads plain env, so use Podman secrets (`podman_secret` + Quadlet `Secret=name,type=env,target=VAR`) for `APP_SECRET`, `DATABASE_URL` (as one secret since it embeds the password), `POSTGRES_PASSWORD`, `METRICS_PASS`.
+### LDAPS CA trust
 
-**Node (`remnawave/node`)** - official compose: `network_mode: host`, `cap_add: NET_ADMIN`, `nofile 1048576`, env `NODE_PORT=2222` (Panel-to-node control port; firewall to Panel IP only) and `SECRET_KEY` (obtained from Panel, below). Xray inbound ports (e.g. 443) are defined in the Panel's config profile, not on the node.
+| Concern | Approach |
+|---|---|
+| Source of the CA | Variable `xvpn_ad_sync_ca_file` (controller path) or `xvpn_ad_sync_ca_pem` (inline). Role copies it to `~/.config/xvpn-ad-sync/ad-ca.pem`, mode 0644, owner service user. |
+| Mount | `Volume=<path>/ad-ca.pem:/etc/xvpn-ad-sync/ad-ca.pem:ro,Z`. Private label `Z` on a file only this container uses. Never `z` on a shared dir. |
+| In the script | `ldap.set_option(ldap.OPT_X_TLS_CACERTFILE, path)`, `ldap.set_option(ldap.OPT_X_TLS_REQUIRE_CERT, ldap.OPT_X_TLS_DEMAND)`, then `ldap.set_option(ldap.OPT_X_TLS_NEWCTX, 0)` **last** (python-ldap applies TLS options only on a new context). `OPT_REFERRALS=0` for AD. |
+| Default if no CA given | The image's system bundle (Rocky `ca-certificates`), which suits a public CA or an enterprise CA already in the base. |
+| Forbidden | `OPT_X_TLS_NEVER`, `LDAPTLS_REQCERT=never`, plain `ldap://`, StartTLS downgrade paths. Make LDAPS verification non-optional in `argument_specs`. |
+| Hostname | Connect by the DNS name that is in the AD certificate SAN. If the user supplies an IP, fail the variable validation. |
 
-**Subscription page (`remnawave/subscription-page`)** - `APP_PORT=3010`, `REMNAWAVE_PANEL_URL` (Panel base URL, internal `http://remnawave:3000` or public https), `REMNAWAVE_API_TOKEN`, `CUSTOM_SUB_PREFIX`, `TRUST_PROXY=1` (Express hop count; keep 1 behind Traefik). If the Panel sits behind an auth gate, `CADDY_AUTH_API_TOKEN` sends `X-Api-Key`; not needed with an IP allowlist.
+### AD query shape (for the roadmap, not new packages)
 
-### Quadlet / Podman features to use
+- Bind: dedicated read-only service account, simple bind over LDAPS 636, password via Podman secret.
+- Members of a VPN group including nested groups, enabled accounts only:
+  `(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))(memberOf:1.2.840.113556.1.4.1941:=<group DN>))`.
+  `LDAP_MATCHING_RULE_IN_CHAIN` (1.2.840.113556.1.4.1941) avoids the AD 1500-value `member` range limit. Paged with size 1000.
+- Stable identity key: `objectGUID` (survives renames), display key: `sAMAccountName`.
+- One search per configured group is simpler than one big search plus client-side filtering and gives exact per-squad membership.
 
-| Feature | Use | Notes |
-|---------|-----|-------|
-| `.container`, `.network`, `.volume` | Core | One user-defined `.network` for Panel stack gives aardvark-dns name resolution (`remnawave-db`, `remnawave-redis`). Podman 6: network isolation is on by default; fine for this design. |
-| `.pod` | Not needed for Panel | A pod forces `PublishPort` onto the pod and conflicts with `Network=host`. Use network + named containers; simpler health/restart semantics per service. |
-| `.kube` / `podman kube play` | **Do not use** | Adds a YAML layer and loses per-container Quadlet keys (Secret=, Notify=healthy, HealthCmd). |
-| `.image`, `AutoUpdate=` | `.image` optional; `AutoUpdate=` **off** | Version bumps happen by changing role variables (requirement), not by registry drift. |
-| `Notify=healthy` + `HealthCmd=` | Yes, for Postgres/Valkey/backend | Gives real systemd ordering (`After=`/`Requires=` on `*.service`) equivalent to compose `depends_on: service_healthy`. |
-| `Secret=` | Yes | See above. |
-| `Network=host` (node) | Yes | Rootless host networking egresses from the host netns, so LAN routing/source address and Xray's direct outbounds work. Xray binding 443 needs `net.ipv4.ip_unprivileged_port_start <= 443` (host netns sysctl). |
-| `Network=pasta` | For Traefik (Panel host) | Rootless default on EL10. Preserves real client IP for Traefik access logs/allowlists. |
-| `Pull`/image timeout | Set `TimeoutStartSec=900` in `[Service]` | First start pulls images; default 90 s start timeout kills it (documented pitfall). |
-| Search path | `~/.config/containers/systemd/` of the service user (`containers.podman` `quadlet_dir`) | Podman 6 additionally allows `/usr/share/containers/systemd/users/`; not needed. |
-| `[Install] WantedBy=default.target` | Yes + `loginctl enable-linger <user>` | Without linger, rootless services die at logout and do not start at boot. |
+## Remnawave 3.4.11 API for the sync (verified against `libs/contract` at tag 3.4.11)
 
-### Ansible collections
+Base `/api`, header `Authorization: Bearer <token>`. Existing v1.0 requirements for loopback calls still apply (the bootstrap sends `X-Forwarded-For: 127.0.0.1`, `X-Forwarded-Proto: https`; reuse the same headers in the sync client).
 
-| Collection | Version (Galaxy, verified) | Purpose | Use for |
-|------------|---------------------------|---------|---------|
-| `containers.podman` | **>=1.21.2** (1.21.0 added Podman 6 support; 1.21.1/.2 are idempotency fixes) | Quadlet + secrets + volumes/networks | `podman_container` with `state: quadlet` (`quadlet_dir`, `quadlet_filename`, `quadlet_file_mode`, `quadlet_options` for raw `[Unit]`/`[Service]`/`[Install]` lines), `podman_network`/`podman_volume` (quadlet mode), `podman_secret`, `podman_quadlet`, `podman_image`. |
-| `ansible.posix` | **2.2.2** (`requires_ansible >=2.16`) | `firewalld`, `seboolean`, `sysctl`, `selinux` (assert only), `mount` | Port/rich rules, sysctl.d drop-in for unprivileged ports, SELinux booleans. |
-| `community.general` | **14.0.1** | `sefcontext`, `ini_file`, `systemd_creds*`, misc | Only for what `ansible.builtin` lacks. `sefcontext` for custom file contexts if any are ever needed. |
-| `ansible.builtin` | core | `template`, `uri`, `systemd_service` (`scope: user`), `dnf`, `user`, `command` | Bulk of the work. |
-| `community.postgresql` | **Do not depend on it** (5.1.2 exists) | | Postgres lives in a container with no exposed port; needs psycopg2 on target. Remnawave runs its own migrations. Backups use `podman exec ... pg_dump` from a systemd timer. |
-| `community.crypto` | optional | Generating secrets on controller | Prefer `ansible.builtin.password` lookup / `community.general.random_string` only if needed. |
+| Operation | Endpoint | Notes |
+|---|---|---|
+| List all users (use this) | `GET /api/users/stream?cursor=<nextCursor>&size=1000&tag=AD_SYNC` | Cursor (keyset) pagination: response `{users[], nextCursor, hasMore}`. Filters: `status`, `email`, `tag`, `telegramId`, `externalSquadUuid`. **No username filter.** Max size 1000. |
+| List users (avoid) | `GET /api/users?start=&size=` | Offset paging, `{users, total}`; docs warn the filters use LIKE and hurt the DB. Only as fallback. |
+| Get one | `GET /api/users/by-username/{username}`; `GET /api/users/{id}`; `POST /api/users/resolve` (`id` or `shortUuid` or `username`, exactly one) | |
+| Create | `POST /api/users` | Required: `username` (regex `^[a-zA-Z0-9_-]+$`, **3-36 chars**), `expireAt` (ISO datetime, **required**). Optional: `status`, `description`, `tag` (`^[A-Z0-9_]+$`, max 16, nullable), `email` (nullable), `activeInternalSquads` (uuid[]), `trafficLimitBytes`, `hwidDeviceLimit`, `externalSquadUuid`. |
+| Update | `PATCH /api/users` | Selector in body: `username` **or** `id`. Updatable: `status` (**only `ACTIVE` or `DISABLED`**), `expireAt` (rejected if in the past), `description`, `tag`, `email`, `activeInternalSquads` (full list), others. **`username` is the selector, so a user cannot be renamed via PATCH.** |
+| Disable / enable | `POST /api/users/{id}/actions/disable` and `/actions/enable` (numeric `id`) | Equivalent to PATCH `status`. Re-enable keeps `shortUuid`, so the old subscription link keeps working (matches the "returner gets the old link" requirement). |
+| Delete | `DELETE /api/users/{id}` (numeric `id`, not uuid) | |
+| Bulk | `POST /api/users/bulk/update-squads` `{userIds[1..500], activeInternalSquads[]}`; `POST /api/users/bulk/delete` `{userIds[1..500]}`; `POST /api/internal-squads/{uuid}/bulk-actions/add-many-users` (<=1000 ids); `DELETE .../remove-many-users` | Per-user PATCH is fine at AD scale (hundreds); use bulk only above ~500 changes. |
+| Squads | `GET /api/internal-squads` (existing module `remnawave_internal_squad` already resolves by name) | Sync resolves squad name to uuid once per run. |
 
-**Quadlet authoring decision (opinionated): render `.container` / `.network` / `.volume` files from your own Jinja2 templates with `ansible.builtin.template`**, then `daemon-reload` and start. Reasons: (1) templates are reviewable diffs for community users and `ansible-lint`/`yamllint` stay out of the way; (2) full access to every Quadlet key (`Notify=healthy`, `Secret=`, `Ulimit=`, `Sysctl=`, `AddCapability=`) without waiting on module option parity; (3) deterministic idempotence (`changed` only when file content changes) and no dependency on the container module's `podman inspect`-based comparison that has had recurring idempotency fixes (1.21.1, 1.21.2 are both such fixes); (4) works identically on Podman 5.x and 6.x. Use `containers.podman.podman_secret` (not quadlet-generating) for secrets, since secrets are not Quadlet units. Keep `podman_container state: quadlet` as a documented alternative only. Confidence: MEDIUM-HIGH (design judgment backed by changelog evidence).
+Data model facts that drive the design:
 
-**User-scope systemd from Ansible:** use `ansible.builtin.systemd_service` with `scope: user` and `become_user: <svc_user>`, passing `environment: {XDG_RUNTIME_DIR: /run/user/<uid>}` (and `DBUS_SESSION_BUS_ADDRESS`). Enable linger first (`loginctl enable-linger`, guarded with `creates: /var/lib/systemd/linger/<user>`). Check `systemd --user` is reachable before `daemon-reload`. After writing Quadlet files, validate with `/usr/lib/systemd/system-generators/podman-system-generator --user --dryrun` as a `check_mode`-safe pre-flight task.
+- User identity ids are **numeric** (`id: number`); `uuid` is not a user key in 3.4.x.
+- `email` is `nullable email`, and is **not** the Xray identity. Leave it null in v1.1 (subscription delivery is out of scope).
+- `status` can also become `LIMITED`/`EXPIRED` by the Panel itself. The sync must only ever set `ACTIVE`/`DISABLED` and must set a far-future `expireAt` at creation so the Panel does not expire AD users on its own.
+- **State storage without a database:** use `tag` = `AD_SYNC` (marks sync-managed users, so hand-made admin accounts are never touched) and `description` = `ad:guid=<objectGUID>;off=<ISO8601 disable time>` (deferred-deletion clock). The sync is then stateless and survives container rebuilds.
+- `activeInternalSquads` in PATCH is a **replace**, not an add. That matches "exact membership", but the sync must then own the user's whole squad set (including any base access squad), so the AD-group-to-squad map must include a base squad.
 
-### Traefik v3.7 fit assessment (answers the PROJECT.md "verify" question)
+### API token for the sync
 
-**Verdict: YES for both roles, with one structural caveat (loopback TCP, not unix socket).** Confidence: MEDIUM-HIGH for ACME/entrypoint behavior (core documented Traefik features); MEDIUM for the Xray-fallback integration (assembled from Xray Reality docs + Traefik semantics, must be proven in the first Node phase).
+3.4.x API tokens have **scopes** (`POST /api/tokens` accepts `scopes: string[]`, default `["*"]`; `GET /api/tokens/scopes` returns the catalogue; token creation itself needs an admin JWT). Scope keys are `<resource>:<slug>`, `<resource>:*`, `<resource>:read|write` (`libs/contract/constants/scopes/scope.ts`). The v1.0 bootstrap creates a `["*"]` token. Recommendation: create a **second, least-privilege token** for the sync (`users:*` plus read on internal squads) with its own file under the service user and a role variable for the name and lifetime. Exact scope strings must be read from `GET /api/tokens/scopes` in the first plan (the resource names are inferred from controller names `users` / `internal-squads`, MEDIUM). If this proves awkward, fall back to the existing token and record the decision.
 
-- **Panel host:** Traefik `:80` entrypoint (`web`) + `:443` (`websecure`); `certificatesResolvers.le.acme.httpChallenge.entryPoint=web`; `storage` JSON `0600` on a persistent volume. File provider (dynamic config rendered by Ansible) for routers: `panel.<domain>` -> `http://host:3000`, `sub.<domain>` -> `:3010`. **Do not mount the Podman socket or use the Docker/Podman provider** (rootless socket mount under SELinux is a privilege and labelling problem for no benefit). Panel protection via Traefik `ipAllowList` middleware (primary, LAN/admin CIDRs) and/or a secret-path/cookie rule (`HeaderRegexp` on Cookie or `ForwardAuth`). Backend needs forwarded headers (`X-Forwarded-Proto: https`, `X-Forwarded-For`); Traefik sets these by default.
-- **Node host (self-steal):** Xray owns `:443` (Network=host). Traefik on the same host listens on **`:80` for HTTP-01** and on a **loopback-only TLS entrypoint, e.g. `127.0.0.1:8443`**, holding the real Let's Encrypt cert for the node's domain, routing to the nginx-unprivileged decoy. Reality `target` (alias `dest`; Xray renamed it, both accepted) = `127.0.0.1:8443`, `serverNames` = [node domain]. Traefik supports TLS 1.3 + h2 by default, which Reality requires of the target. Optional `xver: 1` plus `entryPoints.<name>.proxyPolicy`/`proxyProtocol.trustedIPs=127.0.0.1/32` to pass real client IPs; default to `xver: 0` (fewer moving parts), expose as variable.
-- **Caveat:** Traefik entrypoints are TCP/UDP listeners. Popular self-steal guides use nginx/Caddy on a **unix socket** (`/dev/shm/nginx.sock`, `xver:1`); I found no evidence Traefik can do that (LOW confidence it cannot; treat as unsupported). The loopback port approach is functionally equivalent for this threat model; the port must be bound to `127.0.0.1` only (Traefik entrypoint address `127.0.0.1:8443`) and not opened in firewalld. Mark TLS-entrypoint-on-loopback + Xray fallback as the primary spike of the Node phase.
-- **Cert bootstrap ordering on Node:** port 80 must reach Traefik with the node domain's A record pointing at the host before Xray is configured; ACME HTTP-01 does not need 443. Xray can start before the cert exists (fallback just fails until issued), but verify issuance in a task (`wait_for` on `acme.json` content / HTTPS probe through 127.0.0.1:8443 with SNI) before registering the inbound as healthy.
-- **Rootless ports 80/443:** `ansible.posix.sysctl: net.ipv4.ip_unprivileged_port_start=80` written to `/etc/sysctl.d/` (`reload: true`). This is a host-wide relaxation; document it. Alternative (firewalld redirect 80->8080) is worse for HTTP-01 debugging and breaks `Network=host` Xray on 443, so use the sysctl.
-- **Do not use** Traefik v2 (2.11 is the maintenance branch), v3.8 RCs, or the Traefik Hub/Enterprise features. Pin `v3.7.19` (rootless-friendly, official image runs as root inside the userns, which is fine rootless: maps to the unprivileged service user).
+## Critical integration constraint (feeds the roadmap)
 
-### SELinux and firewall (enforcing, no permissive)
+Per-squad LAN rules in Xray look like `{ "type": "field", "user": ["alice", "bob"], "ip": ["10.20.0.0/16"], "outboundTag": "DIRECT" }`, placed after the own BLOCK rule and before the private-range BLOCK. The `user` array is derived from live squad membership, which comes from AD. Consequences:
+
+1. Rules live in the **config profile**, which the existing `remnawave_config_profile` module owns. A membership change means rewriting the profile, and a profile change makes the Panel restart Xray on every node using it (existing code has `mark_apply_pending/apply_pending` for this). **Users on those nodes are disconnected for a few seconds.** Reality clients reconnect automatically, but the design must (a) only write the profile when the computed user lists actually changed (hash/diff), (b) batch all changes into a single write per sync run, (c) keep the sync interval sane (default 15-60 min, not every minute), (d) produce byte-stable, sorted rule output so no-change runs are no-ops.
+2. Two writers (playbook and sync) of one profile is the "do not wipe each other" requirement. Define ownership by **marker**: the playbook owns everything except rules carrying a managed marker (for example a dedicated `ruleTag` value, which Xray rules support, e.g. `xvpn-lan-<squad>`); the sync owns only the marker rules' `user` arrays; the playbook renders the CIDR side and preserves existing `user` arrays when a rule with the same marker is present. Needs a deliberate design/spike phase.
+3. The user name in `user[]` must equal the Remnawave `username`. AD `sAMAccountName` allows dots and short names, Remnawave does not (3-36 chars, `[a-zA-Z0-9_-]`). Fix one deterministic mapping (lowercase, `.` to `_`, reject and report anything invalid or colliding) in the sync and expose it nowhere else.
+4. Deny by default holds structurally: users not listed in any LAN rule fall through to the existing private-range BLOCK. No "default allow" rule is ever added.
+5. Xray `user` rules require the user's email on the inbound client (true for Remnawave-added clients). The e2e must prove a user moved between squads changes reachability after the restart.
+
+If a restart per membership change proves unacceptable in practice, the only alternative is Xray's `RoutingService` gRPC API, which the Remnawave node does not expose. Treat as out of reach for v1.1 (LOW confidence it can be added cleanly).
+
+## Ansible-side additions
+
+| Item | Version | Purpose | Note |
+|---|---|---|---|
+| New role `ad_sync` (or a task set in `panel`) | n/a | Renders Containerfile, script, Quadlet `.build`/`.container`/`.timer`, CA file, secret; creates sync token | Same conventions as `panel`: Quadlet via `template`, `systemd_service scope: user`, linger already set. |
+| `containers.podman` | >=1.21.2 (already required) | `podman_secret` for the bind password | No new collection. |
+| `ansible.builtin.template`, `systemd_service` | core | Units, timer | No new collection. |
+| `argument_specs` for `xvpn_ad_sync_*` | n/a | URL/hostname, bind DN, base DN, group DN to squad name map, disable-delete days, schedule, CA, image/tag | Validate: ldaps scheme only, no empty map, delete days >= 1, dry-run boolean (`xvpn_ad_sync_dry_run`, default false). |
+| Python unit tests (stdlib `unittest`, as existing modules) | n/a | Sync diff logic, username mapping, rule-ownership merge, against a fake Panel and a fake LDAP source | Keep the LDAP access behind a thin interface so tests need no AD. |
+| Molecule AD test double | optional | `samba-ad-dc` or OpenLDAP with `memberOf` overlay is possible but heavy | MEDIUM/LOW: for CI prefer a fake LDAP layer in unit tests plus one VM-tier scenario with a small OpenLDAP LDAPS container; do not stand up a full Samba AD. Flag for phase research. |
+
+Everything else (Podman, Traefik, SELinux handling, firewalld) is unchanged. The sync adds **no listening port, no firewall rule, no new Traefik route.**
+
+## SELinux and runtime notes for the new container
 
 | Concern | Approach | Confidence |
-|---------|----------|------------|
-| Bind mounts of config/ACME storage | `Volume=host:ctr:Z` (private label) for single-container paths, `:z` when shared | HIGH |
-| Named volumes (PG data, valkey socket) | Quadlet `.volume`; auto-labelled by Podman; no manual `semanage fcontext` | HIGH |
-| Containers connecting to non-standard ports (backend -> node `:2222`, Xray outbound to arbitrary LAN ports) | Likely requires `ansible.posix.seboolean: container_connect_any=on persistent=true` for the node and panel service hosts | MEDIUM: must be proven by AVC (`ausearch -m avc`) in an enforcing VM; this is the single most likely SELinux blocker |
-| Xray binding 443 as `container_t` | Possibly allowed (http_port_t); if denied, prefer boolean over custom module | LOW, flag for phase research |
-| `SecurityLabelDisable=true`, `--privileged`, `setenforce 0` | **Forbidden** (project constraint) | HIGH |
-| firewalld | `ansible.posix.firewalld` with `permanent: true, immediate: true, state: enabled`; Panel host: 80/443 public, SSH; Node host: 80/tcp, 443/tcp+udp as needed, **2222/tcp via rich rule limited to Panel IP**; never open 3000/3001/3010/8443 | HIGH |
-| SSH | `sshd_config.d` drop-in, `ansible.builtin.template` + `validate: sshd -t -f %s` | HIGH |
+|---|---|---|
+| Build in rootless | `.build` runs `podman build` as the service user; needs outbound HTTPS to the Rocky mirror at build time (document; allow mirror override variable) | MEDIUM |
+| Outbound LDAPS 636 from `container_t` | Not expected to need a boolean; confirm with `ausearch -m avc` on the VM tier. If denied, escalate with the same `checkpoint:decision` rule as v1.0 instead of silently enabling `container_connect_any` | MEDIUM |
+| Loopback to Panel `127.0.0.1:3000` | Works with `Network=host` as Traefik already does | HIGH |
+| Secrets/CA files | `Secret=` for password, `:ro,Z` for CA | HIGH |
+| Failure alerting | Reuse the v1.0 `notify` role OnFailure hook on the sync service | HIGH |
 
-### Panel API from Ansible (verified against `remnawave/backend` `libs/contract`)
+## What NOT to add
 
-Use **`ansible.builtin.uri`** only; no third-party Remnawave collection exists/needed. Base path `/api`. Auth is two-stage:
+| Do not add | Why |
+|---|---|
+| `ldap3` or pip/PyPI packages at all | Unmaintained since 2021, EPEL-only, and pip-at-build adds supply-chain and mirror risk. |
+| `sssd` / `realmd` / domain join / Kerberos | A read-only LDAPS bind is enough; joining the Panel host to AD widens the attack surface and the SELinux/PAM scope. |
+| Host-level Python venv or host-installed `python3-ldap` | Pollutes the host, breaks the "everything rootless in Quadlet" model, no isolation. |
+| `community.general` LDAP modules, `community.postgresql` | Wrong layer; sync must run without Ansible. |
+| A database/state file for the sync | `tag` + `description` on the Panel user is enough and is rebuild-safe. |
+| `requests`, `pydantic`, `httpx` in the image | stdlib `urllib` + `json` suffice; fewer RPMs, smaller CVE surface. |
+| Remnawave `externalSquad`, Telegram/OAuth, subscription delivery | Out of scope for v1.1. |
+| A second Xray inbound per squad | Violates the single-443-inbound decision (Phase 4 D-01). |
+| Reusing the full-scope `["*"]` token | Prefer a scoped sync token; fall back only with a recorded decision. |
+| `podman-auto-update` for the sync image | Image tag changes only by variable, same policy as v1.0. |
 
-1. **Bootstrap (first run only):** `GET /api/auth/status`; if no admin, `POST /api/auth/register` `{username, password}` (password >= 24 chars with upper/lower/digit) -> `response.accessToken` (JWT). Else `POST /api/auth/login`.
-2. **Mint a long-lived API token:** `POST /api/tokens` `{name, expiresInDays, scopes}` (default scope `["*"]`). This endpoint is **forbidden with an API key; JWT only**. Response `response.token`. Store it on the controller (vault/lookup) and reuse as `Authorization: Bearer <token>`. Tokens have expiry, so the role should detect 401 and re-mint. Same token feeds the subscription-page `REMNAWAVE_API_TOKEN`.
-3. **Node registration flow:** `GET /api/keygen` -> `response.secretKey` (this is the node `SECRET_KEY`; Panel-wide, one value for all nodes); `POST /api/config-profiles` (Xray JSON + name) -> get UUID, `GET /api/config-profiles/{uuid}/inbounds` -> inbound UUIDs; `POST /api/nodes` `{name, address, port: 2222, configProfile:{activeConfigProfileUuid, activeInbounds:[uuid]}, countryCode, ...}`; `POST /api/internal-squads` for the LAN squad (squad <-> inbounds mapping; users are added via `/api/internal-squads/{uuid}/bulk-actions/add-users`); `POST /api/hosts` for client-facing host entries.
-4. **Idempotency pattern:** `GET` list -> match by `name` (`selectattr`/`json_query`-free `selectattr`) -> `POST` if absent, `PATCH` if differing (compare only owned fields), `changed_when` explicitly; `status_code: [200, 201]`; `no_log: true` on anything carrying tokens/keys; `validate_certs` default true. Wrap in an `include_tasks` per resource.
-5. **Reachability:** if the Panel is IP-allowlisted or on a hidden path, run API tasks `delegate_to` the Panel host against `http://127.0.0.1:3000` (add `X-Forwarded-Proto: https` and `X-Forwarded-For: 127.0.0.1` headers: Remnawave expects to be behind an HTTPS reverse proxy; verify exact behavior per version, MEDIUM) rather than punching the allowlist for the controller.
-6. **Contract drift:** the API surface is versioned with the backend (3.4.x). Pin the backend tag and keep an API smoke test (Molecule verify) per pinned version. `@remnawave/backend-contract` (npm) and `/backend-tools/swagger` are the schema sources of truth.
+## Open items for phase-level research
 
-### Development / test tooling
-
-| Tool | Version (PyPI, verified) | Purpose | Notes |
-|------|---------------------------|---------|-------|
-| molecule | **26.11.0** (calver; requires Python >= 3.11) | Scenario runner | Latest Ansible N/N-1 only. |
-| molecule-plugins | **26.11.0** with extras `[podman]` and `[vagrant]` | Drivers | Drivers live in `molecule-plugins`; install extras per driver. Do not also install old standalone `molecule-podman` (duplicate entry points break Molecule). |
-| ansible-lint | **26.11.0** | Lint | Profile `production`; Same calver stream as Molecule. |
-| yamllint | 1.38.0 | YAML lint | |
-| pytest-testinfra | 10.2.2 | Optional verifiers | Prefer `ansible.builtin.assert` + `uri`/`command` verifiers (fewer deps); testinfra optional. |
-
-**Test strategy (two tiers; opinionated):**
-
-- **Tier 1: lint + Molecule `podman` driver, on GitHub-hosted `ubuntu-24.04` runners.** Platform image `docker.io/rockylinux/rockylinux:10-ubi-init` (or `geerlingguy/docker-rockylinux10-ansible:latest`, rebuilt 2026-11-22), `systemd: true`/`privileged` for systemd-as-PID1. Use this for: templates render, package/sysctl/firewalld-offline logic, Quadlet files pass `podman-system-generator --dryrun`, idempotence (`changed=0` on second converge), variable validation. **Limits:** the container shares the runner's kernel with SELinux not enforcing on Ubuntu, so SELinux and real nested rootless Podman with `systemd --user` cannot be asserted here. Nested rootless Podman in a privileged container is possible but fragile (needs `/dev/fuse`, subuid/subgid, linger). LOW confidence that it is stable; do not make it the gate.
-- **Tier 2: real VM with SELinux enforcing, Molecule `vagrant` driver (libvirt) using box `almalinux/10`** (Vagrant Cloud libvirt box current at 10.2.20260914; `rockylinux/10` box is stale at 2025-06, so use AlmaLinux for the VM tier and run the same role on Rocky via a nightly cloud-image job). GitHub-hosted Linux runners expose `/dev/kvm`, so libvirt works; slower (~10+ min), run on PR to main/nightly, not every push. This tier is the only one that validates the actual requirements: SELinux enforcing, rootless Podman 6 + `systemd --user` + linger, pasta, ports 80/443 sysctl, firewalld. Multi-host scenario (Panel VM + Node VM) enables the full API registration flow end-to-end. MEDIUM confidence (components exist; end-to-end integration unverified); phase research flag.
-- Mock Let's Encrypt in CI with **Pebble** (HTTP-01 capable) via Traefik `caServer` override so CI never hits production ACME rate limits. MEDIUM.
-- Matrix: ansible-core {2.21, 2.22}; Rocky/Alma {10 current}. Add Podman 5.x only if an older EL10 minor image is retained.
-
-## Alternatives Considered
-
-| Category | Recommended | Alternative | Why Not |
-|----------|-------------|-------------|---------|
-| Quadlet authoring | `template` rendering `.container` files | `containers.podman.podman_container state: quadlet` | Option-parity lag, repeated idempotency bugfixes, harder to express `Notify=healthy`/`Secret=`; keep as documented alternative. |
-| Orchestration | Individual `.container` + `.network` | `.pod` / `.kube` / podman-compose | Pod forbids PublishPort with host net; kube/compose lose Quadlet-native systemd semantics. |
-| Reverse proxy | Traefik v3.7 (project constraint) | Caddy / nginx (what upstream Remnawave docs and most self-steal guides use) | Both have simpler unix-socket + auto-HTTPS stories. Traefik stays because the user mandated it and it works via loopback TCP; reopen the decision only if the Node-phase spike fails. |
-| Self-steal target | `127.0.0.1:8443` TCP | unix socket | Traefik lacks unix-socket entrypoints (LOW-confidence claim). |
-| Redis | Valkey 9 | Redis 7/8 | Upstream moved to Valkey; licence-clean on EL10. |
-| Postgres access | `podman exec pg_dump` | `community.postgresql` | Needs published port + psycopg2; unnecessary. |
-| Rootless net | pasta (default) | slirp4netns | Removed in Podman 6; deprecated on RHEL 10. |
-| Node network | `Network=host` | pasta + published ports | Xray's dynamic inbounds are defined in the Panel, so published ports would have to track config; host net also gives straightforward LAN egress. Trade-off: NET_ADMIN is only scoped to the userns in rootless; verify what node features need it (see PITFALLS). |
-| Test driver | podman + vagrant-libvirt tiers | docker driver, delegated-only | Docker is out of scope; delegated gives no managed lifecycle. |
-| Image updates | Variable pin, `AutoUpdate=` off | `podman-auto-update` timer | Requirement: controlled version bumps. |
-| Ansible target | EL10 only | EL9 / Debian | Out of scope. |
-
-## Installation
-
-```bash
-# Controller (Python 3.12+, ideally a venv / pipx)
-python3 -m venv .venv && . .venv/bin/activate
-pip install "ansible-core>=2.21,<2.23" \
-            "molecule==26.11.0" "molecule-plugins[podman,vagrant]==26.11.0" \
-            "ansible-lint==26.11.0" yamllint
-
-# Collection dependencies (galaxy.yml `dependencies` + requirements.yml)
-ansible-galaxy collection install \
-  "containers.podman:>=1.21.2" \
-  "ansible.posix:>=2.2.2" \
-  "community.general:>=14.0.1"
-
-# CI VM tier only (ubuntu-24.04 runner)
-sudo apt-get install -y qemu-kvm libvirt-daemon-system libvirt-dev vagrant
-vagrant plugin install vagrant-libvirt
-```
-
-Target hosts (done by the roles, not by hand):
-
-```bash
-dnf install -y podman passt passt-selinux container-selinux firewalld \
-   python3-libselinux python3-policycoreutils dnf-automatic
-dnf install -y epel-release && dnf install -y fail2ban fail2ban-firewalld fail2ban-selinux
-```
-
-## Open Items for Phase-Level Research
-
-1. Rootless Xray (`container_t`) binding 443 and connecting to arbitrary LAN ports on SELinux enforcing: required booleans (`container_connect_any`), AVC proof (Node phase).
-2. What the node actually needs `NET_ADMIN` for (rootless caps are userns-scoped; Xray core does not need it for plain VLESS+Reality; likely torrent-blocker/nft features) and whether dropping it is safe.
-3. Traefik loopback TLS entrypoint as Reality `target`: confirm handshake behavior, ALPN/h2, optional PROXY protocol, and ACME HTTP-01 with Xray holding 443 (Node phase spike).
-4. Backend 3.4.x exact env set (`APP_SECRET`, TCP vs socket Redis fallback), reverse-proxy header requirements, API-token scope names (`GET /api/tokens/scopes`).
-5. Podman 5.x vs 6.x differences visible to Quadlet files across EL10.0-10.3 (min supported version decision).
-6. Vagrant-libvirt on GitHub runners + Molecule vagrant driver two-VM scenario wiring; Pebble integration.
+1. Exact scope strings from `GET /api/tokens/scopes` on 3.4.11; confirm a `users:*` plus squad read token can do every call above.
+2. Confirm on a live Panel that disabling a user removes them from Xray on nodes immediately (node `remove-user` handler exists), and that deleting after N days needs no extra node step.
+3. Spike the Xray rule shape and the config-profile write path: marker/`ruleTag` ownership, restart cost, behaviour with 0 users in a squad (omit the rule or use an empty `user`; an empty `user` array must never match everyone; verify on Xray 26.11.9).
+4. `.build` + `Type=oneshot` `.container` + `.timer` in rootless on Alma/Rocky/Oracle 10 under SELinux enforcing; microdnf availability in the pinned Rocky minimal tag.
+5. AD test fixture for CI (OpenLDAP LDAPS with memberOf and nested groups vs fakes).
+6. Whether `description` has any server-side length limit (none in contract; test with a realistic marker).
 
 ## Sources
 
-- GitHub releases/tags API (queried 2026-11-23): remnawave/backend 3.4.11, remnawave/node 3.4.6, remnawave/subscription-page 8.0.1, traefik/traefik v3.7.19 (v3.8.0-rc.3 pre-release), ansible/ansible v2.22.0, ansible/molecule v26.11.0, ansible/ansible-lint v26.11.0, valkey-io/valkey 9.2.0, podman v6.2.0 / 5.8.10 (repo moved to `podman-container-tools/podman`) - HIGH
-- Upstream Remnawave files (raw GitHub `main`): `backend/.env.sample`, `backend/docker-compose-prod.yml`, `node/docker-compose-prod.yml`, `subscription-page/docker-compose-prod.yml` + `.env.sample`, `backend/libs/contract/**` (auth, api-tokens, keygen, nodes, config-profiles, internal-squads, hosts routes and schemas) - HIGH
-- Podman v6.0.0 release notes (breaking changes list): https://github.com/podman-container-tools/podman/releases/tag/v6.0.0 - HIGH
-- Rocky Linux 10 mirror package listings (podman 6.1.4, passt, netavark 2.1.0, crun 1.30.1, container-selinux 2.250.0, firewalld 2.4.3, dnf-automatic, python 3.12.16) and EPEL 10 (fail2ban 1.1.0): dl.rockylinux.org, dl.fedoraproject.org - HIGH
-- containers.podman CHANGELOG + `podman_container` module docs (Quadlet options): https://github.com/containers/ansible-podman-collections - HIGH
-- Galaxy API: containers.podman 1.21.2, ansible.posix 2.2.2, community.general 14.0.1, community.postgresql 5.1.2 - HIGH
-- Ansible release/maintenance table (core 2.20/2.21/2.22 support windows and Python ranges): https://docs.ansible.com/ansible/devel/reference_appendices/release_and_maintenance.html - HIGH
-- Podman Quadlet man page (v6.0.2): https://docs.podman.io/en/v6.0.2/markdown/podman-systemd.unit.5.html - HIGH
-- PyPI (molecule, molecule-plugins, ansible-lint, yamllint, pytest-testinfra versions) - HIGH
-- Docker Hub tag listings (traefik, valkey, nginx-unprivileged, rockylinux, geerlingguy image) and Vagrant Cloud box API (almalinux/10 libvirt 10.2.20260914; rockylinux/10 stale) - HIGH
-- Xray Reality docs https://xtls.github.io/en/config/transports/reality.html and community self-steal guides (unix-socket + xver pattern) - MEDIUM
-- Traefik loopback-TLS/ACME/unix-socket-entrypoint conclusions: from documented Traefik behavior and absence of evidence of unix-socket entrypoints - MEDIUM/LOW; verify in spike
-- SELinux boolean (`container_connect_any`) and nested rootless-Podman-in-Molecule feasibility: practitioner knowledge, not verified in this session - LOW/MEDIUM
+- `remnawave/backend` tag 3.4.11 (released 2026-11-14), `libs/contract`: `commands/users/{create-user,update-user,delete-user,get-users,get-users-stream,resolve-user}.command.ts`, `commands/users/actions/{enable,disable}-user.command.ts`, `commands/users/bulk/*`, `commands/internal-squads/bulk-actions/*`, `commands/api-tokens/{create,get-scopes}.command.ts`, `api/controllers/{users,internal-squads}.ts`, `api/routes.ts`, `models/{users,extended-users,internal-squad,base-internal-squad,tanstack-query}.schema.ts`, `constants/{scopes,users/status,endpoint-details}` - HIGH
+- `remnawave/node` tag 3.4.6: `libs/contract/commands/handler/add-user.command.ts`, `src/modules/handler/handler.service.ts` (username passed to xtls-sdk as the user identity) - HIGH for the call shape, MEDIUM that the SDK maps `username` to the Xray `email` field (verify with a routing e2e)
+- PyPI JSON: python-ldap 3.4.8 (2026-09-16, requires Python >=3.6), ldap3 2.9.1 (2021-07-18) - HIGH
+- Rocky 10 mirror package listings: `python3-ldap-3.4.7-1.el10`, `openldap-2.6.13-1.el10`, `openssl-libs-3.5.9`; EPEL 10: `python3-ldap3-2.9.1-10.el10_0` - HIGH
+- Docker Hub tags for `rockylinux/rockylinux` (`10.3.20261112.0-minimal`, `10-minimal`) - HIGH
+- Podman Quadlet `.build` unit docs https://docs.podman.io/en/latest/markdown/podman-build.unit.5.html - MEDIUM (rootless use implied, not stated)
+- Xray routing `user` matcher (email list), Xray docs https://xtls.github.io/en/config/routing.html and the VLESS reverse example https://xtls.github.io/en/document/level-2/vless_reverse.html - MEDIUM
+- Remnawave docs on squads/routing https://docs.rw/learn-en/server-routing (squads only select inbounds; no per-user routing) - MEDIUM
+- Existing repo: `roles/panel/tasks/bootstrap.yml` (token creation with `scopes: ["*"]`), `plugins/module_utils/remnawave.py` (ansible-bound client) - HIGH

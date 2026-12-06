@@ -1,157 +1,251 @@
-# Feature Landscape
+# Feature Landscape: milestone v1.1 (per-squad LAN + AD sync)
 
-**Domain:** Ansible collection deploying Remnawave Panel/Node (VLESS Reality self-steal, LAN egress) on EL10, rootless Podman + Quadlet, SELinux enforcing, Traefik
-**Researched:** 2026-11-23
-**Overall confidence:** MEDIUM (landscape from web search snippets plus domain knowledge; Remnawave API endpoint names should be verified against the live OpenAPI/Swagger of the pinned Panel version in phase research)
+**Domain:** group-based network ACL on a proxy/VPN node + directory (AD/LDAP) to VPN-panel user provisioning
+**Researched:** 2026-12-06
+**Scope:** only NEW features of v1.1. v1.0 research is superseded (see git history).
+**Overall confidence:** MEDIUM-HIGH. Remnawave user contract verified from upstream `libs/contract` (HIGH). AD/LDAP behaviour is well-established practitioner knowledge (HIGH for LDAP matching rule/UAC bits, MEDIUM for "what users expect"). Xray `user` routing-matcher semantics for Remnawave client emails need a spike (MEDIUM).
 
-## Competitive Landscape (what exists)
+## How this domain normally works (mental model)
 
-| Project | Type | What it covers | Gaps vs this project |
-|---------|------|----------------|----------------------|
-| [ryabkov82/vff-remnawave-auto](https://github.com/ryabkov82/vff-remnawave-auto) | Ansible | Panel, nodes, subscription page, Marzban migration, node registration by fetching key from Panel API (Makefile target), node disable/delete roles | Docker based, Debian/Ubuntu oriented, RU docs, not a packaged collection |
-| [iphizic/remna-playbook](https://github.com/iphizic/remna-playbook) | Ansible | Simple install playbook, venv + Galaxy requirements, prep playbook builds inventory | Basic, install only |
-| [eGamesAPI/remnawave-reverse-proxy](https://github.com/eGamesAPI/remnawave-reverse-proxy) | Bash installer | Panel + Node + NGINX/Xray, selfsteal node creation and panel integration, cookie-secret panel protection (URL param sets cookie; else 404/blank), Cloudflare cert auto-renew, UFW, BBR, warns on proxied selfsteal domain | Not idempotent, imperative, not infrastructure-as-code, project self-describes as educational |
-| [DigneZzZ/remnawave-scripts](https://github.com/DigneZzZ/remnawave-scripts) | Bash | One-command Panel/Node install, scheduled backup (Telegram/S3, retention, age encryption), selective restore (restore marked beta) | Imperative |
-| Official docs (docs.rw) | Docs | docker compose for Panel/Node, reverse proxy guides (nginx, angie), tinyauth for nginx, recommendation to firewall node port to Panel IP only | No automation |
-| Marzban / 3x-ui Ansible roles | Ansible | Install + config templating, mostly Docker/systemd, no API-driven registration | Different product |
+- **Group-based access in VPN/ZTNA products** (Tailscale ACL groups, OpenVPN Access Server groups, Pritunl orgs/routes, Cisco/Fortinet group policies): identity -> group(s) -> allowed destination CIDRs. Evaluation is **first-match / union of allows, implicit deny**. A user in N groups gets the **union** of their allowed networks; nobody expects intersection. Deny-by-default is the universal baseline.
+- **Directory sync into a VPN/SSO panel** (Keycloak LDAP federation, Authentik/Authelia LDAP sources, Pritunl/Netbird/Zitadel/Tailscale SCIM, Grafana/GitLab LDAP sync): a periodic job reads a **scoped set of groups**, resolves members, creates missing users, updates group membership **exactly**, and **deactivates before deleting**. Mature tools always have: a dry-run, an ownership boundary, a "do not wipe on empty result" guard, and logging of every change. Immediate disable on leave + delayed delete is the standard offboarding pattern (soft delete / grace period).
 
-Key observation: no existing project combines (a) rootless Podman/Quadlet, (b) SELinux enforcing, (c) declarative, idempotent Panel-API-driven resource management (config profiles, nodes, hosts, squads), (d) Molecule/CI. This is the white space.
+## Existing v1.0 capabilities this milestone builds on (dependencies)
 
-## Table Stakes
+| Existing | Where | Used by |
+|----------|-------|---------|
+| `xvpn_node_squads` exact membership (`prune_except`) | node role, `remnawave_internal_squad` module | squad exists on Panel before rules/sync reference it |
+| `xvpn_node_lan_cidrs`, `xvpn_node_lan_dns` single-set LAN + LAN DNS | node role defaults/argument_specs, `config-profile.json.j2` | Mode A kept; Mode B (squad) is mutually exclusive with it |
+| Own-address BLOCK as first routing rule, `IPIfNonMatch` + `routeOnly` | config-profile template | per-user LAN rules must be inserted AFTER the BLOCK rule, never before |
+| `remnawave_*` modules (stdlib, fake-Panel unit tests), `delegate_to` Panel host, token never leaves host | `plugins/modules`, `module_utils/remnawave.py` | new user module(s) / sync script reuse the client; need NEW: users create/update/enable/disable/delete/get/list |
+| `notify` role webhook + `OnFailure` hook | roles/notify | sync failure + summary reporting |
+| Rootless Podman/Quadlet + systemd user units + timers (backup) | roles/panel, roles/backup | sync service = rootless unit + timer on Panel host |
+| Panel API on 127.0.0.1 | panel/edge | sync talks to loopback; AD over LDAPS outbound only |
 
-Features users expect. Missing means the collection feels incomplete versus existing scripts/roles.
+## Remnawave user contract (verified, upstream `libs/contract/commands/users/create-user.command.ts`)
 
-| Feature | Why Expected | Complexity | Notes |
+| Field | Constraint | Consequence for sync |
+|-------|-----------|----------------------|
+| `username` | required, 3-36 chars, `^[a-zA-Z0-9_-]+$` | sAMAccountName/UPN need normalisation; `.`, `@`, spaces, Cyrillic are illegal. Collisions and <3 char names must be detected, not silently mangled. |
+| `expireAt` | **required** ISO datetime on create | AD has no natural expiry; must pick policy (far-future default, or map `accountExpires`). |
+| `status` | enum ACTIVE / DISABLED / LIMITED / EXPIRED | Leaver = `DISABLED`. LIMITED/EXPIRED are Panel-computed; sync must not "fix" them blindly. |
+| `tag` | optional, `^[A-Z0-9_]+$`, max 16 | **Natural ownership marker** (e.g. `AD_SYNC`). Filterable via users tags endpoint. |
+| `description` | free text | Secondary marker + audit breadcrumb (AD DN / "disabled by sync at <date>, delete after <date>"). Deletion deadline must survive restarts: store it here or in sync state file. |
+| `email` | optional email | Can carry AD `mail`; not required. Delivery of links stays out of scope. |
+| `trafficLimitBytes` (0 = unlimited), `trafficLimitStrategy`, `hwidDeviceLimit` | optional | Defaults from sync config only; per-group overrides are differentiator. |
+| `activeInternalSquads` (uuid[]), `externalSquadUuid` | optional | Exact squad membership set on update. |
+| Actions | enable / disable / delete / bulk-delete / get-by-username | Needed API verbs. Prefer per-user calls over bulk (smaller blast radius, per-user audit). |
+
+Open verification: whether the Xray client `email` that `routing.rules[].user` matches equals the Remnawave **username** (believed yes; confirm in a spike on a real node with `xray`'s access log, since the whole per-squad rule design depends on it).
+
+---
+
+## A. Group -> subnet ACL on the node (per-squad LAN)
+
+### Table stakes
+
+| Feature | Why expected | Complexity | Dependencies / notes |
+|---------|--------------|------------|----------------------|
+| Global map `squad -> [CIDR]` in group_vars, validated (CIDR syntax, squad exists in `xvpn_node_squads`/Panel) | Declarative ACL is the whole point; typo in CIDR must fail at preflight, not at runtime | Med | argument_specs; new var (e.g. `xvpn_lan_squads`). Reuse CIDR validation of `xvpn_node_lan_cidrs` |
+| Implicit deny: user in no LAN squad gets internet via node, no LAN | Universal VPN-ACL baseline; explicit project requirement | Low (falls out of rules design) | Relies on existing BLOCK-private rule staying after allow rules; needs e2e negative test (user without squad -> LAN blocked) |
+| One DIRECT rule per squad: `user: [members...]`, `ip: [squad CIDRs]` -> outbound DIRECT; placed after own-address BLOCK, before generic private BLOCK | Matches Xray first-match semantics; preserves "own address BLOCK first" invariant | High | Needs the member list of each squad rendered into the config profile -> **coupling to Panel state** (see below) |
+| Union for multi-squad users | Expected everywhere; falls out naturally when one rule per squad lists user in each | Low | Document explicitly; test user in 2 squads reaches both subnets, user in 1 only its own |
+| Mutual exclusion with `xvpn_node_lan_cidrs` (assert at preflight with clear message) | Required; prevents ambiguous double-config | Low | Existing inventories (Mode A) must produce byte-identical config profile and `changed=0` |
+| Rules update when membership changes (without full redeploy) | AD sync moves people between squads daily; stale rules = wrong access | High | Core design problem: Xray `user` matching needs explicit user lists in the profile. Either (a) a reconciler (same component as sync, or a node/playbook task) re-renders the config profile from Panel's squad membership, or (b) rely on a matcher keyed to squad (Xray has none). See "key design risk" |
+| Idempotent + no clobbering between playbook and sync | Explicit requirement ("do not overwrite each other") | High | Single writer for the user lists: playbook renders static part, a reconciler owns dynamic user lists; or playbook reads live state and re-renders identical output; need deterministic ordering (sort users) so repeat runs give `changed=0` |
+| Per-squad LAN DNS (see C) | Internal names are useless without internal resolver | Med | Extends `xvpn_node_lan_dns` |
+
+### Key design risk (flag for phase research)
+
+Xray's `routing.rules[].user` matches by **client email string list**, so the config profile must contain concrete usernames. Consequences: (1) every membership change = config-profile update + node config push (Remnawave restarts/reloads Xray core on profile change; verify whether connected sessions drop); (2) profile size grows with users (hundreds fine; thousands, check Panel/Xray limits); (3) the playbook and sync both want to write the profile -> need one authoritative owner. Recommended: static rule skeleton rendered by Ansible; user lists produced by one function used by both the sync (after membership change, only if lists changed) and the playbook (re-read from Panel at render time) so they converge to the same bytes. Debounce: update the profile once per sync run, not once per user.
+
+### Differentiators
+
+| Feature | Value | Complexity | Notes |
+|---------|-------|------------|-------|
+| Per-squad port/protocol restrictions (e.g. `10.0.5.0/24:443,22`) | Real least-privilege (Tailscale/Pritunl-like) | Med | Xray rules support `port`/`network`; keep schema extensible: `{cidr, ports}`; ship CIDR-only first |
+| Per-node override of the global map (e.g. different subnets per site) | Multi-site LAN | Med | v1.1 declares global only (decided); schema should not preclude later per-node override |
+| Preflight "effective ACL" report (`user -> subnets`) printed in check mode | Auditors/admins can see who reaches what | Med | Cheap once the reconciler exists; doubles as dry-run for ACL |
+| Warning on overlapping/duplicate CIDRs across squads | Catches mistakes | Low | Informational only |
+| e2e matrix test: user A (squad X), B (squad Y), C (both), D (none) | Proves union + deny | Med | Reuse node-VM tier; extends Phase 4 negatives |
+
+### Anti-features
+
+| Anti-feature | Why avoid | Instead |
+|--------------|-----------|---------|
+| Second inbound / port per group | Violates D-01 (single 443); extra fingerprint | One inbound, rules by `user` |
+| Allow rules placed before the own-address BLOCK | Re-opens node loopback / host services to LAN users | Keep BLOCK first, always |
+| Per-user (not per-group) ACL editing in Ansible | Does not scale; AD is the source of truth | Group-based only |
+| Deny-list model ("everything but X") | Fails open on new subnets | Allow-list + implicit deny |
+| Silent fallback: if squad map references unknown squad, ignore it | Hides misconfiguration, may grant/deny wrongly | Fail preflight loudly |
+| Inferring ACL from squad name patterns | Fragile | Explicit map only |
+
+---
+
+## B. LAN DNS per group
+
+| Level | Feature | Complexity | Notes |
+|-------|---------|-----------|-------|
+| Table stakes | Per-squad (or per-subnet-set) DNS servers/domains: names under a declared domain resolve only via that squad's internal servers; DNS servers must lie inside that squad's CIDRs so DNS-DIRECT rule on `:53` is covered by the same user-scoped allow | Med | Xray `dns.servers[].domains` is **global to the process**, not per user. Honest limit: DNS routing cannot be per-user; resolution of an internal name by a user without LAN access will resolve (domain->IP) but then be BLOCKED at connect time. That is acceptable and safe (leak = internal hostnames only). Document. |
+| Table stakes | DNS-DIRECT rules to the internal servers `:53` must also be user-scoped (otherwise a deny-by-default user can query internal DNS through the node) | Med | In Mode B, emit DNS rule per squad with the same `user` list; or accept the leak and document. Recommend user-scoped to keep deny-by-default honest |
+| Differentiator | Merge DNS server lists from all squads into one Xray `dns` block (union), de-duplicated and stable-ordered | Low | Conflict case: same domain suffix claimed by two squads with different servers -> fail preflight (ambiguous) |
+| Anti-feature | Promising per-user DNS views (split-horizon per user) | Xray cannot do it | State limitation; not a goal |
+
+---
+
+## C. Nested AD groups
+
+| Level | Feature | Complexity | Notes |
+|-------|---------|-----------|-------|
+| Table stakes | Resolve membership server-side with `LDAP_MATCHING_RULE_IN_CHAIN` (`member:1.2.840.113556.1.4.1941:=<groupDN>`) in a single query | Low-Med | AD-specific, fast, handles cycles; **no recursion code in the sync**. Prefer over client-side walk |
+| Table stakes | Configurable on/off (`ad_nested_groups: true` default) | Low | Some admins want direct members only; also fallback for non-AD LDAP (FreeIPA/OpenLDAP lack the OID) -> client-side bounded-depth walk is optional |
+| Table stakes | Primary-group edge case documented (users whose primary group is Domain Users do not show in `member`) | Low | Matters only if "Domain Users" is used as a VPN group; warn |
+| Table stakes | Large-group paging (>1500 default MaxPageSize; 1000-value `member` range retrieval) | Med | Use paged results control; do not read the `member` attribute of the group, query users by filter instead |
+| Differentiator | Cross-domain / multiple DCs / failover list of LDAPS URIs | Med | List of URIs, try in order |
+| Anti-feature | Client-side recursive group walk by default | Slow, cycle-prone, many queries | Use matching rule |
+| Anti-feature | Referral chasing into other domains/forests | Surprising, security surface | Off; single domain/GC explicit |
+
+---
+
+## D. Disabled / expired AD accounts (`userAccountControl`)
+
+| Level | Feature | Complexity | Notes |
+|-------|---------|-----------|-------|
+| Table stakes | Treat AD account with UAC bit `0x2` (ACCOUNTDISABLE) as "not a member" -> same as leaver: DISABLE in Panel at once | Low | Filter: `(!(userAccountControl:1.2.840.113556.1.4.803:=2))` for active set, or fetch UAC and decide in code (preferred, enables reporting reason) |
+| Table stakes | Account removed from VPN group, account disabled, account deleted from AD, account moved out of search base: all converge to "absent from desired set" -> disable immediately | Low | One code path = fewer bugs |
+| Table stakes | Return before deadline: re-enable the SAME Panel user (same short UUID/subscription link), re-apply squads, clear delete deadline | Med | Explicit requirement; requires lookup by username incl. DISABLED users and stored deadline |
+| Table stakes | Lockout (`lockoutTime`) NOT treated as disabled | Low | Transient; would flap users |
+| Differentiator | Honour `accountExpires` (not 0 / 0x7FFFFFFFFFFFFFFF) -> Panel `expireAt` | Med | Nice for contractors; also means expiry in AD auto-disables. Gate behind option |
+| Differentiator | Treat expired password as still allowed (VPN uses Reality, not AD password) | Low | Explicit statement in docs to avoid confusion |
+| Anti-feature | Using AD password / bind-as-user authentication in the VPN path | Remnawave auth is UUID-based; scope creep | Sync is identity/membership only |
+
+---
+
+## E. Sync behaviour: lifecycle, ownership, safety
+
+### Table stakes
+
+| Feature | Why expected | Complexity | Notes |
 |---------|--------------|------------|-------|
-| Panel role: backend + Postgres + Redis (Valkey) as Quadlet units on a private Podman network | Core purpose; every competitor does it | Med | Pin image tags via vars; `.container`/`.network`/`.volume` files; healthchecks and `After=`/`Requires=` ordering; `loginctl enable-linger` for the service user |
-| Secrets generation on first run (JWT secrets, Postgres password, metrics creds) persisted so re-runs do not rotate them | Idempotency plus security | Med | Use `lookup('password')` to a controller-side file or require vault vars; never regenerate on re-run |
-| Traefik fronting Panel with Let's Encrypt HTTP-01 | Stated requirement; scripts use nginx/caddy | Med | Traefik file provider, static config templated; acme.json persistent with 0600 and SELinux label |
-| Subscription page container on separate domain behind Traefik | Official component; competitors deploy it | Low-Med | Needs Panel URL + API token (`REMNAWAVE_API_TOKEN`) so depends on token bootstrap |
-| Panel login protection: at least IP allowlist and secret-path/cookie gate | Panel admin exposed to internet is the #1 community concern; eGames and docs (tinyauth) emphasise it | Med | Implement via Traefik middlewares (ipAllowList; cookie/header check via forward-auth or plugin-free router rule). Subscription and node-to-panel API paths must stay reachable |
-| First admin bootstrap | Otherwise the "one command" claim fails | Med | `POST /api/auth/register` works only while no admin exists; make task tolerate "already registered" (HTTP error) so re-runs are changed=0. Login to obtain JWT |
-| API token creation for automation | Subscription page and node registration need a token | Med | Tokens are created via authenticated API (`/api/tokens`); store token as controller-side fact or vault file; list-then-create for idempotency by name |
-| Node role: remnanode (Xray) as Quadlet unit with SECRET_KEY, NODE_PORT | Core purpose | Med | Host networking or pasta decision drives client IP and LAN access; cap NET_ADMIN only if needed; log volume |
-| Node auto-registration via Panel API | Stated core value; vff-remnawave-auto proves demand | High | Get Panel public key (`/api/keygen`), create node (name, address, port, config profile + active inbounds), node picks up SECRET_KEY. Look up by name first for idempotency |
-| Config profile + inbounds management (VLESS Reality TCP, xtls-rprx-vision) | Node unusable without it | High | Template Xray JSON; generate x25519 private key/shortIds once and persist; create or update profile by name; compare normalised JSON to avoid false changes |
-| Hosts creation (user-facing connection entries: address, port, SNI, fingerprint) | Without hosts, subscriptions are empty | Med | Reference config profile UUID and inbound UUID resolved by tag |
-| Internal squads (assign inbounds to user groups) | Needed for default squad and LAN squad | Med | Create or update squad by name with set of inbound UUIDs |
-| Self-steal: Reality `dest` to local Traefik with real cert for node domain plus stub site | Stated core; competitors do via nginx | High | Traefik on node listens on localhost/unix socket TLS port; cert via HTTP-01 on :80 (443 owned by Xray). Verify Traefik can serve cert-bearing TLS on non-443 port while resolving via HTTP-01 on 80; verify `serverNames` match cert |
-| Stub site templates (at least 2-3 static sites) with selection var | eGames/others ship several masking templates | Low | Static HTML served by Traefik via small static server container or file provider; allow user-supplied directory |
-| firewalld rules and SELinux contexts managed by role | Stated; EL10 specific | Med | Open 80/443/node port; restrict node API port to Panel IP via rich rule; `container_file_t` on volumes (`:Z`), `ip_unprivileged_port_start` sysctl for rootless 80/443 |
-| Host hardening: SSH, fail2ban, unattended security updates (dnf-automatic) | Stated; every script has UFW at minimum | Med | Opt-in toggle per sub-feature; protect against locking out (keep current SSH port until verified) |
-| Postgres backup on schedule with rotation (systemd timer) | Stated; DigneZzZ scripts set expectation | Med | `pg_dump` via `podman exec` to a dated file, retention N, systemd timer user unit |
-| Restore playbook/task | A backup without tested restore is not a feature | Med | Separate explicit playbook (not in normal run); document the procedure; test in Molecule |
-| Version upgrades through image tag vars | Stated | Low-Med | Pin tags, pull, restart on change; pre-upgrade backup hook; no `latest` default |
-| Idempotency (second run changed=0) | Stated; Molecule `idempotence` step enforces it | High (cross-cutting) | Quadlet files via template, `daemon-reload` only on change via handler; API tasks must be GET-compare-then-write |
-| Example inventories and playbooks | Public collection must be usable | Low | `examples/` with Panel + 2 nodes, group_vars skeleton, vault example |
-| Secrets via ansible-vault, `no_log` on API tasks | Public collection hygiene | Low | Document vault layout; never print tokens; ship `.example` vault file only |
-| README + docs (quickstart, variables reference, architecture, troubleshooting) | Public/community collection | Med | English README (project docs are Russian; decide language policy); role `argument_specs` for auto-validated variable docs |
-| Molecule scenarios + CI (ansible-lint, yamllint, molecule) | Stated | High | Quadlet needs systemd in test container: use systemd-enabled EL10 image or VM-based driver (podman-in-podman rootless is tricky); Panel API tests can use a real Panel container |
-| Preflight validation (OS, SELinux enforcing, DNS resolves to host, ports free) | Prevents most failed first runs and LE rate-limit burn | Low-Med | `assert` tasks with clear messages; use LE staging toggle |
+| Ownership marker: sync touches ONLY users carrying its marker (Panel `tag`, e.g. `AD_SYNC`, <=16, uppercase) | Manually created users (admins, test users) must never be disabled/deleted/re-squadded by sync | Low-Med | Tag is first-class, filterable. Mirror in `description`. If a user with the same username exists WITHOUT marker: **skip + report conflict**, never adopt silently; optional `adopt_existing: false` default |
+| Exact squad membership for managed users (set equality incl. removal), for squads in the managed set only | Core requirement; mirrors v1.0 `prune_except` | Med | Decision needed: squads NOT mapped from AD (e.g. a manually-assigned "everyone-nodes" squad) -> either sync manages the full set or only the AD-mapped squads and leaves others. Recommend: sync owns only squads listed in its mapping; other squads on managed users are preserved |
+| Group -> squad mapping in config (`ad_group_dn_or_name -> squad name`), many groups to one squad allowed, one group to many squads allowed | Real orgs have both | Low | Validate squads exist, fail run otherwise |
+| "VPN access" base group(s): membership of any mapped group (or an explicit base group) creates the user; absent from all = leaver | Defines who is a VPN user | Low | A user in base group but no LAN group still gets internet-only squad(s) |
+| Leaver: DISABLE immediately; delete after N days (`delete_after_days`, 0 = never delete) | Explicit requirement; standard offboarding | Med | Deadline persisted (description marker + state file); deletion only for tagged+DISABLED users whose deadline passed |
+| Re-enable on return keeps old subscription (never delete+recreate) | Explicit requirement | Med | Covered above |
+| Idempotent runs: second run with unchanged AD = zero API writes | Fits collection's `changed=0` ethos; avoids Panel churn and config pushes | Med | Compare desired vs actual before writing |
+| Dry-run (`--dry-run` / `ad_sync_dry_run: true`): full plan printed (create/update/disable/enable/delete/squad changes), zero writes, non-zero risk exit semantics | Mature syncs (Keycloak, Authentik, Grafana) all have it; first run in production is scary | Med | Same code path as real run with a "writer" that only records; machine-readable (JSON) + human text; also usable as `ansible --check` for the deploy of the sync role |
+| **Safety limits** (below) | The classic way a sync destroys a user base | Med | See next table |
+| Structured logging to journald + per-run summary (counts of created/updated/disabled/enabled/deleted/skipped/conflicts/errors, duration) | Operators need to see what happened without opening Panel | Low | journald is free on systemd units |
+| Failure -> notify via existing webhook (`OnFailure=` hook, reuse `notify`) | Consistency with backup/update units | Low | Dependency on notify role |
+| Secrets handled like the rest: bind password in 0600 env/secret (Podman secret), LDAPS with CA verification, Panel token read from same place as modules | Project security stance | Med | LDAPS cert verify on by default; StartTLS option; `ldap://` plaintext refused unless explicit override |
+| Per-user error isolation: one bad user (invalid name, API 4xx) does not abort the run; counted and reported | Expected robustness | Med | Run exit code non-zero if any errors |
+| Locking: one run at a time (`flock`/systemd single instance), timer with `Persistent=true`, jitter | Timer overlap on slow AD would double-write | Low | |
 
-## Differentiators
+### Safety limits (table stakes; this is what separates a toy from a usable sync)
 
-Features that set this collection apart. Not expected, but valued.
+| Guard | Behaviour | Complexity |
+|-------|-----------|-----------|
+| Empty/failed LDAP result | LDAP error, timeout, bind failure, or **zero members for a mapped base group** -> abort the run with no writes, alert. Never interpret "empty" as "everyone left" | Low |
+| Partial result detection | Size-limit-exceeded / paging cut-off / referral errors are errors, not result sets | Low-Med |
+| Max-change threshold | If planned disables+deletes > `max_removals_percent` (default e.g. 20%) or > `max_removals_absolute` (e.g. 10) of managed users -> abort with report; override requires explicit flag (`--force` / one-shot var) | Med |
+| Minimum desired size sanity (`min_expected_users`) | Optional floor; catches silently wrong search base/filter | Low |
+| Deletion needs prior disable + elapsed deadline; deletion batch capped per run | Prevents mass delete even if state is corrupted | Low |
+| Delete only users with marker AND DISABLED status AND own deadline stamp | Triple condition | Low |
+| Bind account is read-only AD user; documented minimum rights | Blast radius | Docs only |
+| State loss tolerance: if state file is lost, derive deadlines from Panel (`description` stamp) rather than deleting/forgetting | Rebuild-safe | Med |
 
-| Feature | Value Proposition | Complexity | Notes |
-|---------|-------------------|------------|-------|
-| Rootless Podman + Quadlet + SELinux enforcing, fully working | No competitor does it; RHEL-family users have no option | High | The central differentiator; document pitfalls solved |
-| Declarative Panel API resources as Ansible modules/plugins (e.g. `remnawave_node`, `remnawave_config_profile`, `remnawave_host`, `remnawave_squad`) with `check_mode` and real `changed` reporting | True idempotency, reusable outside the roles, `--check` diff support | High | Python modules using `ansible.module_utils.urls`; or start with `uri` + `set_fact` and promote to modules later. Modules are the strongest quality signal for a "collection" |
-| LAN access squad: dedicated inbound + internal squad routed to declared private subnets; all other users blocked from private IPs | Stated unique feature; extremely hard to do right by hand | High | See "LAN routing design" below |
-| Default-deny private-IP routing rule for all public inbounds (`geoip:private` to block outbound) | Prevents SSRF/LAN pivot by ordinary users, a real hardening gain | Med | Part of generated Xray config; ordering of routing rules matters |
-| Declarative inventory-driven topology: one `remnawave_nodes` list creating node, profile, host, squads end to end | "One command from inventory" core value | High | Resources keyed by name; optional `state: absent` and prune mode |
-| Node decommission (`state: absent`: delete node/host, stop units) | vff-remnawave-auto has it; completes lifecycle | Low-Med | Guard behind explicit flag |
-| Cert expiry/renewal monitoring and Traefik healthcheck | Self-steal breaks silently if cert expires | Low-Med | Alert via simple systemd `OnFailure=` or documented metric |
-| Cloudflare-proxy / DNS sanity check for selfsteal domain (eGames added this) | Prevents mis-deploy where domain is proxied (breaks Reality) | Low | Compare resolved A record with host public IP in preflight |
-| Pre-upgrade automatic backup + rollback by previous tag | Safer upgrades | Med | Keep previous tag var; rollback playbook |
-| Backup offsite (S3/rsync/SFTP) and optional age encryption | DigneZzZ has it; sensitive DB (user keys) | Med | Optional; keep local rotation as table stakes |
-| Panel hidden-path / cookie-auth as Traefik-native feature with documented bypass-safe design | Competes with eGames cookie scheme without nginx | Med | Cookie set via entry URL param needs forward-auth or small middleware; see anti-features re: extra services |
-| Node metrics/log rotation and basic Prometheus-friendly exposure | Operations polish | Low-Med | Optional; Panel exposes metrics endpoint with basic auth |
-| Reality key/shortId rotation task | Security hygiene | Med | Update profile, bump hosts |
-| Marzban/3x-ui migration helper | vff-remnawave-auto has Marzban migration | High | Defer; out of core value |
-| Support for multiple stub-site "personalities" per node and per-node domain | Reduces fingerprinting across nodes | Low | Variable per host |
+### Differentiators
 
-## LAN routing design (feature spec notes)
+| Feature | Value | Complexity | Notes |
+|---------|-------|------------|-------|
+| Report to webhook on every run with changes (summary: "+3 created, 2 disabled, 1 re-enabled, 0 deleted, 1 conflict") and louder alert when a guard trips | Operator awareness without log access | Low-Med | Existing webhook is failure-only today; add "info" level, make quiet-when-no-changes the default; optional `notify_on: [changes, guard, error]` |
+| Changes to Panel audit via `description` stamp (`AD sync: disabled 2026-12-06, delete after 2027-01-05`) | Visible in the Panel UI without extra tooling | Low | |
+| Per-group overrides of user attributes: traffic limit, `hwidDeviceLimit`, `expireAt` policy | Contractors vs employees | Med | Keep v1.1 to global defaults + simple per-group override map at most |
+| Username normalisation rules (lowercase, strip domain, transliterate Cyrillic, replace illegal chars with `_`, min/max length handling) with deterministic collision handling and reporting | Real AD names (`i.ivanov`, `Иванов`) violate `^[a-zA-Z0-9_-]+$` | Med | Choice of source attr: `sAMAccountName` (default), `userPrincipalName` local part, `mail` local part. **Must be stable**: renaming in AD must not orphan/duplicate; store immutable key (`objectGUID`/`objectSid`) in `description` for identity matching so a rename = update not new user |
+| Mapping `mail` -> Panel `email`, `displayName` -> description | Convenience, groundwork for link delivery later | Low | No delivery in v1.1 |
+| Optional `sync --once --user <name>` and `--explain <user>` (why does/doesn't this user exist, which squads) | Support/debug | Low-Med | |
+| Prometheus-textfile or exit-code metrics | Observability | Low | Defer |
 
-Goal: one group of users reaches the node's private subnets; everyone else cannot.
+### Anti-features
 
-- Dedicated inbound with its own **tag** (for example `lan-in`) on a separate port in the same config profile; separate internal squad that contains only that inbound; the LAN users are assigned only to that squad. A host entry points to that inbound.
-- Xray routing rules, in order: (1) `inboundTag: [lan-in]` + `ip: [<declared CIDRs>]` -> `direct`; (2) `ip: [geoip:private]` -> `block` for all remaining traffic; (3) default `direct`. Per-inbound tags are the reliable discriminator; per-user (`user` email) routing is an alternative but depends on how Remnawave sets client email, so verify before relying on it (LOW confidence).
-- Network dependency: the node container must actually reach the LAN. With rootless Podman, `network_mode: host` is simplest for reachability and real client IPs; pasta/slirp bridged networking adds NAT/source issues. Decision is a STACK/ARCHITECTURE item, but this feature fixes the requirement: host networking for remnanode.
-- Must also protect the host itself: block `lan-in` clients from reaching the node's own admin ports/Podman sockets unless intended (the declared CIDRs should exclude the node host, or add a block rule for the node's own address).
-- Declared subnets come from an inventory variable (`remnawave_lan_subnets`), rendered into the Xray profile; empty list means the LAN feature is off and only the block rule is emitted.
+| Anti-feature | Why avoid | Instead |
+|--------------|-----------|---------|
+| Delivering subscription links (email/AD attribute/Telegram) | Explicitly out of scope; credential-delivery has own threat model | Documented as later milestone; sync may populate `email` only |
+| Syncing passwords/credentials from AD | Remnawave has none; no reason | n/a |
+| Adopting/modifying users without the marker | Destroys manual users, surprising | Report conflict; explicit opt-in adoption (`adopt_existing`) later |
+| Bidirectional sync (Panel -> AD) | Scope creep, danger | One-way AD -> Panel |
+| Deleting immediately on leave | Irreversible, loses subscription link, no grace for HR mistakes | Disable now, delete after N days |
+| Auto-delete without any cap | One bad LDAP filter wipes everyone | Caps + prior-disable |
+| Real-time (event/USN-change) sync, DirSync cookies | Complexity; timer every 5-15 min is enough for "leavers cut within minutes" | Timer, short interval; document latency = interval |
+| Running the sync as a long-lived daemon | More failure modes than timer+oneshot | systemd timer + oneshot service |
+| SCIM server or SAML/OIDC in Panel | Different product | Out of scope |
+| Storing the bind password in Ansible vars in plain text in repo | Security | Vault/Podman secret, doc example uses `!vault` |
+| Treating Panel `LIMITED`/`EXPIRED` as errors to "fix" | Those are Panel-computed states | Leave alone unless expiry policy is explicitly sync-owned |
 
-## Anti-Features
+---
 
-Features to explicitly NOT build.
+## F. Interaction rules (decisions to bake in, with rationale)
 
-| Anti-Feature | Why Avoid | What to Do Instead |
-|--------------|-----------|-------------------|
-| Docker/rootful compose support | Contradicts rootless Podman decision; doubles test matrix | Quadlet only; point Docker users to existing roles |
-| Ubuntu/Debian, EL8/EL9 support in v1 | Dilutes focus, Quadlet features differ by Podman version | EL10 only; assert on OS in preflight |
-| Panel and Node on the same host | Out of scope; port 80/443 and Traefik conflicts | Document that topology is unsupported |
-| DNS-01 / Cloudflare-token cert flows | Out of scope for v1; secrets burden | HTTP-01 only; document upgrade path |
-| WireGuard/tunnel to LAN | Node sits inside the LAN | n/a |
-| Disabling or setting SELinux permissive as a "fix" | Violates core constraint | Ship proper contexts/booleans; document `ausearch` troubleshooting |
-| Auto-registering/creating end users and subscriptions | Business data belongs to the operator/billing bot; not infrastructure | Provide only infra resources (nodes, profiles, hosts, squads); users via UI/API/bot |
-| Bundling a Telegram bot, billing, or Marzban migration in v1 | Scope creep; separate ecosystem | Link to Awesome Remnawave |
-| Interactive menus / bash wizard UX | Anti-declarative; this is the competitors' domain | Inventory-driven only |
-| Shipping real secrets, default passwords, or `latest` tags | Public repo safety and reproducibility | Require vault vars; assert if placeholder values remain |
-| Extra auth stack (tinyauth, Authelia) installed by default | More moving parts for a login gate | Traefik middlewares only; document tinyauth as optional external |
-| Mandatory Galaxy publication gate in v1 | Out of scope per PROJECT.md | Keep metadata Galaxy-ready (galaxy.yml, namespace placeholder) |
-| Custom Xray routing GUI/arbitrary routing DSL | Complex surface | Expose Xray config profile JSON override plus the LAN/private-block knobs |
+| Situation | Expected behaviour | Rationale |
+|-----------|--------------------|-----------|
+| User in several AD groups mapped to different squads | Panel user gets all mapped squads; node rules = union of their subnets | Universal VPN-ACL convention |
+| User in AD VPN base group only | Created, internet squads only, no LAN | Deny by default |
+| User manually created in Panel, no marker | Ignored by sync completely; reported as conflict only if AD has same username | Ownership boundary |
+| User manually edited in Panel after sync created it (e.g. admin changes traffic limit) | Sync owns only: status, squads in mapping, marker; does NOT re-write traffic/expiry on every run (only on create) unless configured | Prevents fighting admins; minimal managed surface |
+| Admin manually adds a managed user to an unmapped squad | Preserved (sync owns only mapped squads) | Same |
+| Admin manually adds a managed user to a mapped LAN squad | Reverted on next run (exact membership for mapped squads) | Squad = AD-derived for mapped squads; document |
+| Admin manually re-enables a user that sync disabled as leaver | Sync disables again next run | AD is the source of truth |
+| Playbook run during a sync | Lock/ordering: playbook reads squad membership at render time; sync owns user data; both converge | See key design risk |
+| AD user renamed | Same user (objectGUID match), username change is flagged (not auto-applied, since Panel username is the subscription/log identity and the Xray email) | Avoids breaking per-user rules mid-flight; decision for phase |
+| Two AD users normalise to the same username | Neither is created beyond the first deterministically; collision reported | Never merge identities |
 
-## Feature Dependencies
+---
+
+## Feature dependencies
 
 ```
-Preflight checks -> everything
-Host hardening/firewalld/SELinux baseline -> Podman rootless user + linger + sysctl (ports <1024)
-Podman rootless user -> Panel Quadlet units (backend, postgres, valkey) -> Traefik (Panel) with LE HTTP-01
-Panel reachable (Traefik) -> Admin bootstrap (register/login) -> API token
-API token -> Subscription page (needs token + Panel URL)
-API token -> Panel API resource modules (config profile, squad, host, node)
-Panel public key (keygen) + node created in Panel -> Node SECRET_KEY -> remnanode Quadlet start
-Node domain DNS + port 80 open -> Node Traefik cert (HTTP-01) -> Self-steal (Reality dest) -> Config profile with Reality serverNames/dest
-Config profile (inbounds with tags) -> Internal squads -> Hosts -> Subscription output
-LAN inbound + LAN squad + routing rules -> requires host network on node + declared subnets
-Backup timer -> Restore playbook -> Upgrade (pre-upgrade backup hook)
-Panel login protection (Traefik middlewares) -> must exempt subscription domain and node->panel API traffic
-Molecule/CI -> all roles (idempotence verifies API modules' GET-compare logic)
+xvpn_node_squads / remnawave_internal_squad (exists)
+   -> squad->CIDR global map (validation: squads exist)
+        -> per-squad routing rules (user lists) in config profile  [needs Xray user-matcher spike]
+             -> membership-driven rule refresh (reconciler)  <- shared with AD sync
+                  -> AD sync service (needs new remnawave user API client/module)
+                       -> dry-run, ownership tag, safety limits, delete deadline
+                            -> notify summaries/alerts (reuse notify webhook)
+Mode A (xvpn_node_lan_cidrs) <-mutually exclusive-> Mode B (squad map); both keep BLOCK-first invariant
+Per-squad LAN DNS -> squad map + user-scoped DNS DIRECT rules
+Nested groups -> LDAP_MATCHING_RULE_IN_CHAIN query (independent, inside sync)
+Username normalisation -> stable identity key (objectGUID) -> rename handling
 ```
 
-Ordering hazard: Panel node registration requires Panel up, so the playbook is two plays (Panel first, nodes after), and node plays delegate API calls to the controller (or to the Panel host) via the Panel URL.
+## MVP recommendation (v1.1)
 
-## MVP Recommendation
+Prioritise:
+1. Spike: confirm Xray `user` matcher == Remnawave username; measure config-profile push behaviour (reload vs restart, session impact).
+2. Squad->CIDR map + Mode B rules + mutual exclusion + deny default + union (table stakes A), with e2e matrix A/B/C/D.
+3. Per-squad DNS (user-scoped DNS-DIRECT, merged dns block).
+4. User API client (create/get/list/enable/disable/delete/update squads) in `module_utils` + stdlib tests.
+5. AD sync core: LDAPS, matching-rule nested groups, UAC disabled filter, tag ownership, exact mapped-squad membership, disable-now/delete-after-N, re-enable, idempotence, dry-run, safety limits, journald logging, failure + summary webhook.
+6. Rule refresh after membership change (one profile update per run), playbook/sync convergence test (`changed=0` both directions).
 
-Prioritize (v1 is the stated core value, so table stakes nearly all land in v1):
+Defer: per-group port restrictions, per-group traffic/expiry overrides, `accountExpires` mapping, `--explain`, Prometheus metrics, per-node ACL override, adoption of pre-existing users, non-AD LDAP flavours (design the filter/attr config so they are possible, but only test AD).
 
-1. Panel role (Quadlet, Traefik, TLS, secrets, backups) plus preflight and hardening baseline
-2. Admin bootstrap, API token, Panel API resources (config profile, squad, host, node) with true idempotency
-3. Node role with self-steal, stub site, firewalld/SELinux
-4. LAN squad/inbound with private-IP default block (the headline differentiator; Medium-High complexity, build after basic node works)
-5. Molecule + CI, examples, docs written alongside each phase, not at the end
+## Complexity summary
 
-Suggested internal ordering: infra roles (Panel, then Node) -> API resource layer -> self-steal -> LAN routing -> restore/upgrade polish -> docs/CI hardening.
-
-Defer:
-- Offsite/encrypted backups (S3/age): nice-to-have after local backups and restore are proven
-- Reality key rotation, cert monitoring, metrics: v1.x
-- Marzban/3x-ui migration: separate project or later milestone
-- Promotion of `uri`-based tasks to full Python modules: acceptable to start with `uri` in v1 if idempotency tests pass, but modules are the preferred direction (flag for architecture phase)
-
-## Complexity and Risk Flags for Phase Research
-
-- Self-steal with Traefik (TLS termination on non-443 port reached from Xray `dest`, with HTTP-01 on 80): needs validation spike (HIGH risk)
-- Panel API shape for the pinned Panel version (config profiles/inbounds/squads/hosts schema changed across 2.x): verify against OpenAPI before coding (MEDIUM risk)
-- Rootless host networking + privileged ports + LAN reachability + real client IP: spike needed (HIGH risk)
-- Molecule for Quadlet/systemd-user/SELinux: driver choice affects feasibility (HIGH risk)
-- Cookie-auth gate via Traefik without plugins: may require forward-auth helper; IP allowlist and secret-path-only variants are the safe baseline (MEDIUM risk)
+| Area | Complexity | Main driver |
+|------|-----------|-------------|
+| Mode B rules + exclusion + deny | Medium | rendering rules, preserving rule order invariants, e2e negatives |
+| Dynamic user lists / convergence of playbook and sync | **High** | single-writer problem, deterministic output, profile push side effects |
+| Per-squad DNS | Medium | global-only Xray dns, user-scoped DNS rules |
+| AD query (nested, UAC, paging, LDAPS) | Medium | correct filters, TLS, pagination |
+| Sync lifecycle (disable/delete/re-enable, tag, state) | Medium-High | state durability, ownership edge cases |
+| Safety limits + dry-run + reporting | Medium | design discipline more than code |
+| Username normalisation + stable identity | Medium | collisions, renames |
 
 ## Sources
 
-- [vff-remnawave-auto (Ansible, nodes/panel/subscription/Marzban migration)](https://github.com/ryabkov82/vff-remnawave-auto) - MEDIUM (web search summary)
-- [iphizic/remna-playbook](https://github.com/iphizic/remna-playbook) - MEDIUM
-- [eGamesAPI/remnawave-reverse-proxy](https://github.com/eGamesAPI/remnawave-reverse-proxy) and [release notes v1.6.1](https://newreleases.io/project/github/eGamesAPI/remnawave-reverse-proxy/release/v1.6.1) - MEDIUM (mirror/secondary source; cookie scheme and selfsteal features)
-- [DigneZzZ/remnawave-scripts](https://github.com/DigneZzZ/remnawave-scripts) - MEDIUM (backup/restore feature set)
-- [Remnawave official docs: Panel install](https://docs.rw/docs/install/remnawave-panel/), [Node install](https://docs.rw/docs/install/remnawave-node), [tinyauth for nginx](https://docs.rw/docs/security/tinyauth-for-nginx), [Awesome Remnawave](https://docs.rw/docs/awesome-remnawave) - HIGH for existence of components; API endpoint names recalled from domain knowledge, LOW-MEDIUM until checked against Swagger
-- Xray routing semantics (inboundTag, geoip:private, rule order) - domain knowledge, MEDIUM; verify in Xray docs during phase research
+- Remnawave backend `libs/contract/commands/users/create-user.command.ts` and users command list (GitHub API, fetched 2026-12-06) - HIGH
+- Existing repository: PROJECT.md, roles/node argument_specs/defaults, `plugins/modules` inventory - HIGH
+- Microsoft LDAP matching rules (`LDAP_MATCHING_RULE_IN_CHAIN` 1.2.840.113556.1.4.1941, bitwise AND 1.2.840.113556.1.4.803), `userAccountControl` flags (ACCOUNTDISABLE 0x2), MaxPageSize 1000/1500 and range retrieval - well-documented AD behaviour, MEDIUM-HIGH (not re-fetched this session)
+- Practitioner patterns from Keycloak LDAP federation, Authentik LDAP source, Grafana/GitLab LDAP sync, Tailscale/OpenVPN-AS/Pritunl group ACLs (disable-then-delete, dry-run, empty-result guard, ownership scoping) - MEDIUM
+- Xray routing `user` matcher and global `dns.servers[].domains` semantics - MEDIUM; confirm in spike
