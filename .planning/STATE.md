@@ -4,10 +4,10 @@ milestone: v1.0
 current_phase: 05
 status: completed
 stopped_at: Phase 05 complete — all phases complete
-last_updated: "2026-12-05T14:18:01.934Z"
+last_updated: "2026-12-06T12:41:09.701Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 05 complete
-state_head: 59001ce004a0eee019708132c286d23e20d69069
+state_head: 75b6a7531ebdc23a31a4e8f2b3d28a9395a3d92d
 progress:
   total_phases: 5
   completed_phases: 5
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-05)
 Phase: 05
 Plan: Not started
 Status: All phases complete
-Last activity: 2026-12-05 — Phase 05 complete
+Last activity: 2026-12-06 - Completed quick task 261206-fbp: CI failure diagnostics for VM tiers
 
 Progress: [██████████] 100%
 
@@ -238,6 +238,7 @@ None yet.
 | 261204-vw9 | Phase 05 review small fixes: WR-04, WR-07+IN-02, IN-01, IN-05, IN-03 docs | 2026-12-05 | af2e9a9 | [261204-vw9-phase-05-review-small-fixes-wr-04-wr-07-](./quick/261204-vw9-phase-05-review-small-fixes-wr-04-wr-07-/) |
 | 261205-7yk | Fix WR-01: digest-pinned Postgres refs break major-version logic | 2026-12-05 | a2d27c4 | [261205-7yk-fix-wr-01-digest-pinned-postgres-refs-br](./quick/261205-7yk-fix-wr-01-digest-pinned-postgres-refs-br/) |
 | 19 | gitleaks project rules also match vault_xvpn_* keys (security audit note) | 2026-12-05 | 8f749db | — |
+| 261206-fbp | CI failure diagnostics for VM tiers (journal/ss/firewall/AVC artifact on failure; 8443 negative context) | 2026-12-06 | 75b6a75 | [261206-fbp-ci-failure-diagnostics-for-vm-tiers-node](./quick/261206-fbp-ci-failure-diagnostics-for-vm-tiers-node/) |
 
 ## Deferred Items
 
