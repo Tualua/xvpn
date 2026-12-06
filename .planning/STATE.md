@@ -4,10 +4,10 @@ milestone: v1.0
 current_phase: 05
 status: completed
 stopped_at: Phase 05 complete — all phases complete
-last_updated: "2026-12-06T12:41:09.701Z"
-last_activity: 2026-12-05
+last_updated: "2026-12-06T16:22:24.810Z"
+last_activity: 2026-12-06
 last_activity_desc: Phase 05 complete
-state_head: 75b6a7531ebdc23a31a4e8f2b3d28a9395a3d92d
+state_head: db8e1565a2a50de5cea63aceae81541f8194b27e
 progress:
   total_phases: 5
   completed_phases: 5
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-05)
 Phase: 05
 Plan: Not started
 Status: All phases complete
-Last activity: 2026-12-06 - Completed quick task 261206-fbp: CI failure diagnostics for VM tiers
+Last activity: 2026-12-06 - Completed quick task 261206-klq: LAN-02 exact squad membership
 
 Progress: [██████████] 100%
 
@@ -239,6 +239,7 @@ None yet.
 | 261205-7yk | Fix WR-01: digest-pinned Postgres refs break major-version logic | 2026-12-05 | a2d27c4 | [261205-7yk-fix-wr-01-digest-pinned-postgres-refs-br](./quick/261205-7yk-fix-wr-01-digest-pinned-postgres-refs-br/) |
 | 19 | gitleaks project rules also match vault_xvpn_* keys (security audit note) | 2026-12-05 | 8f749db | — |
 | 261206-fbp | CI failure diagnostics for VM tiers (journal/ss/firewall/AVC artifact on failure; 8443 negative context) | 2026-12-06 | 75b6a75 | [261206-fbp-ci-failure-diagnostics-for-vm-tiers-node](./quick/261206-fbp-ci-failure-diagnostics-for-vm-tiers-node/) |
+| 261206-klq | LAN-02: exact squad membership (remove node inbound from squads dropped from xvpn_node_squads) | 2026-12-06 | db8e156 | [261206-klq-lan-02-squad-narrowing-remove-node-inbou](./quick/261206-klq-lan-02-squad-narrowing-remove-node-inbou/) |
 
 ## Deferred Items
 
