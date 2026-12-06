@@ -23,6 +23,9 @@ jobs:
       fail-fast: false
       matrix:
         platform: [alma10, rocky10, oracle10]
+    env:
+      MOLECULE_EPHEMERAL_DIRECTORY: ${{ runner.temp }}/molecule-vm
+      XVPN_DIAG_DIR: ${{ runner.temp }}/xvpn-diag
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -67,7 +70,39 @@ jobs:
           ansible-galaxy collection install -r requirements.yml -p .ansible/collections
           echo "ANSIBLE_COLLECTIONS_PATH=$GITHUB_WORKSPACE/.ansible/collections" >> "$GITHUB_ENV"
       - name: Molecule
+        id: molecule
+        timeout-minutes: 120
         env:
           ANSIBLE_FORCE_COLOR: "1"
           PY_COLORS: "1"
-        run: molecule test -s vm --platform-name ${{ matrix.platform }}
+        run: molecule test -s vm --platform-name ${{ matrix.platform }} --destroy=never
+      - name: Collect failure diagnostics
+        if: failure() && steps.molecule.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          ANSIBLE_HOST_KEY_CHECKING: "False"
+        run: |
+          mkdir -p "$XVPN_DIAG_DIR"
+          ls -1 "$MOLECULE_EPHEMERAL_DIRECTORY" || true
+          if [ ! -e "$MOLECULE_EPHEMERAL_DIRECTORY/inventory" ]; then
+            echo "::notice::no Molecule inventory, the scenario failed before the VMs were created"
+            exit 0
+          fi
+          ansible-playbook -i "$MOLECULE_EPHEMERAL_DIRECTORY/inventory" extensions/molecule/diagnostics/collect.yml \
+            -e "xvpn_diag_dest=$XVPN_DIAG_DIR" || echo "::warning::failure diagnostics are incomplete"
+      - name: Upload failure diagnostics
+        # May contain redacted container stdout (T-fbp-01), hence the short retention.
+        if: failure() && steps.molecule.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: molecule-vm-${{ matrix.platform }}-diagnostics-${{ github.run_attempt }}
+          path: ${{ env.XVPN_DIAG_DIR }}
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Destroy VMs
+        # The test runs with --destroy=never so diagnostics can reach the VMs; this must stay always().
+        if: always()
+        timeout-minutes: 20
+        run: molecule destroy -s vm --platform-name ${{ matrix.platform }}

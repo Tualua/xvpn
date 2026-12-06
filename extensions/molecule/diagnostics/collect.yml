@@ -1,0 +1,80 @@
+---
+# Best-effort failure diagnostics for the VM molecule tiers (molecule-vm, molecule-node-vm).
+#
+# Run by the workflows ONLY after a failed scenario, while the VMs are still alive:
+#   ansible-playbook -i "$MOLECULE_EPHEMERAL_DIRECTORY/inventory" \
+#     extensions/molecule/diagnostics/collect.yml -e "xvpn_diag_dest=$XVPN_DIAG_DIR"
+# Every command is best-effort (timeout, errors ignored) and its output goes to files on the VM,
+# never into the job log. One tarball per VM is fetched to xvpn_diag_dest.
+#
+# Deliberately NEVER collected: env files, Quadlet Secret= contents, `podman secret` data,
+# `podman inspect` output, inventory/vault variables. Journals are passed through a redaction filter.
+- name: Collect failure diagnostics from every VM
+  hosts: all
+  become: true
+  gather_facts: false
+  ignore_unreachable: true
+  vars:
+    xvpn_diag_dest: ""
+  tasks:
+    - name: Assert the controller destination directory is an absolute path
+      ansible.builtin.assert:
+        that:
+          - xvpn_diag_dest | length > 0
+          - xvpn_diag_dest is match('^/')
+        quiet: true
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: Gather diagnostics into a root-only directory on the VM
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -o pipefail
+          d=/root/xvpn-diag
+          rm -rf "$d" /root/xvpn-diag.tar.gz
+          mkdir -p "$d"
+          chmod 0700 "$d"
+          redact() {
+            sed -E \
+              -e 's/((PASSWORD|PASSWD|SECRET|TOKEN|JWT|API_KEY|PRIVATE_KEY|AUTH)[A-Za-z0-9_]*"? *[=:] *"?)[^ ,;"]+/\1<redacted>/Ig' \
+              -e 's/(Bearer +)[A-Za-z0-9._~+\/=-]+/\1<redacted>/Ig'
+          }
+          timeout 60 journalctl -b --no-pager -n 3000 2>&1 | redact > "$d/journal-system.txt" || true
+          timeout 60 systemctl --failed --no-pager > "$d/systemctl-failed.txt" 2>&1 || true
+          { timeout 60 ss -ltnp; timeout 60 ss -lunp; } > "$d/ss.txt" 2>&1 || true
+          { timeout 60 firewall-cmd --state; timeout 60 firewall-cmd --list-all; } > "$d/firewalld.txt" 2>&1 || true
+          { timeout 60 nft list ruleset 2>&1 | head -n 400; } > "$d/nft.txt" || true
+          timeout 60 ausearch -m avc,user_avc -ts boot -i > "$d/avc.txt" 2>&1 || true
+          timeout 60 getenforce > "$d/getenforce.txt" 2>&1 || true
+          for u in $(ls -1 /var/lib/systemd/linger/ 2>/dev/null); do
+            uid=$(id -u "$u" 2>/dev/null) || continue
+            timeout 60 journalctl --no-pager -b -n 2000 "_UID=$uid" 2>&1 | redact > "$d/journal-user-$u.txt" || true
+            ru="runuser -u $u -- env XDG_RUNTIME_DIR=/run/user/$uid"
+            timeout 60 $ru systemctl --user --failed --no-pager > "$d/user-$u-failed.txt" 2>&1 || true
+            timeout 60 $ru systemctl --user list-units --all --no-pager > "$d/user-$u-units.txt" 2>&1 || true
+            timeout 60 $ru systemctl --user list-timers --all --no-pager > "$d/user-$u-timers.txt" 2>&1 || true
+            timeout 60 $ru podman ps -a > "$d/user-$u-podman-ps.txt" 2>&1 || true
+          done
+          tar -czf /root/xvpn-diag.tar.gz -C /root xvpn-diag
+          chmod 0600 /root/xvpn-diag.tar.gz
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Fetch the diagnostics tarball to the controller
+      ansible.builtin.fetch:
+        src: /root/xvpn-diag.tar.gz
+        dest: "{{ xvpn_diag_dest }}/{{ inventory_hostname }}.tar.gz"
+        flat: true
+      failed_when: false
+
+    - name: Remove the diagnostics from the VM
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /root/xvpn-diag
+        - /root/xvpn-diag.tar.gz
+      failed_when: false

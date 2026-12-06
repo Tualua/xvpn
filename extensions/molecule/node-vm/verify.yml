@@ -215,11 +215,45 @@
           ansible.builtin.set_fact:
             xvpn_verify_node_8443_reachable: false
 
+    - name: Gather the listener and firewall state of the node for the failed loopback negative
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -o pipefail
+          echo '--- ss -ltnp sport :8443'; ss -ltnp 'sport = :8443'
+          echo '--- ss established sport :8443'; ss -tnp state established '( sport = :8443 )'
+          echo '--- firewall-cmd --state'; firewall-cmd --state
+          echo '--- firewall-cmd --list-all'; firewall-cmd --list-all
+          echo '--- nft list ruleset (head)'; nft list ruleset | head -n 120
+      delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+      register: xvpn_verify_node_8443_diag
+      changed_when: false
+      failed_when: false
+      when: xvpn_verify_node_8443_reachable | bool
+
+    - name: Probe which TLS server answers on the node 8443 from the Panel VM
+      ansible.builtin.command:
+        argv:
+          - curl
+          - -vsk
+          - --max-time
+          - "5"
+          - -o
+          - /dev/null
+          - "https://{{ xvpn_verify_node_ip }}:8443/"
+      register: xvpn_verify_node_8443_probe
+      changed_when: false
+      failed_when: false
+      when: xvpn_verify_node_8443_reachable | bool
+
     - name: Assert the loopback entrypoint is unreachable from the Panel VM
       ansible.builtin.assert:
         that:
           - not (xvpn_verify_node_8443_reachable | bool)
-        fail_msg: "{{ xvpn_verify_node_ip }}:8443 answered from the Panel VM; the TLS entrypoint is not loopback-only"
+        fail_msg: >-
+          {{ xvpn_verify_node_ip }}:8443 answered from the Panel VM; the TLS entrypoint is not loopback-only.
+          Node state: {{ xvpn_verify_node_8443_diag.stdout | default('n/a') }}
+          Probe: {{ (xvpn_verify_node_8443_probe.stderr | default('n/a')).splitlines()[-30:] | join(' | ') }}
         quiet: true
 
 - name: Verify the node registration in the Panel

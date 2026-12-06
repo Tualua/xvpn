@@ -64,6 +64,8 @@ jobs:
             box_sha256: ""
             box_sha256_type: ""
     env:
+      MOLECULE_EPHEMERAL_DIRECTORY: ${{ runner.temp }}/molecule-node-vm
+      XVPN_DIAG_DIR: ${{ runner.temp }}/xvpn-diag
       XVPN_NODE_VM_BOX: ${{ matrix.box }}
       XVPN_NODE_VM_BOX_VERSION: ${{ matrix.box_version }}
       XVPN_NODE_VM_BOX_URL: ${{ matrix.box_url }}
@@ -155,7 +157,39 @@ jobs:
         if: matrix.box_version == ''
         run: sed -i '/box_version:/d' extensions/molecule/node-vm/molecule.yml
       - name: Molecule
+        id: molecule
+        timeout-minutes: 95
         env:
           ANSIBLE_FORCE_COLOR: "1"
           PY_COLORS: "1"
-        run: molecule test -s node-vm
+        run: molecule test -s node-vm --destroy=never
+      - name: Collect failure diagnostics
+        if: failure() && steps.molecule.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          ANSIBLE_HOST_KEY_CHECKING: "False"
+        run: |
+          mkdir -p "$XVPN_DIAG_DIR"
+          ls -1 "$MOLECULE_EPHEMERAL_DIRECTORY" || true
+          if [ ! -e "$MOLECULE_EPHEMERAL_DIRECTORY/inventory" ]; then
+            echo "::notice::no Molecule inventory, the scenario failed before the VMs were created"
+            exit 0
+          fi
+          ansible-playbook -i "$MOLECULE_EPHEMERAL_DIRECTORY/inventory" extensions/molecule/diagnostics/collect.yml \
+            -e "xvpn_diag_dest=$XVPN_DIAG_DIR" || echo "::warning::failure diagnostics are incomplete"
+      - name: Upload failure diagnostics
+        # May contain redacted container stdout (T-fbp-01), hence the short retention.
+        if: failure() && steps.molecule.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: molecule-node-vm-${{ matrix.platform }}-diagnostics-${{ github.run_attempt }}
+          path: ${{ env.XVPN_DIAG_DIR }}
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Destroy VMs
+        # The test runs with --destroy=never so diagnostics can reach the VMs; this must stay always().
+        if: always()
+        timeout-minutes: 20
+        run: molecule destroy -s node-vm
