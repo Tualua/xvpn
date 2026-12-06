@@ -24,8 +24,8 @@ jobs:
       matrix:
         platform: [alma10, rocky10, oracle10]
     env:
-      MOLECULE_EPHEMERAL_DIRECTORY: ${{ runner.temp }}/molecule-vm
-      XVPN_DIAG_DIR: ${{ runner.temp }}/xvpn-diag
+      MOLECULE_EPHEMERAL_DIRECTORY: /tmp/molecule-vm
+      XVPN_DIAG_DIR: /tmp/xvpn-diag
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

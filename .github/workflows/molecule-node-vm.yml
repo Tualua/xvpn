@@ -64,8 +64,8 @@ jobs:
             box_sha256: ""
             box_sha256_type: ""
     env:
-      MOLECULE_EPHEMERAL_DIRECTORY: ${{ runner.temp }}/molecule-node-vm
-      XVPN_DIAG_DIR: ${{ runner.temp }}/xvpn-diag
+      MOLECULE_EPHEMERAL_DIRECTORY: /tmp/molecule-node-vm
+      XVPN_DIAG_DIR: /tmp/xvpn-diag
       XVPN_NODE_VM_BOX: ${{ matrix.box }}
       XVPN_NODE_VM_BOX_VERSION: ${{ matrix.box_version }}
       XVPN_NODE_VM_BOX_URL: ${{ matrix.box_url }}
