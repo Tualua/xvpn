@@ -14,13 +14,18 @@
 
 Коллекция развёрнута на реальных хостах (Panel + нода): последний коммит прогоняется идемпотентно (`changed=0`). CI: lint + gitleaks, Molecule container-тир, VM-тир и двух-VM node-тир на Alma/Rocky/Oracle 10 с SELinux enforcing, ansible-core 2.21 и 2.22.
 
-## Next Milestone Goals
+## Current Milestone: v1.1 LAN-доступ по группам и синхронизация с AD
 
-Следующий milestone ещё не определён (`/gsd-new-milestone`). Кандидаты:
-- Закрыть backlog 999.1 (WR-05, откат после повтора частичного обновления) и 999.2 (реальный LE + оповещение на реальный webhook).
-- Подсети LAN по группам пользователей (правила по user + синхронизация с AD), отложено в Phase 4 D-01/D-02.
-- Приватный канал Panel ↔ нода (WireGuard) вместо rich rule на 2222.
-- Подготовка к публикации в Galaxy: окончательное имя коллекции, `molecule-vm` как required check.
+**Goal:** Доступ клиентов в LAN через ноду определяется членством пользователя в internal squad'ах Remnawave, а пользователи и их squad'ы автоматически приходят из Active Directory.
+
+**Target features:**
+- Подсети на squad: глобально (group_vars) объявляется `squad → CIDR`; на ноде правила `routing.rules` по `user` в том же единственном инбаунде 443 (Phase 4 D-01 в силе)
+- Deny по умолчанию: пользователь без LAN-squad'а получает интернет через ноду, но не LAN
+- Режим `xvpn_node_lan_cidrs` (общий набор на ноду) сохраняется как отдельный, взаимоисключающий с режимом по squad'ам; существующие inventory не ломаются
+- Синхронизация с AD: rootless-сервис + systemd-таймер на Panel-хосте (LDAPS к AD, Panel API на 127.0.0.1): создаёт пользователей из VPN-групп AD, точно раскладывает их по internal squad'ам, ушедших сразу отключает и удаляет через N дней (вернувшийся до срока включается со старой ссылкой)
+- Правила по пользователям обновляются при изменении членства; playbook и синхронизация не затирают изменения друг друга
+
+**Не входит в v1.1:** выдача ссылок на подписку (email/атрибут AD), долги v1.0 (backlog 999.1, 999.2, API-02, нестабильность node-vm oracle10).
 
 ## Requirements
 
@@ -43,9 +48,15 @@
 
 ### Active
 
-- [ ] Phase 05 UAT отложен: реальный LE-сертификат и доставка оповещения на реальный webhook (backlog 999.2)
-- [ ] Откат после повторного прогона частично упавшего обновления нескольких образов (WR-05, backlog 999.1)
-- [ ] Путь к API-токену Panel в node defaults выводится из настроек Panel, а не захардкожен (API-02 tech debt из аудита v1.0)
+- [ ] Подсети LAN назначаются по internal squad'ам: клиент получает только подсети своих squad'ов, правила по `user` в едином инбаунде 443 — v1.1
+- [ ] Пользователь без LAN-squad'а не имеет доступа в LAN (deny по умолчанию) — v1.1
+- [ ] Режим общего набора `xvpn_node_lan_cidrs` сохранён и взаимоисключающ с режимом по squad'ам — v1.1
+- [ ] Синхронизация пользователей и членства в squad'ах из Active Directory по таймеру на Panel-хосте, с отложенным удалением ушедших — v1.1
+
+Отложено (backlog, вне v1.1):
+- Phase 05 UAT: реальный LE-сертификат и доставка оповещения на реальный webhook (999.2)
+- Откат после повторного прогона частично упавшего обновления нескольких образов (WR-05, 999.1)
+- Путь к API-токену Panel в node defaults из настроек Panel (API-02 tech debt)
 
 ### Out of Scope
 
@@ -120,4 +131,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-06 after v1.0 milestone*
+*Last updated: 2026-12-06 after starting v1.1 milestone*
