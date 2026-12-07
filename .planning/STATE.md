@@ -2,9 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: LAN-доступ по группам и синхронизация с AD
+current_phase: 6
+current_phase_name: первая фаза v1.1
 status: planning
-last_updated: "2026-12-06T19:00:00.000Z"
+stopped_at: Phase 6 context gathered
+last_updated: "2026-12-07T03:03:06.577Z"
 last_activity: 2026-12-06
+last_activity_desc: Roadmap v1.1 создан (4 фазы, 31/31 требований)
+state_head: d12f899998f81f3cc753fb6ad09808d4671d3769
 progress:
   total_phases: 4
   completed_phases: 0
@@ -255,9 +260,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-06
-Stopped at: Roadmap v1.1 создан; следующий шаг — планирование Phase 6
-Resume file: None
+Last session: 2026-12-07T03:03:06.491Z
+Stopped at: Phase 6 context gathered
+Resume file: .planning/phases/06-spayk-i-fiksatsiya-dizayna-geyt/06-CONTEXT.md
 
 ## Operator Next Steps
 
