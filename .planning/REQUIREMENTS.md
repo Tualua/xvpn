@@ -80,16 +80,45 @@
 
 ## Traceability
 
-Заполняется при создании roadmap.
-
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| DSGN-01 | Phase 6 | Pending |
+| DSGN-02 | Phase 6 | Pending |
+| DSGN-03 | Phase 6 | Pending |
+| DSGN-04 | Phase 6 | Pending |
+| LSQ-01 | Phase 7 | Pending |
+| LSQ-02 | Phase 7 | Pending |
+| LSQ-03 | Phase 7 | Pending |
+| LSQ-04 | Phase 7 | Pending |
+| LSQ-05 | Phase 7 | Pending |
+| LSQ-06 | Phase 7 | Pending |
+| LSQ-07 | Phase 7 | Pending |
+| LSQ-08 | Phase 7 | Pending |
+| ADS-01 | Phase 8 | Pending |
+| ADS-02 | Phase 8 | Pending |
+| ADS-03 | Phase 8 | Pending |
+| ADS-04 | Phase 8 | Pending |
+| ADS-05 | Phase 8 | Pending |
+| ADS-06 | Phase 8 | Pending |
+| ADS-07 | Phase 8 | Pending |
+| ADS-08 | Phase 8 | Pending |
+| SAFE-01 | Phase 8 | Pending |
+| SAFE-02 | Phase 8 | Pending |
+| SAFE-03 | Phase 8 | Pending |
+| SAFE-04 | Phase 8 | Pending |
+| ADOP-05 | Phase 8 | Pending |
+| ADOP-01 | Phase 9 | Pending |
+| ADOP-02 | Phase 9 | Pending |
+| ADOP-03 | Phase 9 | Pending |
+| ADOP-04 | Phase 9 | Pending |
+| ADOP-06 | Phase 9 | Pending |
+| ADOP-07 | Phase 9 | Pending |
 
 **Coverage:**
 - v1.1 requirements: 31 total
-- Mapped to phases: 0
-- Unmapped: 31 ⚠️
+- Mapped to phases: 31 (Phase 6: 4, Phase 7: 8, Phase 8: 13, Phase 9: 6)
+- Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-12-06*
-*Last updated: 2026-12-06 after initial definition*
+*Last updated: 2026-12-06 after roadmap v1.1 creation (traceability)*

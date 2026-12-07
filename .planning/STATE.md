@@ -3,10 +3,10 @@ gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: LAN-доступ по группам и синхронизация с AD
 status: planning
-last_updated: "2026-12-06T17:46:56.818Z"
+last_updated: "2026-12-06T19:00:00.000Z"
 last_activity: 2026-12-06
 progress:
-  total_phases: 0
+  total_phases: 4
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
@@ -20,14 +20,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-06)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** v1.0 MVP shipped 2026-12-06 (tag v1.0); planning next milestone
+**Current focus:** Milestone v1.1 — Phase 6: Спайк и фиксация дизайна (гейт)
 
 ## Current Position
 
-Phase: Not started (defining requirements)
-Plan: —
-Status: Defining requirements
-Last activity: 2026-12-06 — Milestone v1.1 started
+Phase: 6 of 9 (Спайк и фиксация дизайна (гейт)) — первая фаза v1.1 (фазы 6-9)
+Plan: — (не спланирована)
+Status: Ready to plan
+Last activity: 2026-12-06 — Roadmap v1.1 создан (4 фазы, 31/31 требований)
+
+Progress: [░░░░░░░░░░] 0% (v1.1)
 
 
 ## Performance Metrics
@@ -124,6 +126,11 @@ Last activity: 2026-12-06 — Milestone v1.1 started
 
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
+
+- [Roadmap v1.1]: 4 фазы (coarse): 6 спайк-гейт (DSGN), 7 режим по squad'ам на ноде с общей функцией правил и модулем профиля (LSQ; фазы 7+8 из SUMMARY объединены), 8 ядро синхронизации AD с защитами на фейках (ADS, SAFE, ADOP-05), 9 развёртывание, интеграция с Samba AD и docs (ADOP остальные)
+- [Roadmap v1.1]: Карта squad → CIDR только глобальная, без per-node opt-in (решение пользователя; SUMMARY C2 в части opt-in не применяется, LSQ-F1 отложен)
+- [Roadmap v1.1]: Синхронизация управляет только squad'ами из карты + базовым squad'ом (C8); dry-run по умолчанию; логика с защитами (Phase 8) до развёртывания таймера (Phase 9)
+- [Roadmap v1.1]: Research flags: Phase 6 YES (живой спайк), Phase 7 NO, Phase 8 YES (специфика AD), Phase 9 YES (rootless .build + timer под SELinux)
 
 - [Roadmap]: Coarse vertical MVP, 5 phases; research's 8 horizontal phases compressed (self-steal node + API registration merged into Phase 3; ops + hardening + CI/docs merged into Phase 5)
 - [Roadmap]: Molecule container tier + VM tier (EL10, SELinux enforcing) built in Phase 1; every later phase is verified on it
@@ -249,9 +256,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-06
-Stopped at: Milestone v1.0 closed (override_closeout), archived to .planning/milestones/
+Stopped at: Roadmap v1.1 создан; следующий шаг — планирование Phase 6
 Resume file: None
 
 ## Operator Next Steps
 
-- Start the next milestone with /gsd-new-milestone
+- Обсудить и спланировать Phase 6: /gsd-discuss-phase 6, затем /gsd-plan-phase 6
