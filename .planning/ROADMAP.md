@@ -59,11 +59,11 @@ Decimal phases appear between their surrounding integers in numeric order.
 Plans:
 - [ ] 06-01-PLAN.md — Tracer: сценарий `spike-v11`, workflow_dispatch-workflow с версиями как inputs, базовые Panel/access-log хелперы, часть c1 (ключ клиента `email`, гейт на обе ветки D-07)
 - [ ] 06-02-PLAN.md — Полный Panel-хелпер и unit-тесты хелперов, следствия c1 (пересоздание username, rename)
-- [ ] 06-03-PLAN.md — Генератор профиля (порядок правил с `xvpn-dns` перед own BLOCK, sentinel, мутации) и DNS-заглушка для rebinding, unit-тесты
+- [ ] 06-03-PLAN.md — Сборка per-squad профиля в Ansible-тасках `build_profile.yml` (D-05: порядок правил с `xvpn-dns` перед own BLOCK, sentinel, мутации; localhost smoke) и DNS-заглушка для rebinding с unit-тестами
 - [ ] 06-04-PLAN.md — Часть c3: per-squad `DIRECT-<squad>` с ключом из c1, DNS-rebinding, sentinel, контроль `user: []`, ruleTag round-trip, C9 отдельным шагом
 - [ ] 06-05-PLAN.md — Часть c7: рестарт Xray, разрыв TCP, перестановка, 1k (все пользователи через ноду), 5k/20k
 - [ ] 06-06-PLAN.md — Часть secondary: disable против живой сессии (с NET_ADMIN и без)
-- [ ] 06-07-PLAN.md — Часть c10: scope'ы токена, scoped-реплей с негативами, `description`
+- [ ] 06-07-PLAN.md — Часть c10: scope'ы токена как жёсткие assert (отсутствующая строка → checkpoint:decision), scoped-реплей с негативами, `description`
 - [ ] 06-08-PLAN.md — Часть samba: Samba AD DC (Containerfile), фильтры 1941/803, LDAPS, paging, тайминги
 - [ ] 06-09-PLAN.md — Полный прогон всех частей на финальном коммите и `06-FINDINGS.md` (включая fixture-only отступления)
 - [ ] 06-10-PLAN.md — Решение пользователя по стоп-пунктам и правки ROADMAP/REQUIREMENTS/SUMMARY/STATE
