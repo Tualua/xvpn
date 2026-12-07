@@ -47,6 +47,7 @@
   - LDAPS bind через `python3-ldap` из AppStream EL10 (тот же стек, что у будущей синхронизации) с проверкой CA и отказ при чужом CA;
   - paged results до финального cookie на объёме больше 1000 объектов, чтение `objectGUID` и `accountExpires`;
   - замер времени сборки и provision DC, чтобы понять, укладывается ли фикстура в бюджет VM-тира фазы 9.
+- **D-16:** **Samba DC запускается rootless.** Первая попытка — rootless Podman без добавленных capabilities; для xattr используется обход в образе/provision (`posix:eadb`, `vfs objects = acl_xattr xattr_tdb` и т. п.). Если rootless provision не проходит, часть останавливается на `checkpoint:decision` **до** любой попытки с root podman или `--cap-add SYS_ADMIN`. Автоматического фолбэка на root/SYS_ADMIN нет. (Решение пользователя от 2026-12-07, принято при ревизии планов.) — **Reversibility:** reversible — способ запуска фикстуры меняется правкой одной части сценария.
 
 ### Claude's Discretion
 - Имя сценария и workflow, раскладка файлов внутри `extensions/molecule/`.
