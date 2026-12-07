@@ -54,15 +54,19 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Измерено и записано: перезапускается ли Xray при PATCH, меняющем только список `user`, сколько длится разрыв долгоживущего TCP-соединения клиента, время рестарта и размер профиля при 1k/5k/20k пользователях относительно лимита тела PATCH; поддерживаемый потолок числа пользователей указан (DSGN-03)
   4. Строки scope'ов получены из `GET /api/tokens/scopes` на 3.4.11, и токен с набором для синхронизации (`users`, `internal-squads` на чтение, `config-profiles` на чтение и запись) выполняет все нужные ей вызовы; выбранная для CI версия Samba AD DC возвращает верный результат на фильтры `1.2.840.113556.1.4.1941` (вложенные группы) и `1.2.840.113556.1.4.803` (бит disabled в UAC) (DSGN-04)
   5. Каждое неподтверждённое допущение приводит к записанному изменению дизайна фаз 7–9 до их планирования; попутно записаны ответы на вторичные вопросы SUMMARY (рвёт ли disable живые сессии, сопоставим ли DNS-запрос с `user` (C9), допустимая длина `description` для метки `ad:guid=...;off=...`)
-**Plans**: 6 plans
+**Plans**: 10 plans
 
 Plans:
-- [ ] 06-01-PLAN.md — Tracer: сценарий `spike-v11`, workflow_dispatch-workflow с версиями как inputs, Panel/access-log хелперы, часть c1 (ключ клиента `email`)
-- [ ] 06-02-PLAN.md — Часть c3: per-squad `DIRECT-<squad>`, DNS-rebinding, sentinel, контроль `user: []`, ruleTag round-trip, C9
-- [ ] 06-03-PLAN.md — Части c7 и secondary: рестарт Xray, разрыв TCP, 1k/5k/20k, disable против живой сессии (с NET_ADMIN и без)
-- [ ] 06-04-PLAN.md — Части c10 и samba: scope'ы токена, `description`, Samba AD DC (Containerfile), фильтры 1941/803, LDAPS, paging
-- [ ] 06-05-PLAN.md — Полный прогон всех частей на финальном коммите и `06-FINDINGS.md`
-- [ ] 06-06-PLAN.md — Решение пользователя по стоп-пунктам и правки ROADMAP/REQUIREMENTS/SUMMARY/STATE
+- [ ] 06-01-PLAN.md — Tracer: сценарий `spike-v11`, workflow_dispatch-workflow с версиями как inputs, базовые Panel/access-log хелперы, часть c1 (ключ клиента `email`, гейт на обе ветки D-07)
+- [ ] 06-02-PLAN.md — Полный Panel-хелпер и unit-тесты хелперов, следствия c1 (пересоздание username, rename)
+- [ ] 06-03-PLAN.md — Генератор профиля (порядок правил с `xvpn-dns` перед own BLOCK, sentinel, мутации) и DNS-заглушка для rebinding, unit-тесты
+- [ ] 06-04-PLAN.md — Часть c3: per-squad `DIRECT-<squad>` с ключом из c1, DNS-rebinding, sentinel, контроль `user: []`, ruleTag round-trip, C9 отдельным шагом
+- [ ] 06-05-PLAN.md — Часть c7: рестарт Xray, разрыв TCP, перестановка, 1k (все пользователи через ноду), 5k/20k
+- [ ] 06-06-PLAN.md — Часть secondary: disable против живой сессии (с NET_ADMIN и без)
+- [ ] 06-07-PLAN.md — Часть c10: scope'ы токена, scoped-реплей с негативами, `description`
+- [ ] 06-08-PLAN.md — Часть samba: Samba AD DC (Containerfile), фильтры 1941/803, LDAPS, paging, тайминги
+- [ ] 06-09-PLAN.md — Полный прогон всех частей на финальном коммите и `06-FINDINGS.md` (включая fixture-only отступления)
+- [ ] 06-10-PLAN.md — Решение пользователя по стоп-пунктам и правки ROADMAP/REQUIREMENTS/SUMMARY/STATE
 
 **Research flag**: YES — живой спайк на VM (SUMMARY C1, C3, C5, C7, C9, C10)
 
