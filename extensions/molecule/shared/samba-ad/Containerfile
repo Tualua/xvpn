@@ -1,0 +1,54 @@
+# Samba AD DC test fixture (Phase 6 spike, DSGN-04; reused by the Phase 9 VM tier, ADOP-06; D-14).
+# Debian 13 (trixie), distro samba, provision at the first container start. Built and run ROOTLESS as an unprivileged
+# user without added capabilities (D-16); the xattr workaround lives in entrypoint.sh. Never shipped in a role.
+#
+# One package source only (D-09, T-06-30): snapshot.debian.org at the timestamp equal to the serial of the base image
+# tag (trixie-20261123 -> 20261123T000000Z), so the samba packages and the base image come from the same archive state.
+# The live Debian mirror is not used. http:// is deliberate: the slim base has no ca-certificates before the first
+# install; integrity comes from the archive signatures, verified with the image's own debian-archive-keyring (only
+# Valid-Until is switched off, which a fixed snapshot requires).
+FROM docker.io/library/debian:trixie-20261123-slim
+
+ARG XVPN_DEBIAN_SNAPSHOT=20261123T000000Z
+ARG XVPN_SAMBA_VERSION=2:4.22.11+dfsg-0+deb13u1
+
+RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list \
+    && printf '%s\n' \
+        'Types: deb' \
+        "URIs: http://snapshot.debian.org/archive/debian/${XVPN_DEBIAN_SNAPSHOT}/" \
+        'Suites: trixie trixie-updates' \
+        'Components: main' \
+        'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+        '' \
+        'Types: deb' \
+        "URIs: http://snapshot.debian.org/archive/debian-security/${XVPN_DEBIAN_SNAPSHOT}/" \
+        'Suites: trixie-security' \
+        'Components: main' \
+        'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+        > /etc/apt/sources.list.d/xvpn-snapshot.sources \
+    && printf 'Acquire::Check-Valid-Until "false";\nAcquire::Retries "5";\n' > /etc/apt/apt.conf.d/99xvpn-snapshot
+
+RUN apt-get update \
+    && candidate="$(apt-cache policy samba | awk '/Candidate:/ {print $2}')" \
+    && if [ "$candidate" != "${XVPN_SAMBA_VERSION}" ]; then \
+        echo "samba candidate '$candidate' differs from the pin '${XVPN_SAMBA_VERSION}' in snapshot ${XVPN_DEBIAN_SNAPSHOT}" >&2; \
+        exit 1; \
+    fi \
+    && extra="" \
+    && for pkg in samba-ad-dc samba-ad-provision; do \
+        if apt-cache show "$pkg" >/dev/null 2>&1; then extra="$extra $pkg"; fi; \
+    done \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        "samba=${XVPN_SAMBA_VERSION}" $extra ldb-tools ldap-utils openssl ca-certificates procps \
+    && printf 'samba_version=%s\ndebian_snapshot=%s\n' \
+        "$(dpkg-query -W -f '${Version}' samba)" "${XVPN_DEBIAN_SNAPSHOT}" > /usr/local/share/xvpn-samba-build.txt \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY entrypoint.sh /usr/local/sbin/xvpn-samba-entrypoint
+RUN chmod 0755 /usr/local/sbin/xvpn-samba-entrypoint
+
+ENV XVPN_SAMBA_REALM=CORP.TEST \
+    XVPN_SAMBA_DOMAIN=CORP
+
+EXPOSE 389 636
+ENTRYPOINT ["/usr/local/sbin/xvpn-samba-entrypoint"]

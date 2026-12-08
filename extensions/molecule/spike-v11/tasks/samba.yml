@@ -1,0 +1,450 @@
+---
+# Part samba (DSGN-04, C5; D-14, D-15, D-16): a Samba AD DC fixture built from extensions/molecule/shared/samba-ad on the
+# Panel VM and probed over LDAPS with python-ldap (python3-ldap from AlmaLinux AppStream), the stack of the future sync.
+#
+# Runtime (D-16): rootless podman as the dedicated unprivileged user spk-samba, no added capability. There is NO
+# automatic retry as root or with a capability and NO automatic EPEL / in-container LDAP client: a failed rootless
+# provision or an absent python3-ldap ends the part with the facts recorded, and the user decides at the plan 08
+# stop-point (06-08-PLAN.md). Recorded first (part.yml contract), the hard asserts run last.
+- name: Spike samba | record the runtime of this run
+  ansible.builtin.set_fact:
+    xvpn_spike_result: "{{ xvpn_spike_result | combine({'measurements': {'samba_runtime': 'rootless'}}, recursive=true) }}"
+
+- name: Spike samba | install python3-ldap from the AlmaLinux AppStream
+  ansible.builtin.dnf:
+    name: python3-ldap
+    state: present
+  register: xvpn_samba_dnf
+  failed_when: false
+
+- name: Spike samba | check that the module imports on the host
+  ansible.builtin.command:
+    argv: [python3, -I, -c, "import ldap; print(ldap.__version__)"]
+  register: xvpn_samba_import
+  changed_when: false
+  failed_when: false
+
+- name: Spike samba | read the installed python3-ldap version
+  ansible.builtin.command:
+    argv: [rpm, -q, --qf, "%{VERSION}-%{RELEASE}", python3-ldap]
+  register: xvpn_samba_rpm
+  changed_when: false
+  failed_when: false
+
+# python3_ldap_available is the AppStream host-package fact, recorded the same way in every run; ldap_client_available
+# is the client path in use (equal to it on the AppStream path, only an ldap-* answer of the stop-point changes that).
+- name: Spike samba | record the LDAP client facts and the client gate
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({
+           'asserts': {'python3_ldap_available': xvpn_samba_ldap_ok | bool, 'ldap_client_available': xvpn_samba_ldap_ok | bool},
+           'measurements': {
+             'samba_client_gate': 'passed' if xvpn_samba_ldap_ok | bool else 'appstream-absent',
+             'python3_ldap_rpm': xvpn_samba_rpm.stdout | default('') if xvpn_samba_rpm.rc == 0 else 'absent'}
+         }, recursive=true) }}
+  vars:
+    xvpn_samba_ldap_ok: "{{ (xvpn_samba_dnf.rc | default(1)) == 0 and not (xvpn_samba_dnf.failed | default(false)) and xvpn_samba_import.rc == 0 }}"
+
+- name: Spike samba | note the AppStream miss
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'notes': xvpn_spike_result.notes + [
+           'python3-ldap is not installable from the AlmaLinux 10 AppStream: dnf said ' ~ (xvpn_samba_dnf.msg | default('') | truncate(300))]}) }}
+  when: not xvpn_spike_result.asserts.ldap_client_available
+
+- name: Spike samba | stop before any container work when the client is missing
+  ansible.builtin.fail:
+    msg: "python3-ldap is absent from the AlmaLinux 10 AppStream: stop-point of plan 06-08 (no automatic workaround)"
+  when: not xvpn_spike_result.asserts.ldap_client_available
+
+# ---- rootless fixture user (D-16) ----
+- name: Spike samba | create the unprivileged fixture user
+  ansible.builtin.user:
+    name: spk-samba
+    shell: /bin/bash
+    create_home: true
+    state: present
+
+- name: Spike samba | check subuid and subgid ranges of the fixture user
+  ansible.builtin.command:
+    argv: [grep, -q, "^spk-samba:", "{{ item }}"]
+  loop: [/etc/subuid, /etc/subgid]
+  changed_when: false
+
+- name: Spike samba | enable linger for the fixture user
+  ansible.builtin.command:
+    argv: [loginctl, enable-linger, spk-samba]
+    creates: /var/lib/systemd/linger/spk-samba
+
+- name: Spike samba | read the uid of the fixture user
+  ansible.builtin.getent:
+    database: passwd
+    key: spk-samba
+
+- name: Spike samba | wait for the runtime directory of the fixture user
+  ansible.builtin.wait_for:
+    path: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
+    timeout: 60
+
+- name: Spike samba | create the working directories of the fixture user
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: spk-samba
+    group: spk-samba
+    mode: "0700"
+  loop:
+    - /home/spk-samba/xvpn-samba
+    - /home/spk-samba/.cache
+    - /home/spk-samba/.cache/xvpn-build-tmp
+
+- name: Spike samba | copy the fixture image sources
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../shared/samba-ad/"
+    dest: /home/spk-samba/samba-ad/
+    owner: spk-samba
+    group: spk-samba
+    mode: "0644"
+
+- name: Spike samba | map 127.0.0.1 to the DC name
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    line: "127.0.0.1 dc1.corp.test"
+    regexp: '\sdc1\.corp\.test$'
+
+# ---- build (TMPDIR in a directory owned by the fixture user: the rootless build does not depend on /var/tmp) ----
+- name: Spike samba | build the fixture image
+  ansible.builtin.command:
+    argv: [podman, build, -t, "xvpn-samba-ad:spike", /home/spk-samba/samba-ad]
+    chdir: /home/spk-samba
+  become: true
+  become_user: spk-samba
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
+    TMPDIR: /home/spk-samba/.cache/xvpn-build-tmp
+  register: xvpn_samba_build
+  changed_when: true
+  failed_when: false
+
+- name: Spike samba | record the build time
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'measurements': {'build_seconds': xvpn_samba_build_seconds | float | round(1), 'build_rc': xvpn_samba_build.rc}},
+         recursive=true) }}
+  vars:
+    xvpn_samba_build_seconds: >-
+      {{ (xvpn_samba_build.end | to_datetime('%Y-%m-%d %H:%M:%S.%f') - xvpn_samba_build.start | to_datetime('%Y-%m-%d %H:%M:%S.%f')).total_seconds() }}
+
+- name: Spike samba | note a failed build
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'notes': xvpn_spike_result.notes + ['podman build rc ' ~ xvpn_samba_build.rc ~ ', tail: '
+           ~ (xvpn_samba_build.stderr | default('') | truncate(600))]}) }}
+  when: xvpn_samba_build.rc != 0
+
+- name: Spike samba | stop when the image did not build
+  ansible.builtin.fail:
+    msg: "the Samba fixture image did not build (harness or fixture defect, see notes)"
+  when: xvpn_samba_build.rc != 0
+
+- name: Spike samba | read the size of the image
+  ansible.builtin.command:
+    argv: [podman, image, inspect, "--format", "{% raw %}{{.Size}}{% endraw %}", "xvpn-samba-ad:spike"]
+  become: true
+  become_user: spk-samba
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
+  register: xvpn_samba_size
+  changed_when: false
+
+- name: Spike samba | read the build info of the image
+  ansible.builtin.command:
+    argv: [podman, run, --rm, --entrypoint, cat, "xvpn-samba-ad:spike", /usr/local/share/xvpn-samba-build.txt]
+  become: true
+  become_user: spk-samba
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
+  register: xvpn_samba_info
+  changed_when: false
+
+- name: Spike samba | record the image facts
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'measurements': {
+           'image_bytes': xvpn_samba_size.stdout | trim | int,
+           'samba_version': xvpn_samba_info.stdout_lines | select('match', '^samba_version=') | first | regex_replace('^samba_version=', ''),
+           'debian_snapshot': xvpn_samba_info.stdout_lines | select('match', '^debian_snapshot=') | first | regex_replace('^debian_snapshot=', '')}},
+         recursive=true) }}
+
+# ---- admin password: generated at run time, never in the repository (T-06-24) ----
+- name: Spike samba | generate the admin password
+  ansible.builtin.command:
+    argv: [python3, -I, -c, "import secrets; print('Xv1!' + secrets.token_hex(12))"]
+  register: xvpn_samba_password
+  changed_when: false
+  no_log: true
+
+- name: Spike samba | store the admin password for the probes
+  ansible.builtin.copy:
+    content: "{{ xvpn_samba_password.stdout | trim }}\n"
+    dest: /var/lib/xvpn-spike/private/samba-admin
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Spike samba | store the admin password for the container mount
+  ansible.builtin.copy:
+    content: "{{ xvpn_samba_password.stdout | trim }}\n"
+    dest: /home/spk-samba/xvpn-samba/admin-password
+    owner: spk-samba
+    group: spk-samba
+    mode: "0600"
+  no_log: true
+
+- name: Spike samba | remove an earlier fixture container
+  ansible.builtin.command:
+    argv: [podman, rm, -f, samba-ad]
+  become: true
+  become_user: spk-samba
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
+  changed_when: false
+  failed_when: false
+
+- name: Spike samba | run the fixture container rootless
+  ansible.builtin.command:
+    argv:
+      - podman
+      - run
+      - -d
+      - --name
+      - samba-ad
+      - --hostname
+      - dc1.corp.test
+      - -p
+      - "127.0.0.1:10636:636"
+      - -p
+      - "127.0.0.1:10389:389"
+      - -v
+      - "/home/spk-samba/xvpn-samba/admin-password:/run/xvpn-samba/admin-password:ro,Z"
+      - -v
+      - "xvpn-samba-data:/var/lib/samba"
+      - "xvpn-samba-ad:spike"
+  become: true
+  become_user: spk-samba
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
+  register: xvpn_samba_run
+  changed_when: true
+  failed_when: false
+
+- name: Spike samba | wait for the provision to finish
+  ansible.builtin.command:
+    argv: [podman, logs, samba-ad]
+  become: true
+  become_user: spk-samba
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
+  register: xvpn_samba_log
+  until: "'provision done' in xvpn_samba_log.stdout or xvpn_samba_log.rc != 0 or xvpn_samba_run.rc != 0"
+  retries: 80
+  delay: 5
+  changed_when: false
+  failed_when: false
+
+- name: Spike samba | fetch the CA of the DC
+  ansible.builtin.command:
+    argv: [podman, cp, "samba-ad:/var/lib/samba/xvpn-ca.pem", /home/spk-samba/xvpn-samba/ca.pem]
+  become: true
+  become_user: spk-samba
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
+  register: xvpn_samba_cp
+  until: xvpn_samba_cp.rc == 0
+  retries: 40
+  delay: 3
+  changed_when: true
+  failed_when: false
+  when: "'provision done' in xvpn_samba_log.stdout"
+
+- name: Spike samba | install the CA for the host probes
+  ansible.builtin.copy:
+    src: /home/spk-samba/xvpn-samba/ca.pem
+    dest: /var/lib/xvpn-spike/private/samba-ca.pem
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  when: xvpn_samba_cp.rc | default(1) == 0
+
+- name: Spike samba | wait for the first LDAPS bind
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - "{{ xvpn_spike_helper_dir }}/xvpn_spike_ldap.py"
+      - wait-bind
+      - --uri
+      - "ldaps://dc1.corp.test:10636"
+      - --ca-file
+      - /var/lib/xvpn-spike/private/samba-ca.pem
+      - --bind-dn
+      - "CN=Administrator,CN=Users,DC=corp,DC=test"
+      - --password-file
+      - /var/lib/xvpn-spike/private/samba-admin
+      - --timeout
+      - "300"
+  register: xvpn_samba_wait
+  changed_when: false
+  failed_when: false
+  when: xvpn_samba_cp.rc | default(1) == 0
+
+- name: Spike samba | read the AVC denials of the run
+  ansible.builtin.command:
+    argv: [ausearch, -m, "AVC,USER_AVC,SELINUX_ERR", -ts, recent, -i]
+  register: xvpn_samba_avc
+  changed_when: false
+  failed_when: false
+
+- name: Spike samba | record provision and readiness
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({
+           'asserts': {'provision_rootless_ok': xvpn_samba_prov_ok | bool},
+           'measurements': xvpn_samba_prov_measured,
+           'notes': xvpn_spike_result.notes + ([] if xvpn_samba_prov_ok | bool else xvpn_samba_prov_notes)
+         }, recursive=true) }}
+  vars:
+    xvpn_samba_provision_line: >-
+      {{ xvpn_samba_log.stdout_lines | default([]) | select('search', 'provision done seconds=') | list | first | default('') }}
+    xvpn_samba_wait_json: "{{ (xvpn_samba_wait.stdout | default('{}', true)) | from_json if (xvpn_samba_wait.stdout | default('')) | length > 0 else {} }}"
+    xvpn_samba_prov_ok: "{{ xvpn_samba_provision_line | length > 0 and (xvpn_samba_wait_json.ready | default(false)) }}"
+    xvpn_samba_prov_measured: >-
+      {{ ({'provision_seconds': xvpn_samba_provision_line | regex_replace('^.*seconds=', '') | int}
+          if xvpn_samba_provision_line | length > 0 else {})
+         | combine({'ready_seconds': xvpn_samba_wait_json.ready_seconds} if xvpn_samba_wait_json.ready_seconds is defined else {}) }}
+    xvpn_samba_log_tail: >-
+      {{ (xvpn_samba_log.stdout_lines | default([]) | reject('search', '(?i)password') | list)[-12:] | join(' | ') | truncate(900) }}
+    xvpn_samba_prov_notes:
+      - >-
+        rootless provision failed: step {{ 'readiness (provision finished, no LDAPS bind)' if xvpn_samba_provision_line | length > 0
+        else ('image run' if xvpn_samba_run.rc != 0 else 'provision') }}; container log tail: {{ xvpn_samba_log_tail }}
+      - >-
+        AVC summary: {{ xvpn_samba_avc.stdout_lines | default([]) | select('search', 'denied') | list | length }} denial line(s):
+        {{ (xvpn_samba_avc.stdout_lines | default([]) | select('search', 'denied') | list)[-3:] | join(' | ') | truncate(900) }}
+
+# ---- seed and probes (only on a provisioned, answering DC) ----
+- name: Spike samba | seed the directory tree and the bulk users
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - "{{ xvpn_spike_helper_dir }}/xvpn_spike_ldap.py"
+      - seed
+      - --uri
+      - "ldaps://dc1.corp.test:10636"
+      - --ca-file
+      - /home/spk-samba/xvpn-samba/ca.pem
+      - --bind-dn
+      - "CN=Administrator,CN=Users,DC=corp,DC=test"
+      - --password-file
+      - /home/spk-samba/xvpn-samba/admin-password
+      - --bulk
+      - "1200"
+      - --samba-tool-cmd
+      - "podman exec samba-ad"
+  become: true
+  become_user: spk-samba
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
+  register: xvpn_samba_seed
+  changed_when: true
+  failed_when: false
+  when: xvpn_spike_result.asserts.provision_rootless_ok
+
+- name: Spike samba | record the seed result
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'measurements': xvpn_samba_seed_json}, recursive=true) }}
+  vars:
+    xvpn_samba_seed_json: >-
+      {{ (xvpn_samba_seed.stdout | from_json) if (xvpn_samba_seed.stdout | default('')) | length > 0 else {'seed_failed': -1} }}
+  when: xvpn_spike_result.asserts.provision_rootless_ok
+
+- name: Spike samba | run the LDAP probes
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - "{{ xvpn_spike_helper_dir }}/xvpn_spike_ldap.py"
+      - probe
+      - --uri
+      - "ldaps://dc1.corp.test:10636"
+      - --ca-file
+      - /var/lib/xvpn-spike/private/samba-ca.pem
+      - --bind-dn
+      - "CN=Administrator,CN=Users,DC=corp,DC=test"
+      - --password-file
+      - /var/lib/xvpn-spike/private/samba-admin
+      - --foreign-ca-file
+      - /var/lib/xvpn-molecule/pebble-issuer-root.pem
+      - --bulk
+      - "1200"
+      - --out
+      - /var/lib/xvpn-spike/private/samba-probe.json
+  register: xvpn_samba_probe
+  changed_when: false
+  failed_when: false
+  when: xvpn_spike_result.asserts.provision_rootless_ok
+
+- name: Spike samba | read the probe result
+  ansible.builtin.slurp:
+    src: /var/lib/xvpn-spike/private/samba-probe.json
+  register: xvpn_samba_probe_raw
+  failed_when: false
+  when: xvpn_spike_result.asserts.provision_rootless_ok
+
+- name: Spike samba | merge the probe booleans and numbers
+  ansible.builtin.set_fact:
+    xvpn_spike_result: "{{ xvpn_spike_result | combine(xvpn_samba_probe_json, recursive=true) }}"
+  vars:
+    xvpn_samba_probe_json: "{{ xvpn_samba_probe_raw.content | b64decode | from_json if xvpn_samba_probe_raw.content is defined else {} }}"
+  when: xvpn_spike_result.asserts.provision_rootless_ok
+
+- name: Spike samba | note a probe that wrote nothing
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'notes': xvpn_spike_result.notes + ['probe rc ' ~ xvpn_samba_probe.rc ~ ', stderr: '
+           ~ (xvpn_samba_probe.stderr | default('') | truncate(400))]}) }}
+  when: xvpn_spike_result.asserts.provision_rootless_ok and xvpn_samba_probe_raw.content is not defined
+
+# A false 1941 or 803 is not "fixed" by changing the filter: it is a stop item for plan 09 (D-07), decided in the single
+# batch checkpoint of plan 10 (D-17). The hard asserts come last, after every recorded measurement.
+- name: Spike samba | assert the client and the rootless provision
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.ldap_client_available
+      - xvpn_spike_result.asserts.provision_rootless_ok
+    fail_msg: "the LDAP client is missing or the rootless Samba provision did not finish (stop-point of plan 06-08, see notes)"
+    quiet: true
+
+- name: Spike samba | assert LDAPS, the filters and the paging
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.ldaps_bind_own_ca | default(false)
+      - xvpn_spike_result.asserts.ldaps_foreign_ca_refused | default(false)
+      - xvpn_spike_result.asserts.filter_1941_exact | default(false)
+      - xvpn_spike_result.asserts.filter_803_exact | default(false)
+      - xvpn_spike_result.asserts.filter_combined_exact | default(false)
+      - xvpn_spike_result.asserts.paging_complete | default(false)
+    fail_msg: "a Samba assert is false (D-17 stop item): see the asserts of samba.json"
+    quiet: true
