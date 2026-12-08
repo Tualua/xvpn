@@ -16,7 +16,7 @@ if [ ! -f "$PRIVATE/sam.ldb" ]; then
     rm -f /etc/samba/smb.conf
     start=$(date +%s)
     echo "xvpn-samba: provision start"
-    samba-tool domain provision \
+    samba-tool domain provision -d 3 \
         --use-rfc2307 \
         --realm "$XVPN_SAMBA_REALM" \
         --domain "$XVPN_SAMBA_DOMAIN" \

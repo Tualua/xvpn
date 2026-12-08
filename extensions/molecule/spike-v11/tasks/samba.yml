@@ -259,6 +259,22 @@
   changed_when: false
   failed_when: false
 
+- name: Spike samba | read the container state and processes
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop:
+    - [podman, ps, -a, --filter, name=samba-ad, --format, "{% raw %}{{.Status}}{% endraw %}"]
+    - [podman, exec, samba-ad, ps, -eo, "pid,etime,stat,args"]
+  become: true
+  become_user: spk-samba
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
+  register: xvpn_samba_state
+  changed_when: false
+  failed_when: false
+  when: "'provision done' not in xvpn_samba_log.stdout"
+
 - name: Spike samba | fetch the CA of the DC
   ansible.builtin.command:
     argv: [podman, cp, "samba-ad:/var/lib/samba/xvpn-ca.pem", /home/spk-samba/xvpn-samba/ca.pem]
@@ -337,6 +353,7 @@
       - >-
         rootless provision failed: step {{ 'readiness (provision finished, no LDAPS bind)' if xvpn_samba_provision_line | length > 0
         else ('image run' if xvpn_samba_run.rc != 0 else 'provision') }}; container log tail: {{ xvpn_samba_log_tail }}
+      - "container state: {{ xvpn_samba_state.results | default([]) | selectattr('stdout', 'defined') | map(attribute='stdout') | join(' | ') | replace('\n', ' | ') | truncate(1200) }}"
       - >-
         AVC summary: {{ xvpn_samba_avc.stdout_lines | default([]) | select('search', 'denied') | list | length }} denial line(s):
         {{ (xvpn_samba_avc.stdout_lines | default([]) | select('search', 'denied') | list)[-3:] | join(' | ') | truncate(900) }}
