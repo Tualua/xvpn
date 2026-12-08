@@ -3,6 +3,7 @@
 #
 # Built to run rootless without added capabilities (D-16): root inside the user namespace cannot write security.*
 # xattrs, so the ACL and extended attributes are kept in a tdb (`posix:eadb`, `vfs objects = acl_xattr xattr_tdb`).
+# Attempt 2: only posix:eadb is passed (a global `vfs objects` override made smbd panic with an empty service).
 # That is a fixture-only workaround for a throwaway test DC; it never appears in a role or in a product unit.
 # The admin password comes from a file mounted at run time; nothing secret is in the repository.
 set -euo pipefail
@@ -23,7 +24,6 @@ if [ ! -f "$PRIVATE/sam.ldb" ]; then
         --server-role dc \
         --dns-backend SAMBA_INTERNAL \
         --adminpass "$(cat "$PASSFILE")" \
-        --option="vfs objects = acl_xattr xattr_tdb" \
         --option="posix:eadb = $PRIVATE/eadb.tdb" 2>&1; then
         echo "xvpn-samba: provision failed seconds=$(( $(date +%s) - start ))"
         exit 1
