@@ -3,9 +3,8 @@
 #
 # Built to run rootless without added capabilities (D-16): root inside the user namespace cannot write security.*
 # xattrs, so the ACL and extended attributes are kept in a tdb (`posix:eadb`, `vfs objects = acl_xattr xattr_tdb`).
-# Attempt 3: the s3fs file server needs security.* xattrs (attempts 1 and 2 panicked in smbd with the xattrs missing), so
-# the fixture uses the ntvfs provision path, whose documented tdb mode is --use-xattrs=no plus posix:eadb. Only the file
-# server of the fixture is affected; the LDAP/KDC side under test is the same.
+# Tried and recorded in 06-08 (rootless, no added capability): vfs objects + posix:eadb and posix:eadb alone both end in an
+# smbd panic ("Security context active token stack underflow"); `--use-ntvfs` does not exist in Debian's samba 4.22.
 # That is a fixture-only workaround for a throwaway test DC; it never appears in a role or in a product unit.
 # The admin password comes from a file mounted at run time; nothing secret is in the repository.
 set -euo pipefail
@@ -21,13 +20,12 @@ if [ ! -f "$PRIVATE/sam.ldb" ]; then
     echo "xvpn-samba: provision start"
     if ! samba-tool domain provision -d 3 \
         --use-rfc2307 \
-        --use-ntvfs \
-        --use-xattrs=no \
         --realm "$XVPN_SAMBA_REALM" \
         --domain "$XVPN_SAMBA_DOMAIN" \
         --server-role dc \
         --dns-backend SAMBA_INTERNAL \
         --adminpass "$(cat "$PASSFILE")" \
+        --option="vfs objects = acl_xattr xattr_tdb" \
         --option="posix:eadb = $PRIVATE/eadb.tdb" 2>&1; then
         echo "xvpn-samba: provision failed seconds=$(( $(date +%s) - start ))"
         exit 1
