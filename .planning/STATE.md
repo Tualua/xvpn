@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: LAN-доступ по группам и синхронизация с AD
-current_phase: 06
+current_phase: 6
 current_phase_name: Спайк и фиксация дизайна (гейт)
 status: executing
 stopped_at: Phase 6 context gathered
-last_updated: "2026-12-07T06:24:27.303Z"
+last_updated: "2026-12-08T15:21:39.628Z"
 last_activity: 2026-12-06
 last_activity_desc: Roadmap v1.1 создан (4 фазы, 31/31 требований)
-state_head: e6b167bd0b72f756fdf78326d5099c102ca9ca4c
+state_head: 7831d0e0d56872302d5c263bfe6ed34376697879
 progress:
   total_phases: 4
   completed_phases: 0
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-06)
 
 ## Current Position
 
-Phase: 06 (Спайк и фиксация дизайна (гейт)) — READY TO EXECUTE
+Phase: 6 (Спайк и фиксация дизайна (гейт)) — READY TO EXECUTE
 Plan: — (не спланирована)
 Status: Ready to execute
 Last activity: 2026-12-06 — Roadmap v1.1 создан (4 фазы, 31/31 требований)
