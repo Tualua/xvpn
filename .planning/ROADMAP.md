@@ -54,14 +54,14 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Измерено и записано: перезапускается ли Xray при PATCH, меняющем только список `user`, сколько длится разрыв долгоживущего TCP-соединения клиента, время рестарта и размер профиля при 1k/5k/20k пользователях относительно лимита тела PATCH; поддерживаемый потолок числа пользователей указан (DSGN-03)
   4. Строки scope'ов получены из `GET /api/tokens/scopes` на 3.4.11, и токен с набором для синхронизации (`users`, `internal-squads` на чтение, `config-profiles` на чтение и запись) выполняет все нужные ей вызовы; выбранная для CI версия Samba AD DC возвращает верный результат на фильтры `1.2.840.113556.1.4.1941` (вложенные группы) и `1.2.840.113556.1.4.803` (бит disabled в UAC) (DSGN-04)
   5. Каждое неподтверждённое допущение приводит к записанному изменению дизайна фаз 7–9 до их планирования; попутно записаны ответы на вторичные вопросы SUMMARY (рвёт ли disable живые сессии, сопоставим ли DNS-запрос с `user` (C9), допустимая длина `description` для метки `ad:guid=...;off=...`)
-**Plans**: 1/11 plans executed
+**Plans**: 2/11 plans executed
 
 Plans:
 **Wave 1**
 - [x] 06-01-PLAN.md — Tracer: сценарий `spike-v11`, workflow_dispatch-workflow с версиями как inputs, базовые Panel/access-log хелперы, часть c1 (ключ клиента `email`, гейт на обе ветки D-07)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 06-02-PLAN.md — Полный Panel-хелпер и unit-тесты хелперов, следствия c1 (пересоздание username, rename)
+- [x] 06-02-PLAN.md — Полный Panel-хелпер и unit-тесты хелперов, следствия c1 (пересоздание username, rename)
 - [ ] 06-03-PLAN.md — Сборка per-squad профиля в Ansible-тасках `build_profile.yml` (D-05: порядок правил с `xvpn-dns` перед own BLOCK, sentinel, мутации; localhost smoke) и DNS-заглушка для rebinding с unit-тестами
 - [ ] 06-08-PLAN.md — Часть samba: Samba AD DC (Containerfile, rootless без capabilities по D-16), фильтры 1941/803, LDAPS, paging, тайминги
 
@@ -142,7 +142,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9
 | 3. Нода с Reality self-steal и авто-регистрацией | v1.0 | 16/16 | Complete | 2026-11-29 |
 | 4. Доступ в LAN для доверенного squad'а | v1.0 | 4/4 | Complete | 2026-11-29 |
 | 5. Эксплуатация, hardening и готовность к публикации | v1.0 | 18/18 | Complete | 2026-12-05 |
-| 6. Спайк и фиксация дизайна (гейт) | v1.1 | 1/11 | In Progress | - |
+| 6. Спайк и фиксация дизайна (гейт) | v1.1 | 2/11 | In Progress | - |
 | 7. LAN-доступ по squad'ам на ноде | v1.1 | 0/? | Not started | - |
 | 8. Ядро синхронизации с AD | v1.1 | 0/? | Not started | - |
 | 9. Развёртывание синхронизации, интеграция и документация | v1.1 | 0/? | Not started | - |

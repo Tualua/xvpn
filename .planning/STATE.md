@@ -5,16 +5,16 @@ milestone_name: LAN-доступ по группам и синхронизаци
 current_phase: 06
 current_phase_name: Спайк и фиксация дизайна (гейт)
 status: executing
-stopped_at: Completed 06-01-PLAN.md
-last_updated: "2026-12-08T16:17:19.423Z"
+stopped_at: Completed 06-02-PLAN.md
+last_updated: "2026-12-08T18:25:59.666Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 06 execution started
-state_head: 9218071a77ae804766056f18d3e9e82994e9d088
+state_head: 5a616454444a64458555f2afc1d583be982db4e3
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 11
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-06)
 ## Current Position
 
 Phase: 06 (Спайк и фиксация дизайна (гейт)) — EXECUTING
-Plan: 2 of 11
+Plan: 3 of 11
 Status: Ready to execute
 Last activity: 2026-12-08 — Phase 06 execution started
 
@@ -125,6 +125,7 @@ Progress: [░░░░░░░░░░] 0% (v1.1)
 | Phase 05 P17 | 40min | 2 tasks | 11 files |
 | Phase 05 P18 | 15min | 2 tasks | 9 files |
 | Phase 06 P01 | 2h | 2 tasks | 12 files |
+| Phase 06 P02 | 2h 30m | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -206,6 +207,7 @@ Recent decisions affecting current work:
 - [Phase 05]: 05-17: development/testing notes moved to docs/en/development.md; DOC-01 stays open until the Russian guides (05-18)
 - [Phase 05]: RU guides mirror EN facts and safety statements; commands and variable names stay English; freshness line per RU file
 - [Phase 06]: 06-01: c1 result email_key = id (Xray client email is the numeric Panel user id); D-07 needs no fallback or stop
+- [Phase 06]: 06-02: c1 key stays id; re-created username gets a new numeric id (2 -> 3); rename via PATCH /api/users does not change the username; 3.4.11 users have no uuid (address by numeric id)
 
 ### Pending Todos
 
@@ -262,8 +264,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-08T16:17:19.287Z
-Stopped at: Completed 06-01-PLAN.md
+Last session: 2026-12-08T18:25:59.517Z
+Stopped at: Completed 06-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
