@@ -227,7 +227,7 @@
       rename_http_status: "{{ xvpn_c1_rename.status | int }}"
     xvpn_c1_cons_asserted: >-
       {{ {'recreated_username_new_id': (xvpn_c1_new_id | int) != (xvpn_c1_user.id | int)}
-         if (xvpn_c1_created | bool and xvpn_c1_delete.status | int == 200) else {} }}
+         if (xvpn_c1_created | bool and xvpn_c1_delete.status | int in [200, 204]) else {} }}
     xvpn_c1_cons_notes:
       - "old numeric id {{ xvpn_c1_user.id }}, id of the re-created username {{ xvpn_c1_new_id }}"
       - >-
@@ -254,7 +254,7 @@
 - name: Spike c1 | harness check, the user was deleted and re-created
   ansible.builtin.assert:
     that:
-      - xvpn_spike_result.measurements.delete_http_status == 200
+      - xvpn_spike_result.measurements.delete_http_status in [200, 204]
       - xvpn_spike_result.measurements.recreate_created
     fail_msg: "harness failure: the c1 user was not deleted or the same username could not be created again"
     quiet: true
