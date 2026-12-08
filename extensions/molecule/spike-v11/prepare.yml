@@ -1,0 +1,44 @@
+---
+# node-vm stays unchanged (D-01): its prepare is imported as is, the spike adds only its own directories and helpers.
+- name: Prepare both VMs like the node-vm stand
+  ansible.builtin.import_playbook: ../node-vm/prepare.yml
+
+- name: Spike directories and helpers on both VMs
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Spike | create the results directory and the private directory
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop:
+        - /var/lib/xvpn-spike
+        - /var/lib/xvpn-spike/private
+
+    - name: Spike | create the helper directory
+      ansible.builtin.file:
+        path: /usr/local/libexec/xvpn-molecule
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # The glob makes the helpers of later plans deploy without editing this file.
+    - name: Spike | install the spike helpers
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/usr/local/libexec/xvpn-molecule/{{ item | basename }}"
+        owner: root
+        group: root
+        mode: "0755"
+      with_fileglob:
+        - "{{ playbook_dir }}/../shared/files/xvpn_spike_*.py"
+
+    - name: Spike | label the helper directory
+      ansible.builtin.command:
+        argv: [restorecon, -R, /usr/local/libexec/xvpn-molecule]
+      changed_when: false

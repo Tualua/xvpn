@@ -1,0 +1,44 @@
+---
+# Phase 6 design spike (manual-only, D-01/D-02): the two-VM stand of node-vm (Panel VM + node VM, SELinux enforcing,
+# Pebble on each VM) with the v1.0 collection converged unchanged, then spike parts measured on top of it.
+# Box pin as in extensions/molecule/node-vm/molecule.yml (AlmaLinux 10 only, D-04). VM sizes come from
+# XVPN_SPIKE_PANEL_MEMORY / XVPN_SPIKE_NODE_MEMORY (MiB); floors are enforced by the workflow memory budget step.
+#
+# test_sequence leaves out the idempotence and side_effect stages of node-vm on purpose: a second converge or a
+# side-effect run would restore the v1.0 profile and restart Xray in the middle of measurements (RESEARCH Pitfall 3).
+driver:
+  name: vagrant
+  provider:
+    name: libvirt
+platforms:
+  - name: panel
+    box: almalinux/10
+    box_version: 10.2.20260914
+    box_architecture: amd64
+    memory: ${XVPN_SPIKE_PANEL_MEMORY:-6144}
+    cpus: 2
+    groups: [remnawave_panel]
+    # Rocky/Alma 10 need x86-64-v3 (RESEARCH Pitfall 10)
+    provider_options:
+      cpu_mode: host-passthrough
+  - name: node
+    box: almalinux/10
+    box_version: 10.2.20260914
+    box_architecture: amd64
+    memory: ${XVPN_SPIKE_NODE_MEMORY:-2048}
+    cpus: 2
+    groups: [remnawave_nodes]
+    provider_options:
+      cpu_mode: host-passthrough
+ansible:
+  executor:
+    backend: ansible-playbook
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - destroy

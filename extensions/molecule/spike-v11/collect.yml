@@ -1,0 +1,39 @@
+---
+# Fetches the spike results from both VMs into XVPN_SPIKE_RESULTS_DIR/<host>/ (best-effort, like diagnostics/collect.yml).
+# Only the top level of /var/lib/xvpn-spike is searched: the private/ subdirectory (user files with vless uuids) never
+# leaves the VM.
+#   XVPN_SPIKE_RESULTS_DIR=/tmp/xvpn-spike-results ansible-playbook -i "$MOLECULE_EPHEMERAL_DIRECTORY/inventory" collect.yml
+- name: Collect the spike results from every VM
+  hosts: all
+  become: true
+  gather_facts: false
+  ignore_unreachable: true
+  vars:
+    xvpn_spike_collect_dest: "{{ lookup('ansible.builtin.env', 'XVPN_SPIKE_RESULTS_DIR') }}"
+  tasks:
+    - name: Spike collect | assert the controller destination is an absolute path
+      ansible.builtin.assert:
+        that:
+          - xvpn_spike_collect_dest is match('^/')
+        quiet: true
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: Spike collect | find the result files
+      ansible.builtin.find:
+        paths: /var/lib/xvpn-spike
+        patterns: ["*.json", "*.log"]
+        recurse: false
+      register: xvpn_spike_collect_found
+      failed_when: false
+
+    - name: Spike collect | fetch the result files
+      ansible.builtin.fetch:
+        src: "{{ item.path }}"
+        dest: "{{ xvpn_spike_collect_dest }}/{{ inventory_hostname }}/{{ item.path | basename }}"
+        flat: true
+      loop: "{{ xvpn_spike_collect_found.files | default([]) }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      failed_when: false

@@ -1,0 +1,44 @@
+---
+# One spike part (D-03, D-07). Input: xvpn_spike_part (loop_var of verify.yml). Output: {results_dir}/{part}.json, always.
+# Contract for every part task file tasks/{part}.yml (plans 02-08 follow it):
+#   - a part only adds keys under xvpn_spike_result.asserts / .measurements / .notes; values are numbers, booleans and
+#     short strings without credentials (RESEARCH Pitfall 8: no tokens, passwords, vlessUuid, subscription ids);
+#   - each binary result is first stored with set_fact into xvpn_spike_result.asserts.<key> and only then checked by an
+#     ansible.builtin.assert on that stored value;
+#   - the hard asserts of a part run as its last tasks, after every recorded measurement.
+# A false assumption therefore lands in the JSON as false with status failed, never as a missing key.
+- name: Spike part
+  block:
+    - name: Spike part | start the result record
+      ansible.builtin.set_fact:
+        xvpn_spike_result:
+          part: "{{ xvpn_spike_part }}"
+          status: running
+          started: "{{ lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+          stand:
+            backend_version: "{{ xvpn_spike_backend_version }}"
+            node_version: "{{ xvpn_spike_node_version }}"
+            panel_version_check: "{{ xvpn_spike_panel_version_check | bool }}"
+          asserts: {}
+          measurements: {}
+          notes: []
+
+    - name: Spike part | run the part tasks
+      ansible.builtin.include_tasks: "{{ xvpn_spike_part }}.yml"
+
+    - name: Spike part | mark the part passed
+      ansible.builtin.set_fact:
+        xvpn_spike_result: "{{ xvpn_spike_result | combine({'status': 'passed'}) }}"
+  rescue:
+    # The task name only, never the result: a failed task result may carry request data.
+    - name: Spike part | mark the part failed
+      ansible.builtin.set_fact:
+        xvpn_spike_result: "{{ xvpn_spike_result | combine({'status': 'failed', 'failed_task': ansible_failed_task.name}) }}"
+  always:
+    - name: Spike part | write the part JSON
+      ansible.builtin.copy:
+        content: "{{ xvpn_spike_result | combine({'finished': lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ')}) | to_nice_json }}\n"
+        dest: "{{ xvpn_spike_results_dir }}/{{ xvpn_spike_part }}.json"
+        owner: root
+        group: root
+        mode: "0600"

@@ -1,0 +1,56 @@
+---
+# Spike stand values. Loaded for all hosts by converge.yml and verify.yml via include_vars, after the example values.
+# Every value of the node-vm stand (extensions/molecule/node-vm/vars/node-vm.yml) is kept; the additions below are the
+# image versions (D-06), the part list and the stand constants of the spike parts. Spike-prefixed names on purpose:
+# redefining a role variable here would override the role default for the v1.0 converge.
+xvpn_panel_domain: panel.xvpn.test
+xvpn_subscription_domain: sub.xvpn.test
+xvpn_panel_subscription_enabled: false
+xvpn_node_domain: node.xvpn.test
+xvpn_node_address: "{{ hostvars[groups['remnawave_nodes'][0]]['ansible_facts']['default_ipv4']['address'] }}"
+xvpn_edge_acme_email: ""
+xvpn_panel_admin_password: ""
+# CI never talks to production Let's Encrypt (QA-05): Pebble runs on each VM itself.
+xvpn_edge_acme_ca: custom
+xvpn_edge_acme_ca_server: https://127.0.0.1:14000/dir
+xvpn_edge_acme_trusted_ca_file: /etc/pebble/certs/pebble.minica.pem
+xvpn_node_cert_gate_ca_file: /var/lib/xvpn-molecule/pebble-issuer-root.pem
+xvpn_node_lan_cidrs:
+  - 10.77.0.0/24
+xvpn_node_lan_dns:
+  - domains: [corp.test]
+    servers: [10.77.0.2]
+xvpn_notify_webhook_url: http://127.0.0.1:18099/hook  # xvpn-test-fixture: non-secret
+xvpn_notify_webhook_allow_http: true
+# TEST STAND ONLY (T-05-22, CI self-ban): the controller connects from the vagrant-libvirt management network.
+xvpn_hardening_fail2ban_ignoreip: ['192.168.121.0/24']
+ansible_pipelining: true
+
+# Image versions are workflow inputs (D-06); the defaults are the pins of the collection.
+xvpn_spike_backend_version: "{{ lookup('ansible.builtin.env', 'XVPN_SPIKE_BACKEND_VERSION') | default('3.4.11', true) }}"
+xvpn_spike_node_version: "{{ lookup('ansible.builtin.env', 'XVPN_SPIKE_NODE_VERSION') | default('3.4.6', true) }}"
+xvpn_panel_backend_image: "docker.io/remnawave/backend:{{ xvpn_spike_backend_version }}"
+xvpn_node_image: "docker.io/remnawave/node:{{ xvpn_spike_node_version }}"
+# The product module check of the Panel version is on only for backend series 3.4. A backend outside the series is a
+# comparison run: converge.yml switches the check off through module_defaults (roles stay unchanged, D-05) and every
+# part JSON records the value under stand.panel_version_check, so a comparison run is never read as a pinned run.
+# D-09: a comparison run is evidence only, never a pin change.
+xvpn_spike_panel_version_check: "{{ xvpn_spike_backend_version.split('.')[:2] | join('.') == '3.4' }}"
+
+# Parts of a run. c10 stands before the restart-heavy parts, so a node restart caused by its profile PATCH cannot land
+# inside the timings of c7/c7load.
+xvpn_spike_parts: >-
+  {{ (lookup('ansible.builtin.env', 'XVPN_SPIKE_PARTS') | default('c1,c3,c10,c7,secondary,c7load,samba', true))
+     .split(',') | map('trim') | select | list }}
+xvpn_spike_results_dir: /var/lib/xvpn-spike
+xvpn_spike_helper_dir: /usr/local/libexec/xvpn-molecule
+xvpn_spike_load_users: "{{ lookup('ansible.builtin.env', 'XVPN_SPIKE_LOAD_USERS') | default(1000, true) | int }}"
+xvpn_spike_synthetic_users: >-
+  {{ (lookup('ansible.builtin.env', 'XVPN_SPIKE_SYNTHETIC_USERS') | default('5000,20000', true))
+     .split(',') | map('trim') | select | map('int') | list }}
+
+# Stand constants read by later parts on the Panel host, where the role defaults are not loaded.
+# Profile name: the node role default (the sanitized inventory hostname; `node` on this stand).
+xvpn_spike_profile_name: "{{ groups['remnawave_nodes'][0] | regex_replace('[^A-Za-z0-9_ -]', '-') }}"
+xvpn_spike_panel_secrets_file: /var/lib/xvpn/rw-panel/secrets/panel-secrets.yml
+xvpn_spike_panel_admin_username: rwoperator

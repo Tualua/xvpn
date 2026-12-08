@@ -1,0 +1,87 @@
+---
+# Part dispatcher (D-03): every requested part is one tasks/{part}.yml run by tasks/part.yml, which always writes
+# /var/lib/xvpn-spike/{part}.json. The last play asserts the statuses, so the part JSON of a failed run is already on
+# disk (and collected by the workflow) when the scenario goes red.
+- name: Spike | stand facts on every VM
+  hosts: all
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Spike | load vars/spike.yml
+      ansible.builtin.include_vars: vars/spike.yml
+
+    - name: Spike | read the uid of the node service user
+      ansible.builtin.getent:
+        database: passwd
+        key: rw-node
+      when: "'remnawave_nodes' in group_names"
+
+- name: Spike | run the parts on the Panel VM
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Spike | load vars/spike.yml
+      ansible.builtin.include_vars: vars/spike.yml
+
+    # c1 always runs first whatever the order of the input: later parts read the client key from c1.json.
+    - name: Spike | order the parts, c1 first
+      ansible.builtin.set_fact:
+        xvpn_spike_parts_ordered: "{{ (['c1'] if 'c1' in xvpn_spike_parts else []) + (xvpn_spike_parts | reject('equalto', 'c1') | list) }}"
+
+    - name: Spike | harness check, the parts that read the client key come with c1
+      ansible.builtin.assert:
+        that:
+          - "'c1' in xvpn_spike_parts_ordered or (xvpn_spike_parts_ordered | intersect(['c3', 'c7', 'c7load', 'secondary']) | length) == 0"
+        fail_msg: "parts c3/c7/c7load/secondary read the client key from c1.json: add c1 to parts"
+        quiet: true
+
+    - name: Spike | harness check, every requested part has its task file
+      ansible.builtin.assert:
+        that:
+          - (playbook_dir ~ '/tasks/' ~ item ~ '.yml') is file
+        fail_msg: "part {{ item }} has no tasks/{{ item }}.yml in this commit: dispatch with an explicit parts list"
+        quiet: true
+      loop: "{{ xvpn_spike_parts_ordered }}"
+
+    - name: Spike | run the part
+      ansible.builtin.include_tasks: tasks/part.yml
+      loop: "{{ xvpn_spike_parts_ordered }}"
+      loop_control:
+        loop_var: xvpn_spike_part
+
+- name: Spike | assert the part statuses
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Spike | load vars/spike.yml
+      ansible.builtin.include_vars: vars/spike.yml
+
+    - name: Spike | read the part JSON files
+      ansible.builtin.slurp:
+        src: "{{ xvpn_spike_results_dir }}/{{ item }}.json"
+      loop: "{{ xvpn_spike_parts }}"
+      register: xvpn_spike_part_files
+      failed_when: false
+
+    - name: Spike | collect the failed parts
+      ansible.builtin.set_fact:
+        xvpn_spike_failed_parts: >-
+          {{ xvpn_spike_failed_parts | default([]) + [item.item ~ ' (' ~ xvpn_spike_part_detail ~ ')'] }}
+      vars:
+        xvpn_spike_part_detail: >-
+          {{ xvpn_spike_part_json.failed_task
+             | default('no result file' if item.content is not defined else 'no failed task recorded') }}
+        xvpn_spike_part_json: "{{ (item.content | b64decode | from_json) if item.content is defined else {} }}"
+      loop: "{{ xvpn_spike_part_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: xvpn_spike_part_json.status | default('missing') != 'passed'
+
+    - name: Spike | assert every requested part passed
+      ansible.builtin.assert:
+        that:
+          - xvpn_spike_failed_parts | default([]) | length == 0
+        fail_msg: "failed spike parts: {{ xvpn_spike_failed_parts | default([]) | join(', ') }}"
+        quiet: true

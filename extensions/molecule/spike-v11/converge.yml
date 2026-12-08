@@ -1,0 +1,108 @@
+---
+# The v1.0 collection on two enforcing VMs, fed by the example inventory values first and the spike stand values last
+# (vars/spike.yml; include_vars persists for the host across the imported plays).
+#
+# The site playbook is NOT imported: import_playbook carries no play keywords, so module_defaults cannot be attached to
+# an imported product play. The Panel playbook is imported unchanged; the two node plays below are a copy of
+# playbooks/node.yml, byte-equal except for the play-level module_defaults of "Node host". A drift check compares the
+# copy with the product file (06-01 Task 1 verify), so it cannot diverge silently.
+# module_defaults use the five module FQCN keys, not the action group key: roles/node/tasks/register.yml sets the group
+# key at block level, which would REPLACE a play-level dict under the same group key. The FQCN keys merge with it.
+# panel_version_check is true for backend series 3.4 and false for a comparison run (vars/spike.yml, D-05/D-09).
+- name: Load the example values shared by every host
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load examples/inventory/group_vars/all/main.yml
+      ansible.builtin.include_vars: ../../../examples/inventory/group_vars/all/main.yml
+
+- name: Load the example Panel values
+  hosts: remnawave_panel
+  gather_facts: false
+  tasks:
+    - name: Load examples/inventory/group_vars/remnawave_panel.yml
+      ansible.builtin.include_vars: ../../../examples/inventory/group_vars/remnawave_panel.yml
+
+- name: Load the example node values
+  hosts: remnawave_nodes
+  gather_facts: false
+  tasks:
+    - name: Load examples/inventory/group_vars/remnawave_nodes.yml
+      ansible.builtin.include_vars: ../../../examples/inventory/group_vars/remnawave_nodes.yml
+
+    - name: Load examples/inventory/host_vars/node1.yml
+      ansible.builtin.include_vars: ../../../examples/inventory/host_vars/node1.yml
+
+- name: Load the spike stand values
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load vars/spike.yml
+      ansible.builtin.include_vars: vars/spike.yml
+
+- name: Panel plays of the product
+  ansible.builtin.import_playbook: ../../../playbooks/panel.yml
+  vars:
+    ansible_pipelining: true
+
+- name: Node preflight (read-only)
+  hosts: "{{ xvpn_node_hosts_group | default('remnawave_nodes') }}"
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  tags: [preflight]
+  vars:
+    xvpn_preflight_domains: "{{ [xvpn_node_domain] }}"
+  pre_tasks:
+    # A decommission needs neither DNS nor free ports (D-08).
+    - name: Skip the preflight when the node is decommissioned
+      ansible.builtin.meta: end_host
+      when: xvpn_node_state | default('present') == 'absent'
+
+    - name: Require the node domain before any check
+      ansible.builtin.assert:
+        that:
+          - xvpn_node_domain | default('') | length > 0
+        fail_msg: "xvpn_node_domain is required: set the node FQDN in host_vars"
+        quiet: true
+  roles:
+    - xvpn.remnawave.preflight
+
+- name: Node host
+  hosts: "{{ xvpn_node_hosts_group | default('remnawave_nodes') }}"
+  become: true
+  gather_facts: true
+  module_defaults:
+    xvpn.remnawave.remnawave_config_profile:
+      panel_version_check: "{{ xvpn_spike_panel_version_check }}"
+    xvpn.remnawave.remnawave_node:
+      panel_version_check: "{{ xvpn_spike_panel_version_check }}"
+    xvpn.remnawave.remnawave_host:
+      panel_version_check: "{{ xvpn_spike_panel_version_check }}"
+    xvpn.remnawave.remnawave_internal_squad:
+      panel_version_check: "{{ xvpn_spike_panel_version_check }}"
+    xvpn.remnawave.remnawave_node_secret:
+      panel_version_check: "{{ xvpn_spike_panel_version_check }}"
+  vars:
+    # 443 is opened by the node role only after the certificate gate (STEAL-05); 8443 is never opened.
+    xvpn_common_firewall_ports: ["80/tcp"]
+    xvpn_podman_rootless_users:
+      - name: rw-edge
+      - name: rw-node
+    # D-13: TLS only on loopback; Xray owns the public 443 (Network=host).
+    xvpn_edge_https_address: "127.0.0.1:8443"
+    # D-10: the site of a node is picked from the node domain; STEAL-02: a real 404 page.
+    xvpn_edge_decoy_select_key: "{{ xvpn_node_domain }}"
+    xvpn_edge_decoy_strict: true
+    # OPS-05, D-12: the daily check probes the self-steal certificate on the loopback TLS entrypoint (never the public 443,
+    # which Xray owns). A decommissioned node gets no target, so the check timer is disabled.
+    xvpn_notify_cert_targets: >-
+      {{ [] if (xvpn_node_state | default('present')) == 'absent'
+         else [{'address': xvpn_edge_https_address, 'servername': xvpn_node_domain}] }}
+  roles:
+    - xvpn.remnawave.common
+    - xvpn.remnawave.notify
+    - xvpn.remnawave.hardening
+    - xvpn.remnawave.podman_rootless
+    - xvpn.remnawave.edge
+    - xvpn.remnawave.node
