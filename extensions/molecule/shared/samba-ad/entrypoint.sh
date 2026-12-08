@@ -16,7 +16,7 @@ if [ ! -f "$PRIVATE/sam.ldb" ]; then
     rm -f /etc/samba/smb.conf
     start=$(date +%s)
     echo "xvpn-samba: provision start"
-    samba-tool domain provision -d 3 \
+    if ! samba-tool domain provision -d 3 \
         --use-rfc2307 \
         --realm "$XVPN_SAMBA_REALM" \
         --domain "$XVPN_SAMBA_DOMAIN" \
@@ -24,7 +24,10 @@ if [ ! -f "$PRIVATE/sam.ldb" ]; then
         --dns-backend SAMBA_INTERNAL \
         --adminpass "$(cat "$PASSFILE")" \
         --option="vfs objects = acl_xattr xattr_tdb" \
-        --option="posix:eadb = $PRIVATE/eadb.tdb"
+        --option="posix:eadb = $PRIVATE/eadb.tdb" 2>&1; then
+        echo "xvpn-samba: provision failed seconds=$(( $(date +%s) - start ))"
+        exit 1
+    fi
     echo "xvpn-samba: provision done seconds=$(( $(date +%s) - start ))"
 fi
 

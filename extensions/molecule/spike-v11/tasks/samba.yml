@@ -253,7 +253,7 @@
   environment:
     XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
   register: xvpn_samba_log
-  until: "'provision done' in xvpn_samba_log.stdout or xvpn_samba_log.rc != 0 or xvpn_samba_run.rc != 0"
+  until: "'provision done' in xvpn_samba_log.stdout or 'provision failed' in xvpn_samba_log.stdout or xvpn_samba_log.rc != 0 or xvpn_samba_run.rc != 0"
   retries: 80
   delay: 5
   changed_when: false
@@ -348,7 +348,7 @@
           if xvpn_samba_provision_line | length > 0 else {})
          | combine({'ready_seconds': xvpn_samba_wait_json.ready_seconds} if xvpn_samba_wait_json.ready_seconds is defined else {}) }}
     xvpn_samba_log_tail: >-
-      {{ (xvpn_samba_log.stdout_lines | default([]) | reject('search', '(?i)password') | list)[-12:] | join(' | ') | truncate(900) }}
+      {{ (xvpn_samba_log.stdout_lines | default([]) | list)[-12:] | join(' | ') | replace(xvpn_samba_password.stdout | trim, '***') | truncate(900) }}
     xvpn_samba_prov_notes:
       - >-
         rootless provision failed: step {{ 'readiness (provision finished, no LDAPS bind)' if xvpn_samba_provision_line | length > 0
