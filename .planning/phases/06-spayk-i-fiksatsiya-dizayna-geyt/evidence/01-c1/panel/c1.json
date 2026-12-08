@@ -1,0 +1,21 @@
+{
+    "asserts": {
+        "email_is_id": true,
+        "email_is_not_username": true
+    },
+    "finished": "2026-12-08T16:14:56Z",
+    "measurements": {
+        "access_lines_matched": 1,
+        "curl_rc": 0,
+        "email_key": "id"
+    },
+    "notes": [],
+    "part": "c1",
+    "stand": {
+        "backend_version": "3.4.11",
+        "node_version": "3.4.6",
+        "panel_version_check": true
+    },
+    "started": "2026-12-08T16:14:50Z",
+    "status": "passed"
+}
