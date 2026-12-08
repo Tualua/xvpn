@@ -117,6 +117,113 @@
     group: root
     mode: "0600"
 
+# DSGN-01 consequences, recorded before the hard asserts so they land in c1.json on both D-07 branches. The client of the
+# first user is not needed any more: it only had to pass one request.
+- name: Spike c1 | read the uuid of the user
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/users-c1.json"
+  register: xvpn_c1_old_raw
+  no_log: true
+
+- name: Spike c1 | delete the user
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_c1_panel_cli }} call --method DELETE
+      --path /api/users/{{ (xvpn_c1_old_raw.content | b64decode | from_json)[0].uuid }} --status-only
+      --out {{ xvpn_spike_results_dir }}/private/delete-c1.json
+  changed_when: true
+  no_log: true
+
+- name: Spike c1 | create a user with the same username
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_c1_panel_cli }} create-users --count 1 --prefix {{ xvpn_c1_prefix }}
+      --squad-uuid {{ xvpn_c1_squad }} --out {{ xvpn_spike_results_dir }}/private/users-c1b.json
+  changed_when: true
+  no_log: true
+
+- name: Spike c1 | read the delete answer and the re-created user
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - "{{ xvpn_spike_results_dir }}/private/delete-c1.json"
+    - "{{ xvpn_spike_results_dir }}/private/users-c1b.json"
+  register: xvpn_c1_after_raw
+  no_log: true
+
+# Rename attempt on the re-created user: PATCH /api/users with the uuid and another username. Recorded, not asserted.
+- name: Spike c1 | try to rename the re-created user
+  ansible.builtin.copy:
+    content: "{{ {'uuid': xvpn_c1_new_user.uuid, 'username': xvpn_c1_prefix ~ 'ren'} | to_json }}"
+    dest: "{{ xvpn_spike_results_dir }}/private/rename-c1-body.json"
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    xvpn_c1_new_users: "{{ xvpn_c1_after_raw.results[1].content | b64decode | from_json }}"
+    xvpn_c1_new_user: "{{ xvpn_c1_new_users[0] | default({}) }}"
+  when: (xvpn_c1_after_raw.results[1].content | b64decode | from_json) | length == 1
+  no_log: true
+
+- name: Spike c1 | send the rename
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_c1_panel_cli }} call --method PATCH --path /api/users
+      --body-file {{ xvpn_spike_results_dir }}/private/rename-c1-body.json
+      --out {{ xvpn_spike_results_dir }}/private/rename-c1.json
+  changed_when: true
+  no_log: true
+  when: (xvpn_c1_after_raw.results[1].content | b64decode | from_json) | length == 1
+
+- name: Spike c1 | read the user back by uuid
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_c1_panel_cli }} call --method GET
+      --path /api/users/{{ (xvpn_c1_after_raw.results[1].content | b64decode | from_json)[0].uuid }}
+      --out {{ xvpn_spike_results_dir }}/private/readback-c1.json
+  changed_when: false
+  no_log: true
+  when: (xvpn_c1_after_raw.results[1].content | b64decode | from_json) | length == 1
+
+- name: Spike c1 | read the rename answers
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - "{{ xvpn_spike_results_dir }}/private/rename-c1.json"
+    - "{{ xvpn_spike_results_dir }}/private/readback-c1.json"
+  register: xvpn_c1_rename_raw
+  no_log: true
+  when: (xvpn_c1_after_raw.results[1].content | b64decode | from_json) | length == 1
+
+- name: Spike c1 | record the consequences (re-created username, rename)
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({
+           'measurements': xvpn_spike_result.measurements | combine(xvpn_c1_cons_measured),
+           'asserts': xvpn_spike_result.asserts | combine(xvpn_c1_cons_asserted),
+           'notes': xvpn_spike_result.notes + xvpn_c1_cons_notes}) }}
+  vars:
+    xvpn_c1_delete: "{{ xvpn_c1_after_raw.results[0].content | b64decode | from_json }}"
+    xvpn_c1_new_list: "{{ xvpn_c1_after_raw.results[1].content | b64decode | from_json }}"
+    xvpn_c1_created: "{{ xvpn_c1_new_list | length == 1 }}"
+    xvpn_c1_new_id: "{{ (xvpn_c1_new_list | first | default({})).id | default(-1) }}"
+    xvpn_c1_rename: "{{ (xvpn_c1_rename_raw.results[0].content | b64decode | from_json) if xvpn_c1_created | bool else {'status': -1} }}"
+    xvpn_c1_readback: "{{ (xvpn_c1_rename_raw.results[1].content | b64decode | from_json) if xvpn_c1_created | bool else {} }}"
+    xvpn_c1_name_after: "{{ ((xvpn_c1_readback.body | default({})).response | default({})).username | default('') }}"
+    xvpn_c1_cons_measured:
+      delete_http_status: "{{ xvpn_c1_delete.status | int }}"
+      recreate_created: "{{ xvpn_c1_created | bool }}"
+      rename_http_status: "{{ xvpn_c1_rename.status | int }}"
+    xvpn_c1_cons_asserted: >-
+      {{ {'recreated_username_new_id': (xvpn_c1_new_id | int) != (xvpn_c1_user.id | int)}
+         if (xvpn_c1_created | bool and xvpn_c1_delete.status | int == 200) else {} }}
+    xvpn_c1_cons_notes:
+      - "old numeric id {{ xvpn_c1_user.id }}, id of the re-created username {{ xvpn_c1_new_id }}"
+      - >-
+        rename attempt: HTTP {{ xvpn_c1_rename.status | int }}, username after is
+        {{ 'the new name' if xvpn_c1_name_after == xvpn_c1_prefix ~ 'ren' else ('unchanged' if xvpn_c1_name_after == xvpn_c1_user.username else 'unknown') }}
+  no_log: true
+
 # The hard asserts come last, after every recorded measurement.
 - name: Spike c1 | harness check, the request went through and the log lines were found
   ansible.builtin.assert:
@@ -131,4 +238,19 @@
     that:
       - xvpn_spike_result.asserts.email_is_id
     fail_msg: "the client email is not the numeric user id (recorded key: {{ xvpn_spike_result.measurements.email_key | default('none') }})"
+    quiet: true
+
+- name: Spike c1 | harness check, the user was deleted and re-created
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.measurements.delete_http_status == 200
+      - xvpn_spike_result.measurements.recreate_created
+    fail_msg: "harness failure: the c1 user was not deleted or the same username could not be created again"
+    quiet: true
+
+- name: Spike c1 | assert the re-created username gets a new numeric id (DSGN-01 consequence)
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.recreated_username_new_id
+    fail_msg: "the Panel handed the old numeric id to the re-created username (see the notes of c1.json)"
     quiet: true
