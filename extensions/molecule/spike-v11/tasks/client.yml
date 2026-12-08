@@ -1,0 +1,119 @@
+---
+# One client Xray with N SOCKS inbounds and N VLESS outbounds on the Panel VM, reused by every part (RESEARCH Pattern 2).
+# Input: xvpn_spike_client_roles, a list of {name, port, user_file, index}: user_file is a JSON list of users written by
+# xvpn_spike_panel.py create-users on this VM, index is the position of the user in it (default 0).
+# The Reality parameters (pbk, sid, sni, fp) come once from the subscription of the first role; every role carries its
+# own vlessUuid. Every task that touches a uuid or a link has no_log. Needs the Xray client under /opt/xray (node-vm prepare).
+- name: Spike client | resolve the roles and the files
+  ansible.builtin.set_fact:
+    xvpn_sc_files: "{{ xvpn_spike_client_roles | map(attribute='user_file') | unique | list }}"
+    xvpn_sc_ports: "{{ xvpn_spike_client_roles | map(attribute='port') | map('string') | list }}"
+    xvpn_sc_unit: xvpn-spike-client
+
+- name: Spike client | read the user files
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: "{{ xvpn_sc_files }}"
+  register: xvpn_sc_slurped
+  no_log: true
+
+- name: Spike client | index the users by file
+  ansible.builtin.set_fact:
+    xvpn_sc_users_by_file: >-
+      {{ dict(xvpn_sc_files | zip(xvpn_sc_slurped.results | map(attribute='content') | map('b64decode') | map('from_json') | list)) }}
+  no_log: true
+
+- name: Spike client | read the subscription of the first role
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:3000/api/sub/{{ xvpn_sc_first.shortUuid }}"
+    headers:
+      X-Forwarded-For: 127.0.0.1
+      X-Forwarded-Proto: https
+      User-Agent: v2rayN/7.0
+    return_content: true
+  vars:
+    xvpn_sc_first: "{{ xvpn_sc_users_by_file[xvpn_spike_client_roles[0].user_file][xvpn_spike_client_roles[0].index | default(0)] }}"
+  register: xvpn_sc_sub
+  until: xvpn_sc_sub.status == 200 and (xvpn_sc_sub.content | default('') | length) > 0
+  retries: 12
+  delay: 5
+  changed_when: false
+  no_log: true
+
+- name: Spike client | parse the vless link of the node
+  ansible.builtin.set_fact:
+    xvpn_sc_params:
+      sni: "{{ xvpn_sc_link | regex_search('[?&]sni=([^&#]*)', '\\1') | default([''], true) | first }}"
+      fp: "{{ xvpn_sc_link | regex_search('[?&]fp=([^&#]*)', '\\1') | default([''], true) | first }}"
+      pbk: "{{ xvpn_sc_link | regex_search('[?&]pbk=([^&#]*)', '\\1') | default([''], true) | first }}"
+      sid: "{{ xvpn_sc_link | regex_search('[?&]sid=([^&#]*)', '\\1') | default([''], true) | first }}"
+  vars:
+    xvpn_sc_body: "{{ xvpn_sc_sub.content if xvpn_sc_sub.content is search('vless://') else (xvpn_sc_sub.content | b64decode) }}"
+    xvpn_sc_link: >-
+      {{ xvpn_sc_body.splitlines() | map('trim')
+         | select('match', '^vless://[^@]+@' ~ (xvpn_node_domain | regex_escape) ~ ':443[?]') | list | first }}
+  no_log: true
+
+- name: Spike client | assert the Reality parameters are present
+  ansible.builtin.assert:
+    that:
+      - xvpn_sc_params.sni | length > 0
+      - xvpn_sc_params.fp | length > 0
+      - xvpn_sc_params.pbk | length > 0
+      - xvpn_sc_params.sid | length > 0
+    fail_msg: "the subscription link of the first role carries no complete Reality parameters (the link itself is not printed)"
+    quiet: true
+  no_log: true
+
+# The JSON text is built by a Jinja loop and written as is, so a list of 1000+ roles needs no change here.
+- name: Spike client | write the client config
+  ansible.builtin.copy:
+    content: >-
+      {% set ns = namespace(inbounds=[], outbounds=[], rules=[]) %}
+      {% for role in xvpn_spike_client_roles %}
+      {% set user = xvpn_sc_users_by_file[role.user_file][role.index | default(0)] %}
+      {% set _ = ns.inbounds.append({'tag': 'in-' ~ role.name, 'listen': '127.0.0.1', 'port': role.port | int,
+      'protocol': 'socks', 'settings': {'udp': false}}) %}
+      {% set _ = ns.outbounds.append({'tag': 'out-' ~ role.name, 'protocol': 'vless',
+      'settings': {'vnext': [{'address': xvpn_node_domain, 'port': 443, 'users': [{'id': user.vlessUuid,
+      'encryption': 'none', 'flow': 'xtls-rprx-vision'}]}]},
+      'streamSettings': {'network': 'tcp', 'security': 'reality', 'realitySettings': {
+      'serverName': xvpn_sc_params.sni, 'fingerprint': xvpn_sc_params.fp, 'publicKey': xvpn_sc_params.pbk,
+      'shortId': xvpn_sc_params.sid, 'spiderX': '/'}}}) %}
+      {% set _ = ns.rules.append({'type': 'field', 'inboundTag': ['in-' ~ role.name], 'outboundTag': 'out-' ~ role.name}) %}
+      {% endfor %}
+      {{ {'log': {'loglevel': 'warning'}, 'inbounds': ns.inbounds, 'outbounds': ns.outbounds,
+      'routing': {'rules': ns.rules}} | to_nice_json }}
+    dest: /opt/xray/spike-client.json
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Spike client | stop an earlier client unit
+  ansible.builtin.command:
+    argv: [systemctl, stop, "{{ xvpn_sc_unit }}"]
+  changed_when: false
+  failed_when: false
+
+- name: Spike client | reset an earlier failed client unit
+  ansible.builtin.command:
+    argv: [systemctl, reset-failed, "{{ xvpn_sc_unit }}"]
+  changed_when: false
+  failed_when: false
+
+# The explicit fd limit keeps a client with 1000+ roles from hitting the 1024 soft default.
+- name: Spike client | start the client as a transient unit
+  ansible.builtin.command:
+    argv: [systemd-run, --unit, "{{ xvpn_sc_unit }}", -p, LimitNOFILE=65536, /opt/xray/xray, run, -c, /opt/xray/spike-client.json]
+  changed_when: true
+
+- name: Spike client | wait for every SOCKS port
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: set -o pipefail && ss -H -ltn | awk '{n = split($4, a, ":"); print a[n]}'
+  register: xvpn_sc_listening
+  until: (xvpn_sc_ports | difference(xvpn_sc_listening.stdout_lines)) | length == 0
+  retries: 30
+  delay: 2
+  changed_when: false

@@ -1,0 +1,134 @@
+---
+# Part c1 (DSGN-01): what Xray uses as the client email of a Panel user: its numeric id, its username or something else.
+# Records first (the part.yml contract), asserts last. The key is set only with at least one matched access line: over an
+# empty set "every matched email equals the id" would hold vacuously.
+- name: Spike c1 | resolve the node and the run-unique user prefix
+  ansible.builtin.set_fact:
+    xvpn_c1_node: "{{ groups['remnawave_nodes'][0] }}"
+    xvpn_c1_prefix: "spkc1a{{ now(utc=true, fmt='%d%H%M%S') }}"
+    xvpn_c1_panel_cli: >-
+      python3 -I {{ xvpn_spike_helper_dir }}/xvpn_spike_panel.py --token-file /var/lib/xvpn/rw-panel/secrets/api-token
+
+- name: Spike c1 | look up the squads
+  ansible.builtin.command:
+    cmd: "{{ xvpn_c1_panel_cli }} call --method GET --path /api/internal-squads --out {{ xvpn_spike_results_dir }}/private/squads-c1.json"
+  changed_when: false
+  no_log: true
+
+- name: Spike c1 | read the squads
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/squads-c1.json"
+  register: xvpn_c1_squads_raw
+  no_log: true
+
+- name: Spike c1 | pick the Default-Squad
+  ansible.builtin.set_fact:
+    xvpn_c1_squad: >-
+      {{ (xvpn_c1_squads_raw.content | b64decode | from_json).body.response.internalSquads
+         | selectattr('name', 'equalto', 'Default-Squad') | map(attribute='uuid') | first }}
+  no_log: true
+
+- name: Spike c1 | create the user
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_c1_panel_cli }} create-users --count 1 --prefix {{ xvpn_c1_prefix }}
+      --squad-uuid {{ xvpn_c1_squad }} --out {{ xvpn_spike_results_dir }}/private/users-c1.json
+  changed_when: true
+  no_log: true
+
+- name: Spike c1 | read the user
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/users-c1.json"
+  register: xvpn_c1_users_raw
+  no_log: true
+
+# Only the id and the username are kept: the user file holds the vless uuid.
+- name: Spike c1 | keep the id and the username of the user
+  ansible.builtin.set_fact:
+    xvpn_c1_user:
+      id: "{{ (xvpn_c1_users_raw.content | b64decode | from_json)[0].id }}"
+      username: "{{ (xvpn_c1_users_raw.content | b64decode | from_json)[0].username }}"
+  no_log: true
+
+- name: Spike c1 | start the client with one role
+  ansible.builtin.include_tasks: client.yml
+  vars:
+    xvpn_spike_client_roles:
+      - {name: c1, port: 10801, user_file: "{{ xvpn_spike_results_dir }}/private/users-c1.json", index: 0}
+
+# The new user reaches the node through a gRPC add; the retries cover that delay (RESEARCH Pitfall 10).
+- name: Spike c1 | drive one request through the client to the LAN host
+  ansible.builtin.command:
+    argv: [curl, -sS, --max-time, "20", --socks5-hostname, "127.0.0.1:10801", "http://10.77.0.2:18090/marker"]
+  register: xvpn_c1_curl
+  until: xvpn_c1_curl.rc == 0 and (xvpn_c1_curl.stdout | trim) == 'xvpn-lan-host-ok'
+  retries: 12
+  delay: 5
+  changed_when: false
+  failed_when: false
+
+# The access log is a file inside the container (s6-log), not in podman logs (RESEARCH Pitfall 2).
+- name: Spike c1 | read the node access log
+  ansible.builtin.command:
+    argv: [podman, exec, remnanode, tail, -n, "400", /var/log/xray/current]
+  delegate_to: "{{ xvpn_c1_node }}"
+  become: true
+  become_user: rw-node
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hostvars[xvpn_c1_node]['ansible_facts']['getent_passwd']['rw-node'][1] }}"
+  register: xvpn_c1_log
+  changed_when: false
+
+- name: Spike c1 | parse the lines of the request
+  ansible.builtin.command:
+    argv: [python3, -I, "{{ xvpn_spike_helper_dir }}/xvpn_spike_accesslog.py", --dest-filter, "10.77.0.2:18090", --json]
+    stdin: "{{ xvpn_c1_log.stdout }}"
+  register: xvpn_c1_parsed
+  changed_when: false
+
+- name: Spike c1 | record the matched lines and the client key
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({
+           'measurements': xvpn_spike_result.measurements | combine(xvpn_c1_measured),
+           'asserts': xvpn_spike_result.asserts | combine(xvpn_c1_asserted)}) }}
+  vars:
+    xvpn_c1_records: "{{ xvpn_c1_parsed.stdout | from_json }}"
+    xvpn_c1_count: "{{ xvpn_c1_records | length }}"
+    xvpn_c1_emails: "{{ xvpn_c1_records | map(attribute='email') | list }}"
+    xvpn_c1_all_id: >-
+      {{ xvpn_c1_count | int >= 1 and (xvpn_c1_emails | reject('equalto', xvpn_c1_user.id | string) | list | length) == 0 }}
+    xvpn_c1_all_name: >-
+      {{ xvpn_c1_count | int >= 1 and (xvpn_c1_emails | reject('equalto', xvpn_c1_user.username) | list | length) == 0 }}
+    xvpn_c1_any_name: "{{ (xvpn_c1_emails | select('equalto', xvpn_c1_user.username) | list | length) > 0 }}"
+    xvpn_c1_key: "{{ 'id' if xvpn_c1_all_id | bool else ('username' if xvpn_c1_all_name | bool else 'other') }}"
+    xvpn_c1_base: "{{ {'access_lines_matched': xvpn_c1_count | int, 'curl_rc': xvpn_c1_curl.rc} }}"
+    xvpn_c1_measured: "{{ xvpn_c1_base | combine({'email_key': xvpn_c1_key} if xvpn_c1_count | int >= 1 else {}) }}"
+    xvpn_c1_asserted:
+      email_is_id: "{{ xvpn_c1_all_id | bool }}"
+      email_is_not_username: "{{ xvpn_c1_count | int >= 1 and not (xvpn_c1_any_name | bool) }}"
+
+- name: Spike c1 | keep the matched lines (no credentials, ids only)
+  ansible.builtin.copy:
+    content: "{{ (xvpn_c1_parsed.stdout | from_json) | map('to_json') | join('\n') }}\n"
+    dest: "{{ xvpn_spike_results_dir }}/c1-access.log"
+    owner: root
+    group: root
+    mode: "0600"
+
+# The hard asserts come last, after every recorded measurement.
+- name: Spike c1 | harness check, the request went through and the log lines were found
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.measurements.curl_rc == 0
+      - xvpn_spike_result.measurements.access_lines_matched >= 1
+    fail_msg: "harness failure: the request did not pass the client or no access-log line matched (the key stays unrecorded)"
+    quiet: true
+
+- name: Spike c1 | assert the client email is the numeric id of the user (DSGN-01)
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.email_is_id
+    fail_msg: "the client email is not the numeric user id (recorded key: {{ xvpn_spike_result.measurements.email_key | default('none') }})"
+    quiet: true
