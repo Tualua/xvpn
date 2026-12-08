@@ -1,0 +1,265 @@
+---
+# Localhost pre-flight of tasks/build_profile.yml on a fixture base (no VM). The gate for the rule order is the live GET
+# assert of plan 04 (rule_order_live, ruletag_roundtrip); this only keeps a CI run from being spent on a broken task file.
+- name: Smoke build_profile.yml
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    smoke_own: ["192.0.2.10/32", "203.0.113.5/32"]
+    smoke_blocked: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+    smoke_dns_rule: {type: field, inboundTag: [xvpn-dns], outboundTag: DNS-DIRECT}
+    smoke_base:
+      log: {loglevel: warning}
+      dns:
+        tag: xvpn-dns
+        disableFallbackIfMatch: true
+        servers:
+          - {address: 10.77.0.2, port: 53, domains: ["domain:corp.example"], skipFallback: true}
+          - {address: 192.0.2.53, port: 53}
+      inbounds:
+        - tag: vless-reality-node
+          port: 443
+          protocol: vless
+          settings: {clients: [], decryption: none}
+          streamSettings:
+            network: tcp
+            security: reality
+            realitySettings: {show: false, target: "127.0.0.1:8443", xver: 0, serverNames: [node.example.com], privateKey: DUMMYKEY, shortIds: [abcd]}
+      outbounds:
+        - tag: DIRECT
+          protocol: freedom
+          settings:
+            domainStrategy: UseIP
+            finalRules:
+              - {action: block, ip: ["192.0.2.10/32", "203.0.113.5/32"]}
+              - {action: allow, ip: ["10.77.0.0/24", "10.78.0.0/24"]}
+        - tag: DNS-DIRECT
+          protocol: freedom
+          settings:
+            finalRules:
+              - {action: allow, network: "tcp,udp", port: "53", ip: ["10.77.0.2/32", "192.0.2.53/32"]}
+              - {action: block, ip: ["0.0.0.0/0", "::/0"]}
+        - {tag: BLOCK, protocol: blackhole}
+      routing:
+        domainStrategy: IPIfNonMatch
+        rules:
+          - {type: field, inboundTag: [xvpn-dns], outboundTag: DNS-DIRECT}
+          - {type: field, ip: ["192.0.2.10/32", "203.0.113.5/32"], outboundTag: BLOCK}
+          - {type: field, ip: ["10.77.0.0/24", "10.78.0.0/24"], outboundTag: DIRECT}
+          - {type: field, ip: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"], outboundTag: BLOCK}
+    smoke_prepended:
+      - {type: field, ruleTag: node-a, domain: ["example.org"], outboundTag: BLOCK}
+      - {type: field, ruleTag: node-b, protocol: [bittorrent], outboundTag: BLOCK}
+    smoke_squads:
+      - {name: lan-a, cidrs: ["10.77.0.0/24"], users: ["11"]}
+      - {name: lan-b, cidrs: ["10.78.0.0/24"], users: ["12"]}
+  tasks:
+    - name: Smoke | scenarios
+      block:
+        - name: Smoke | create the scratch directory
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: xvpn-bp-smoke-
+          register: smoke_dir
+
+        - name: Smoke | two squads
+          ansible.builtin.include_tasks: ../tasks/build_profile.yml
+          vars:
+            xvpn_spike_bp_base: "{{ smoke_base }}"
+            xvpn_spike_bp_uuid: 00000000-0000-0000-0000-000000000000
+            xvpn_spike_bp_squads: "{{ smoke_squads }}"
+            xvpn_spike_bp_out: "{{ smoke_dir.path }}/two.json"
+
+        - name: Smoke | two squads, assert
+          ansible.builtin.assert:
+            that:
+              - xvpn_spike_bp_config.outbounds | map(attribute='tag') | list == ['DIRECT', 'DNS-DIRECT', 'BLOCK', 'DIRECT-lan-a', 'DIRECT-lan-b']
+              - (xvpn_spike_bp_config.outbounds | first).settings.finalRules | length == 1
+              - (xvpn_spike_bp_config.outbounds | first).settings.finalRules[0].action == 'block'
+              - xvpn_spike_bp_config.outbounds[3].settings.domainStrategy == 'UseIP'
+              - "xvpn_spike_bp_config.outbounds[3].settings.finalRules[0] == {'action': 'block', 'ip': smoke_own}"
+              - "xvpn_spike_bp_config.outbounds[3].settings.finalRules[1] == {'action': 'allow', 'ip': ['10.77.0.0/24']}"
+              - xvpn_spike_bp_config.outbounds[3].streamSettings is not defined
+              - xvpn_spike_bp_config.routing.rules | map(attribute='outboundTag') | list == ['DNS-DIRECT', 'BLOCK', 'DIRECT-lan-a', 'DIRECT-lan-b', 'BLOCK']
+              - xvpn_spike_bp_config.routing.rules[0] == smoke_dns_rule
+              - xvpn_spike_bp_config.routing.rules[2].ruleTag == 'xvpn-lan:lan-a'
+              - xvpn_spike_bp_config.routing.rules[2].user == ['11']
+              - xvpn_spike_bp_config.routing.rules[3].ip == ['10.78.0.0/24']
+              - xvpn_spike_bp_config.routing.rules[4].ip == smoke_blocked
+              - xvpn_spike_bp_config.inbounds == smoke_base.inbounds
+              - xvpn_spike_bp_config.dns == smoke_base.dns
+              - xvpn_spike_bp_stats.rules == 5
+              - xvpn_spike_bp_stats.users_total == 2
+              - xvpn_spike_bp_stats.profile_json_bytes | int > 500
+
+        - name: Smoke | the output file is the config, 0600
+          ansible.builtin.stat:
+            path: "{{ smoke_dir.path }}/two.json"
+          register: smoke_stat
+
+        - name: Smoke | the output file, assert
+          ansible.builtin.assert:
+            that:
+              - smoke_stat.stat.mode == '0600'
+              - (lookup('ansible.builtin.file', smoke_dir.path ~ '/two.json') | from_json) == xvpn_spike_bp_config
+
+        - name: Smoke | extras before the dns rule and after the own BLOCK
+          ansible.builtin.include_tasks: ../tasks/build_profile.yml
+          vars:
+            xvpn_spike_bp_base: "{{ smoke_base }}"
+            xvpn_spike_bp_squads: "{{ smoke_squads }}"
+            xvpn_spike_bp_out: "{{ smoke_dir.path }}/extras.json"
+            xvpn_spike_bp_extra_rules:
+              - {position: before-dns, rule: {type: field, ruleTag: x-before, outboundTag: BLOCK, user: ["11"]}}
+              - {position: after-own-block, rule: {type: field, ruleTag: x-after, outboundTag: BLOCK, user: ["11"]}}
+
+        - name: Smoke | extras, assert
+          ansible.builtin.assert:
+            that:
+              - >-
+                xvpn_spike_bp_config.routing.rules | map(attribute='ruleTag', default='-') | list
+                == ['x-before', '-', '-', 'x-after', 'xvpn-lan:lan-a', 'xvpn-lan:lan-b', '-']
+              - xvpn_spike_bp_config.routing.rules[1] == smoke_dns_rule
+
+        - name: Smoke | the C9 profile shape
+          ansible.builtin.include_tasks: ../tasks/build_profile.yml
+          vars:
+            xvpn_spike_bp_base: "{{ smoke_base }}"
+            xvpn_spike_bp_squads: "{{ smoke_squads }}"
+            xvpn_spike_bp_out: "{{ smoke_dir.path }}/c9.json"
+            xvpn_spike_bp_disable_dns_cache: true
+            xvpn_spike_bp_extra_rules:
+              - {position: before-dns, rule: {type: field, ruleTag: xvpn-c9, inboundTag: [xvpn-dns], user: ["11"], outboundTag: BLOCK}}
+              - {position: after-own-block, rule: {type: field, ruleTag: xvpn-key, user: ["11"], outboundTag: BLOCK}}
+
+        - name: Smoke | the C9 profile shape, assert
+          ansible.builtin.assert:
+            that:
+              - >-
+                xvpn_spike_bp_config.routing.rules | map(attribute='outboundTag') | list
+                == ['BLOCK', 'DNS-DIRECT', 'BLOCK', 'BLOCK', 'DIRECT-lan-a', 'DIRECT-lan-b', 'BLOCK']
+              - xvpn_spike_bp_config.routing.rules[0].ruleTag == 'xvpn-c9'
+              - xvpn_spike_bp_config.routing.rules[1] == smoke_dns_rule
+              - xvpn_spike_bp_config.dns.disableCache is true
+              - xvpn_spike_bp_config.dns.servers == smoke_base.dns.servers
+
+        - name: Smoke | node-prepended rules
+          ansible.builtin.include_tasks: ../tasks/build_profile.yml
+          vars:
+            xvpn_spike_bp_base: "{{ smoke_base | combine({'routing': smoke_base.routing | combine({'rules': smoke_prepended + smoke_base.routing.rules})}) }}"
+            xvpn_spike_bp_squads: "{{ smoke_squads }}"
+            xvpn_spike_bp_out: "{{ smoke_dir.path }}/prepended.json"
+
+        - name: Smoke | node-prepended rules, assert
+          ansible.builtin.assert:
+            that:
+              - xvpn_spike_bp_config.routing.rules[:2] == smoke_prepended
+              - xvpn_spike_bp_config.routing.rules[2] == smoke_dns_rule
+              - >-
+                xvpn_spike_bp_config.routing.rules | map(attribute='outboundTag') | list
+                == ['BLOCK', 'BLOCK', 'DNS-DIRECT', 'BLOCK', 'DIRECT-lan-a', 'DIRECT-lan-b', 'BLOCK']
+
+        - name: Smoke | empty squad and the empty-user mutation
+          ansible.builtin.include_tasks: ../tasks/build_profile.yml
+          vars:
+            xvpn_spike_bp_base: "{{ smoke_base }}"
+            xvpn_spike_bp_squads:
+              - {name: lan-a, cidrs: ["10.77.0.0/24"], users: []}
+              - {name: lan-b, cidrs: ["10.78.0.0/24"], users: ["12"]}
+            xvpn_spike_bp_out: "{{ smoke_dir.path }}/sentinel.json"
+
+        - name: Smoke | sentinel, assert
+          ansible.builtin.assert:
+            that:
+              - xvpn_spike_bp_config.routing.rules[2].user == ['xvpn:noone']
+              - xvpn_spike_bp_stats.users_total == 1
+
+        - name: Smoke | the empty-user mutation
+          ansible.builtin.include_tasks: ../tasks/build_profile.yml
+          vars:
+            xvpn_spike_bp_base: "{{ smoke_base }}"
+            xvpn_spike_bp_squads:
+              - {name: lan-a, cidrs: ["10.77.0.0/24"], users: []}
+              - {name: lan-b, cidrs: ["10.78.0.0/24"], users: ["12"]}
+            xvpn_spike_bp_mutations: ["empty-user:lan-a"]
+            xvpn_spike_bp_out: "{{ smoke_dir.path }}/emptyuser.json"
+
+        - name: Smoke | empty-user, assert
+          ansible.builtin.assert:
+            that:
+              - xvpn_spike_bp_config.routing.rules[2].user == []
+              - xvpn_spike_bp_config.routing.rules[3].user == ['12']
+
+        - name: Smoke | synthetic users, numeric form
+          ansible.builtin.include_tasks: ../tasks/build_profile.yml
+          vars:
+            xvpn_spike_bp_base: "{{ smoke_base }}"
+            xvpn_spike_bp_squads: "{{ smoke_squads }}"
+            xvpn_spike_bp_mutations: ["synthetic:lan-b:5000"]
+            xvpn_spike_bp_out: "{{ smoke_dir.path }}/synth.json"
+
+        - name: Smoke | synthetic numeric, assert
+          ansible.builtin.assert:
+            that:
+              - xvpn_spike_bp_config.routing.rules[3].user | length == 5001
+              - xvpn_spike_bp_config.routing.rules[3].user[1] == '10000001'
+              - xvpn_spike_bp_config.routing.rules[3].user[-1] == '10005000'
+              - xvpn_spike_bp_stats.users_total == 5002
+
+        - name: Smoke | synthetic users, username form
+          ansible.builtin.include_tasks: ../tasks/build_profile.yml
+          vars:
+            xvpn_spike_bp_base: "{{ smoke_base }}"
+            xvpn_spike_bp_squads: "{{ smoke_squads }}"
+            xvpn_spike_bp_mutations: ["synthetic:lan-b:5000"]
+            xvpn_spike_bp_synthetic_prefix: spks
+            xvpn_spike_bp_out: "{{ smoke_dir.path }}/synth2.json"
+
+        - name: Smoke | synthetic username form, assert
+          ansible.builtin.assert:
+            that:
+              - xvpn_spike_bp_config.routing.rules[3].user[1] == 'spks10000001'
+
+        - name: Smoke | shuffle on 3 entries
+          ansible.builtin.include_tasks: ../tasks/build_profile.yml
+          vars:
+            xvpn_spike_bp_base: "{{ smoke_base }}"
+            xvpn_spike_bp_squads:
+              - {name: lan-a, cidrs: ["10.77.0.0/24"], users: ["11"]}
+              - {name: lan-b, cidrs: ["10.78.0.0/24"], users: ["21", "22", "23"]}
+            xvpn_spike_bp_mutations: ["shuffle:lan-b"]
+            xvpn_spike_bp_out: "{{ smoke_dir.path }}/shuffle.json"
+
+        - name: Smoke | shuffle, assert
+          ansible.builtin.assert:
+            that:
+              - xvpn_spike_bp_config.routing.rules[3].user | sort == ['21', '22', '23']
+              - xvpn_spike_bp_config.routing.rules[3].user != ['21', '22', '23']
+
+        - name: Smoke | shuffle on one entry fails the task
+          block:
+            - name: Smoke | shuffle on 1 entry
+              ansible.builtin.include_tasks: ../tasks/build_profile.yml
+              vars:
+                xvpn_spike_bp_base: "{{ smoke_base }}"
+                xvpn_spike_bp_squads: "{{ smoke_squads }}"
+                xvpn_spike_bp_mutations: ["shuffle:lan-b"]
+                xvpn_spike_bp_out: "{{ smoke_dir.path }}/shuffle1.json"
+            - name: Smoke | the include must not get here
+              ansible.builtin.set_fact:
+                smoke_shuffle_one_failed: false
+          rescue:
+            - name: Smoke | the rescue ran
+              ansible.builtin.set_fact:
+                smoke_shuffle_one_failed: true
+
+        - name: Smoke | shuffle on one entry, assert
+          ansible.builtin.assert:
+            that: smoke_shuffle_one_failed is true
+      always:
+        - name: Smoke | remove the scratch directory
+          ansible.builtin.file:
+            path: "{{ smoke_dir.path }}"
+            state: absent
+          when: smoke_dir is defined and smoke_dir.path is defined

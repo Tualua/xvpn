@@ -1,0 +1,162 @@
+---
+# Per-squad profile assembled in tasks (D-05: no Python profile builder, no template, the v1.0 role is untouched).
+# Inputs:  xvpn_spike_bp_base (the config dict of a stored v1.0 profile), xvpn_spike_bp_uuid, xvpn_spike_bp_squads
+#          (list of {name, cidrs, users}), xvpn_spike_bp_disable_dns_cache (false), xvpn_spike_bp_mutations
+#          (empty-user:{squad}, shuffle:{squad}, synthetic:{squad}:{count}), xvpn_spike_bp_extra_rules
+#          (list of {position: before-dns|after-own-block, rule}), xvpn_spike_bp_synthetic_prefix (empty),
+#          xvpn_spike_bp_out (path of the 0600 config JSON that patch-profile --config-file sends).
+# Outputs: facts xvpn_spike_bp_config and xvpn_spike_bp_stats {profile_json_bytes, rules, users_total}, the file.
+# Rule order of the whole spike: kept rules, before-dns extras, the unchanged xvpn-dns rule, own BLOCK, after-own-block
+# extras, one user+ip rule per squad, blocked BLOCK. The xvpn-dns rule stays ahead of both BLOCK rules (v1.0 D-04
+# deviation, config-profile.json.j2): Xray's own DNS to the LAN resolver sits inside the blocked ranges. Rules are
+# found by content, never by index (the node prepends its own). The stored config holds the Reality key: every task
+# that touches it carries its own task-level no_log.
+- name: Build profile | classify the stored rules, step 1
+  ansible.builtin.set_fact:
+    xvpn_spike_bp_direct: "{{ xvpn_spike_bp_base.outbounds | selectattr('tag', 'equalto', 'DIRECT') | first }}"
+    xvpn_spike_bp_dns_rules: >-
+      {{ xvpn_spike_bp_base.routing.rules | selectattr('inboundTag', 'defined')
+         | selectattr('inboundTag', 'contains', 'xvpn-dns') | list }}
+    xvpn_spike_bp_lan_allow: >-
+      {{ xvpn_spike_bp_base.routing.rules | selectattr('outboundTag', 'defined') | selectattr('outboundTag', 'equalto', 'DIRECT')
+         | selectattr('ip', 'defined') | list }}
+    xvpn_spike_bp_block_ip_rules: >-
+      {{ xvpn_spike_bp_base.routing.rules | selectattr('outboundTag', 'defined') | selectattr('outboundTag', 'equalto', 'BLOCK')
+         | selectattr('ip', 'defined') | list }}
+  no_log: true
+
+- name: Build profile | classify the stored rules, step 2
+  ansible.builtin.set_fact:
+    xvpn_spike_bp_own: >-
+      {{ (xvpn_spike_bp_direct.settings.finalRules | selectattr('action', 'equalto', 'block') | first).ip }}
+  no_log: true
+
+- name: Build profile | classify the stored rules, step 3
+  ansible.builtin.set_fact:
+    xvpn_spike_bp_own_blocks: "{{ xvpn_spike_bp_block_ip_rules | selectattr('ip', 'equalto', xvpn_spike_bp_own) | list }}"
+    xvpn_spike_bp_blocked_blocks: "{{ xvpn_spike_bp_block_ip_rules | rejectattr('ip', 'equalto', xvpn_spike_bp_own) | list }}"
+  no_log: true
+
+- name: Build profile | classify the stored rules, step 4
+  ansible.builtin.set_fact:
+    xvpn_spike_bp_kept: >-
+      {{ xvpn_spike_bp_base.routing.rules | reject('in', xvpn_spike_bp_dns_rules + xvpn_spike_bp_lan_allow
+         + xvpn_spike_bp_own_blocks + xvpn_spike_bp_blocked_blocks) | list }}
+    xvpn_spike_bp_mut: "{{ xvpn_spike_bp_mutations | default([]) }}"
+    xvpn_spike_bp_extra: "{{ xvpn_spike_bp_extra_rules | default([]) }}"
+    xvpn_spike_bp_prefix: "{{ xvpn_spike_bp_synthetic_prefix | default('') }}"
+  no_log: true
+
+- name: Build profile | check the stored profile and the inputs
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_bp_own_blocks | length == 1
+      - xvpn_spike_bp_blocked_blocks | length >= 1
+      - xvpn_spike_bp_dns_rules | length <= 1
+      - xvpn_spike_bp_extra | map(attribute='position') | difference(['before-dns', 'after-own-block']) | length == 0
+    fail_msg: >-
+      harness: the stored profile needs exactly one own BLOCK rule and a blocked-CIDR BLOCK rule (own CIDRs equal to the
+      block entry of the DIRECT finalRules), at most one xvpn-dns rule; extra rule positions are before-dns or after-own-block
+
+- name: Build profile | compute the per-squad users, rules and outbounds
+  ansible.builtin.set_fact:
+    xvpn_spike_bp_work_json: >-
+      {%- set out = [] -%}
+      {%- for s in xvpn_spike_bp_squads -%}
+      {%- set u = namespace(v=(s.users | default([]) | map('string') | list), eu=false, bad=false) -%}
+      {%- for m in xvpn_spike_bp_mut -%}
+      {%- set p = m.split(':') -%}
+      {%- if p[0] == 'synthetic' and p[1] == s.name -%}
+      {%- set u.v = u.v + (range(10000001, 10000001 + (p[2] | int)) | map('string') | map('regex_replace', '^', xvpn_spike_bp_prefix) | list) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- for m in xvpn_spike_bp_mut -%}
+      {%- set p = m.split(':') -%}
+      {%- if p[0] == 'shuffle' and p[1] == s.name -%}
+      {%- if u.v | length < 2 -%}
+      {%- set u.bad = true -%}
+      {%- else -%}
+      {%- set sh = u.v | shuffle(seed='xvpn-spike-v11') -%}
+      {%- set u.v = (u.v[1:] + u.v[:1]) if sh == u.v else sh -%}
+      {%- endif -%}
+      {%- endif -%}
+      {%- if p[0] == 'empty-user' and p[1] == s.name -%}
+      {%- set u.eu = true -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- set emitted = [] if u.eu else (u.v if u.v | length > 0 else ['xvpn:noone']) -%}
+      {%- set _ = out.append({
+          'name': s.name,
+          'users_count': u.v | length,
+          'shuffle_short': u.bad,
+          'rule': {'type': 'field', 'ruleTag': 'xvpn-lan:' ~ s.name, 'user': emitted, 'ip': s.cidrs, 'outboundTag': 'DIRECT-' ~ s.name},
+          'outbound': {'tag': 'DIRECT-' ~ s.name, 'protocol': 'freedom', 'settings': {'domainStrategy': 'UseIP',
+            'finalRules': [{'action': 'block', 'ip': xvpn_spike_bp_own}, {'action': 'allow', 'ip': s.cidrs}]}}
+        }) -%}
+      {%- endfor -%}
+      {{ out | to_json }}
+  no_log: true
+
+- name: Build profile | parse the per-squad parts
+  ansible.builtin.set_fact:
+    xvpn_spike_bp_work: "{{ xvpn_spike_bp_work_json | from_json }}"
+  no_log: true
+
+- name: Build profile | check the mutations
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_bp_work | selectattr('shuffle_short') | list | length == 0
+    fail_msg: "harness: a shuffle mutation needs at least 2 user entries in the squad (DSGN-03 permutation)"
+
+- name: Build profile | compute the outbounds and the rules
+  ansible.builtin.set_fact:
+    xvpn_spike_bp_parts_json: >-
+      {%- set outs = [] -%}
+      {%- for o in xvpn_spike_bp_base.outbounds -%}
+      {%- if o.tag == 'DIRECT' -%}
+      {%- set _ = outs.append(o | combine({'settings': o.settings | combine({'finalRules': [{'action': 'block', 'ip': xvpn_spike_bp_own}]})})) -%}
+      {%- else -%}
+      {%- set _ = outs.append(o) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ {
+        'outbounds': outs + (xvpn_spike_bp_work | map(attribute='outbound') | list),
+        'rules': xvpn_spike_bp_kept
+                 + (xvpn_spike_bp_extra | selectattr('position', 'equalto', 'before-dns') | map(attribute='rule') | list)
+                 + xvpn_spike_bp_dns_rules
+                 + xvpn_spike_bp_own_blocks
+                 + (xvpn_spike_bp_extra | selectattr('position', 'equalto', 'after-own-block') | map(attribute='rule') | list)
+                 + (xvpn_spike_bp_work | map(attribute='rule') | list)
+                 + xvpn_spike_bp_blocked_blocks
+      } | to_json }}
+  no_log: true
+
+- name: Build profile | assemble the config
+  ansible.builtin.set_fact:
+    xvpn_spike_bp_parts: "{{ xvpn_spike_bp_parts_json | from_json }}"
+  no_log: true
+
+- name: Build profile | publish the config
+  ansible.builtin.set_fact:
+    xvpn_spike_bp_config: >-
+      {{ xvpn_spike_bp_base
+         | combine({'outbounds': xvpn_spike_bp_parts.outbounds,
+                    'routing': xvpn_spike_bp_base.routing | combine({'rules': xvpn_spike_bp_parts.rules})})
+         | combine({'dns': xvpn_spike_bp_base.dns | combine({'disableCache': true})} if (xvpn_spike_bp_disable_dns_cache | default(false) | bool) else {}) }}
+  no_log: true
+
+- name: Build profile | write the PATCH config file
+  ansible.builtin.copy:
+    content: "{{ xvpn_spike_bp_config | to_nice_json }}\n"
+    dest: "{{ xvpn_spike_bp_out }}"
+    owner: "{{ xvpn_spike_bp_owner | default(omit) }}"
+    mode: "0600"
+  no_log: true
+
+- name: Build profile | publish the stats
+  ansible.builtin.set_fact:
+    xvpn_spike_bp_stats:
+      profile_json_bytes: "{{ ({'uuid': xvpn_spike_bp_uuid | default(''), 'config': xvpn_spike_bp_config} | to_json(separators=(',', ':'))) | length }}"
+      rules: "{{ xvpn_spike_bp_config.routing.rules | length }}"
+      users_total: "{{ xvpn_spike_bp_work | map(attribute='users_count') | sum }}"
+  no_log: true
