@@ -348,7 +348,8 @@
           if xvpn_samba_provision_line | length > 0 else {})
          | combine({'ready_seconds': xvpn_samba_wait_json.ready_seconds} if xvpn_samba_wait_json.ready_seconds is defined else {}) }}
     xvpn_samba_log_tail: >-
-      {{ (xvpn_samba_log.stdout_lines | default([]) | list)[-12:] | join(' | ') | replace(xvpn_samba_password.stdout | trim, '***') | truncate(900) }}
+      {{ (xvpn_samba_log.stdout_lines | default([]) | select('search', '(?i)panic|error|fail|cannot|denied|not permitted|xvpn-samba|Traceback') | list)[:10]
+         | join(' | ') | replace(xvpn_samba_password.stdout | trim, '***') | truncate(1500) }}
     xvpn_samba_prov_notes:
       - >-
         rootless provision failed: step {{ 'readiness (provision finished, no LDAPS bind)' if xvpn_samba_provision_line | length > 0
