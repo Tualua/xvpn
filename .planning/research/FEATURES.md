@@ -8,7 +8,7 @@
 ## How this domain normally works (mental model)
 
 - **Group-based access in VPN/ZTNA products** (Tailscale ACL groups, OpenVPN Access Server groups, Pritunl orgs/routes, Cisco/Fortinet group policies): identity -> group(s) -> allowed destination CIDRs. Evaluation is **first-match / union of allows, implicit deny**. A user in N groups gets the **union** of their allowed networks; nobody expects intersection. Deny-by-default is the universal baseline.
-- **Directory sync into a VPN/SSO panel** (Keycloak LDAP federation, Authentik/Authelia LDAP sources, Pritunl/Netbird/Zitadel/Tailscale SCIM, Grafana/GitLab LDAP sync): a periodic job reads a **scoped set of groups**, resolves members, creates missing users, updates group membership **exactly**, and **deactivates before deleting**. Mature tools always have: a dry-run, an ownership boundary, a "do not wipe on empty result" guard, and logging of every change. Immediate disable on leave + delayed delete is the standard offboarding pattern (soft delete / grace period).
+- **Directory sync into a VPN/SSO panel** (Keycloak LDAP federation, Authentik/Authelia LDAP sources, Pritunl, Netbird, Zitadel and Tailscale SCIM, Grafana/GitLab LDAP sync): a periodic job reads a **scoped set of groups**, resolves members, creates missing users, updates group membership **exactly**, and **deactivates before deleting**. Mature tools always have: a dry-run, an ownership boundary, a "do not wipe on empty result" guard, and logging of every change. Immediate disable on leave + delayed delete is the standard offboarding pattern (soft delete / grace period).
 
 ## Existing v1.0 capabilities this milestone builds on (dependencies)
 

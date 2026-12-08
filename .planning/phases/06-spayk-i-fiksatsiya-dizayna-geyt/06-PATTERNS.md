@@ -320,7 +320,7 @@ class ClientTest(unittest.TestCase):
 ### Фикстурные секреты и gitleaks
 **Source:** `.gitleaks.toml:63-75`
 **Apply to:** любой YAML/скрипт под `extensions/molecule/` с паролем, токеном, ключом
-Строка должна оканчиваться `# xvpn-test-fixture: non-secret`. Пример: `xvpn_notify_webhook_url: http://127.0.0.1:18099/hook  # xvpn-test-fixture: non-secret` (node-vm/vars/node-vm.yml).
+Строка должна оканчиваться `# xvpn-test-fixture: non-secret`. Пример: строка `xvpn_notify_webhook_url` с локальным URL хука в node-vm/vars/node-vm.yml, с этим маркером в конце.
 
 ### no_log для всего, что касается токена, uuid, ссылки
 **Source:** `extensions/molecule/shared/verify_client.yml` (каждая такая таска)
