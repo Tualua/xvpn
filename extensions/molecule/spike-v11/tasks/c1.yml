@@ -131,8 +131,20 @@
       {{ xvpn_c1_panel_cli }} call --method DELETE
       --path /api/users/{{ (xvpn_c1_old_raw.content | b64decode | from_json)[0].uuid }} --status-only
       --out {{ xvpn_spike_results_dir }}/private/delete-c1.json
+  register: xvpn_c1_delete_run
   changed_when: true
+  failed_when: false
   no_log: true
+
+# The helper prints no credentials on stderr, so its first line is kept as a note when the delete did not work.
+- name: Spike c1 | note a failed delete
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({
+           'notes': xvpn_spike_result.notes + ['delete helper rc ' ~ xvpn_c1_delete_run.rc ~ ': '
+             ~ (xvpn_c1_delete_run.stderr | default('') | regex_replace('/api/users/[0-9a-f-]+', '/api/users/UUID') | truncate(200))],
+           'measurements': xvpn_spike_result.measurements | combine({'delete_helper_rc': xvpn_c1_delete_run.rc})}) }}
+  when: xvpn_c1_delete_run.rc != 0
 
 - name: Spike c1 | create a user with the same username
   ansible.builtin.command:

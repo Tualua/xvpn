@@ -74,7 +74,6 @@ class PanelClient(object):
             "X-Forwarded-For": "127.0.0.1",
             "X-Forwarded-Proto": "https",
             "Accept": "application/json",
-            "Content-Type": "application/json",
         }
         if self.token:
             result["Authorization"] = "Bearer " + self.token
@@ -88,9 +87,10 @@ class PanelClient(object):
         The body is serialized compactly; connection errors raise PanelError.
         """
         data = None if body is None else json.dumps(body, separators=(",", ":")).encode("utf-8")
-        req = urllib.request.Request(
-            self.base_url + path, data=data, method=method.upper(), headers=self.headers(extra_headers)
-        )
+        headers = self.headers(extra_headers)
+        if data is not None:
+            headers["Content-Type"] = "application/json"  # a bodiless request with this header is refused by Fastify
+        req = urllib.request.Request(self.base_url + path, data=data, method=method.upper(), headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 status, text, resp_headers = resp.status, resp.read().decode("utf-8", "replace"), resp.headers
