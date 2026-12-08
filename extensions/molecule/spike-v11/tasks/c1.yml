@@ -134,7 +134,6 @@
   register: xvpn_c1_delete_run
   changed_when: true
   failed_when: false
-  no_log: true
 
 # The helper prints no credentials on stderr, so its first line is kept as a note when the delete did not work.
 - name: Spike c1 | note a failed delete
