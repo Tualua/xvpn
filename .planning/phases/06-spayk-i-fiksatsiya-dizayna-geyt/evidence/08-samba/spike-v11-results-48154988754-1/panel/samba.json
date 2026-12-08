@@ -1,0 +1,33 @@
+{
+    "asserts": {
+        "ldap_client_available": true,
+        "provision_rootless_ok": false,
+        "python3_ldap_available": true
+    },
+    "failed_task": "Spike samba | assert the client and the rootless provision",
+    "finished": "2026-12-08T20:46:42Z",
+    "measurements": {
+        "build_rc": 0,
+        "build_seconds": 29.7,
+        "debian_snapshot": "20261123T000000Z",
+        "image_bytes": 280169048,
+        "python3_ldap_rpm": "3.4.7-1.el10",
+        "samba_client_gate": "passed",
+        "samba_runtime": "rootless",
+        "samba_version": "2:4.22.11+dfsg-0+deb13u1"
+    },
+    "notes": [
+        "rootless provision failed: step provision; container log tail: xvpn-samba: provision start | find_service() failed to find service unknown service (snum == -1) | find_service() failed to find service unknown service (snum == -1) | INTERNAL ERROR: Security context active token stack underflow! in  () () pid 5 (4.22.11-Debian-4.22.11+dfsg-0+deb13u1) | PANIC (pid 5): Security context active token stack underflow! in 4.22.11-Debian-4.22.11+dfsg-0+deb13u1 |  #1 /usr/lib/x86_64-linux-gnu/samba/libgenrand-private-samba.so.0(smb_panic+0xd) [0x7fdd228ac85d] | xvpn-samba: provision failed seconds=4",
+        "container state: Exited (1) 2 seconds ago | ",
+        "container log head: xvpn-samba: provision start | WARNING: Using passwords on command line is insecure. Installing the setproctitle python module will hide these from shortly after program start. | lpcfg_load: refreshing parameters from /etc/samba/smb.conf | lpcfg_load: refreshing parameters from /etc/samba/smb.conf | INFO 2026-12-08 20:46:34,921 pid:5 /usr/lib/python3/dist-packages/samba/provision/__init__.py #2112: Looking up IPv4 addresses | INFO 2026-12-08 20:46:34,921 pid:5 /usr/lib/python3/dist-packages/samba/provision/__init__.py #2129: Looking up IPv6 addresses | WARNING 2026-12-08 20:46:34,921 pid:5 /usr/lib/python3/dist-packages/samba/provision/__init__.py #2136: No IPv6 address will be assigned | INFO 2026-12-08 20:46:35,130 pid:5 /usr/lib/python3/dist-packages/samba/provision/__init__.py #2302: Setting up share.ldb | INFO 2026-12-08 20:46:35,153 pid:5 /usr/lib/python3/dist-packages/samba/provision/__init__.py #2306: Setting up secrets.ldb | Initialising global parameters | INFO 2026-12-08 20:46:35,169 pid:5 /usr/lib/python3/dist-packages/samba/provision/__init__.py #2311: Setting up the registry | ldb_wrap open of hklm.ldb | Key 'key=SOFTWARE,hive=NONE' not found | key added: key=SOFTWARE,hive=NONE | Key 'key=Microsoft,key=SOFTWARE,hive=NONE' not found | key added: key=Microsoft,key=SOFTWARE,hive=NONE | Key 'key=Windows NT,key=Microsoft,key=SOFTWARE,hive=NONE' not found | key added: key=Windows NT,key=Microsoft,key=SOFTWARE,hive=NONE | Key 'key=CurrentVersion,key=Windows NT,key=Microsoft,key=SOFTWARE,hive=NONE' not found | key added: key=CurrentVersion,key=Windows NT,key=Microsoft,key=SOFTWARE,hive=NONE | Key 'key=SYSTEM,hive=NONE' not found | key added: key=SYSTEM,hive=NONE | Key 'key=CurrentControlSet,key=SYSTEM,hive=NONE' not found | key added: key=CurrentControlSet,key=SYSTEM,hive=NONE | Key 'key=Control,key=CurrentControlSet,key=SYSTEM,hive=NONE' not found | key added: key=Control,key=CurrentControlSet,key=SYSTEM,hive=NONE | Key 'key=ProductOptions,key=Control,key=CurrentControlSet,key=SYSTEM,hive=NONE' not found | key added: key=ProductOptions,key=Control,key=CurrentControlSet,key=SYSTEM,hive=NONE | Key 'key=Print,key=Control,key=CurrentControlSet,key=SYSTEM,hive=NONE' not found | key added: key=Print,key=Control,key=CurrentControlSet,key=SYSTEM,hive=NONE",
+        "AVC summary: 0 denial line(s): "
+    ],
+    "part": "samba",
+    "stand": {
+        "backend_version": "3.4.11",
+        "node_version": "3.4.6",
+        "panel_version_check": true
+    },
+    "started": "2026-12-08T20:45:51Z",
+    "status": "failed"
+}
