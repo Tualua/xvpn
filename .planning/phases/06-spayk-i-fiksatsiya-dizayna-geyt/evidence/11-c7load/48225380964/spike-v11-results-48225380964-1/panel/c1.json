@@ -1,0 +1,28 @@
+{
+    "asserts": {
+        "email_is_id": true,
+        "email_is_not_username": true,
+        "recreated_username_new_id": true
+    },
+    "finished": "2026-12-09T04:16:24Z",
+    "measurements": {
+        "access_lines_matched": 1,
+        "curl_rc": 0,
+        "delete_http_status": 204,
+        "email_key": "id",
+        "recreate_created": true,
+        "rename_http_status": 200
+    },
+    "notes": [
+        "old numeric id 2, id of the re-created username 3",
+        "rename attempt: HTTP 200, username after is unchanged"
+    ],
+    "part": "c1",
+    "stand": {
+        "backend_version": "3.4.11",
+        "node_version": "3.4.6",
+        "panel_version_check": true
+    },
+    "started": "2026-12-09T04:16:15Z",
+    "status": "passed"
+}

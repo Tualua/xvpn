@@ -1,0 +1,28 @@
+[
+  {
+    "attempt": 1,
+    "conclusion": "success",
+    "databaseId": 48223727474,
+    "headSha": "02018b3c46ba2a6a9c4f747b03dcb3feab662d65",
+    "url": "https://github.com/Tualua/xvpn/actions/runs/48223727474",
+    "calibration": true,
+    "inputs": {
+      "parts": "c1,c7load",
+      "load_users": "100",
+      "synthetic_users": "5000"
+    }
+  },
+  {
+    "attempt": 1,
+    "conclusion": "success",
+    "databaseId": 48225380964,
+    "headSha": "02018b3c46ba2a6a9c4f747b03dcb3feab662d65",
+    "url": "https://github.com/Tualua/xvpn/actions/runs/48225380964",
+    "calibration": false,
+    "inputs": {
+      "parts": "c1,c7load",
+      "load_users": "1000",
+      "synthetic_users": "5000,20000"
+    }
+  }
+]

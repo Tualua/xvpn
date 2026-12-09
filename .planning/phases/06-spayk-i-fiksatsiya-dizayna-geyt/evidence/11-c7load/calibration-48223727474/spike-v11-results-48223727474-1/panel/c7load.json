@@ -1,0 +1,103 @@
+{
+    "asserts": {
+        "after_synthetic_5000_member_a_ok": true,
+        "load_1000_all_connected": true,
+        "load_1000_created_all": true,
+        "load_1000_patch_accepted": true
+    },
+    "finished": "2026-12-09T04:01:16Z",
+    "measurements": {
+        "load_1000": {
+            "client_fd_count": 106,
+            "client_fd_limit": 65536,
+            "client_listen_ports": 100,
+            "client_rss_bytes": 35926016,
+            "http_status": 200,
+            "last_user_connected": true,
+            "no_restart_logged": false,
+            "patch_body_bytes": 3032,
+            "patch_seconds": 0.02268362045288086,
+            "port_down_ms": 100.49962997436523,
+            "port_dropped": true,
+            "profile_json_bytes": 3032,
+            "restart_logged": true,
+            "restart_seconds_logged_to_ready": 0.17956089973449707,
+            "step": "load1k",
+            "sweep_batches": 1,
+            "sweep_failed": 0,
+            "sweep_failed_ports_sample": [],
+            "sweep_ok": 100,
+            "sweep_ok_after_retry": 0,
+            "sweep_ok_first_pass": 100,
+            "sweep_seconds": 14.132722616195679,
+            "t_all_connected_seconds": 0.5276463031768799,
+            "t_node_before": 1796788803.9771256,
+            "t_patch_returned": 1796788806.5394142,
+            "t_patch_sent": 1796788806.5167305,
+            "t_port_drop": 1796788806.6608493,
+            "t_port_ready_after_drop": 1796788806.761349,
+            "t_port_ready_panel": null,
+            "t_restart_logged": 1796788806.581788,
+            "unparsed_lines": 0
+        },
+        "load_users_create": {
+            "budget_exhausted": 0,
+            "created": 100,
+            "failed": 0,
+            "first_error_status": null,
+            "http_429": 0,
+            "http_other_errors": 0,
+            "requested": 100,
+            "retries": 0,
+            "seconds_total": 0.909,
+            "user_file_length": 100
+        },
+        "patch_body_limit_note": "limit expression: dj.json)({limit:0,inflate:!1} | dj.json)({limit:65536,inflate:!1} | dj.json)({limit:\"100mb\",inflate:!1} (source /opt/app/dist/app.js); no env setting found; 5000 PATCH accepted with 58032 body bytes",
+        "patch_body_limit_probe": {
+            "env_names": [],
+            "env_setting_found": false,
+            "error_code": null,
+            "http_status": 200,
+            "limit_expression": [
+                "dj.json)({limit:0,inflate:!1}",
+                "dj.json)({limit:65536,inflate:!1}",
+                "dj.json)({limit:\"100mb\",inflate:!1}"
+            ],
+            "limit_source_file": "/opt/app/dist/app.js",
+            "ran": true
+        },
+        "synthetic_5000": {
+            "error_code": null,
+            "http_status": 200,
+            "lan_b_entries": 5100,
+            "member_a_wait_seconds": 0.45758724212646484,
+            "no_restart_logged": false,
+            "patch_accepted": true,
+            "patch_body_bytes": 58032,
+            "patch_seconds": 0.03898978233337402,
+            "port_down_ms": 0.15878677368164062,
+            "port_dropped": true,
+            "profile_json_bytes": 58032,
+            "restart_logged": true,
+            "restart_seconds_logged_to_ready": 0.06963968276977539,
+            "step": "syn5000",
+            "t_node_before": 1796788850.5846903,
+            "t_patch_returned": 1796788853.1491284,
+            "t_patch_sent": 1796788853.1101387,
+            "t_port_drop": 1796788853.271427,
+            "t_port_ready_after_drop": 1796788853.2715857,
+            "t_port_ready_panel": null,
+            "t_restart_logged": 1796788853.201946,
+            "unparsed_lines": 0
+        }
+    },
+    "notes": [],
+    "part": "c7load",
+    "stand": {
+        "backend_version": "3.4.11",
+        "node_version": "3.4.6",
+        "panel_version_check": true
+    },
+    "started": "2026-12-09T03:59:20Z",
+    "status": "passed"
+}
