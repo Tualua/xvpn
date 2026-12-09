@@ -134,6 +134,38 @@
   delegate_to: "{{ groups['remnawave_nodes'][0] }}"
   become: true
 
+# The tear stream of part c7 (plan 06-05): one line "seq,epoch_ms" every 100 ms to each client, inside the LAN namespace.
+- name: Spike fixtures | install the stream server unit
+  ansible.builtin.copy:
+    content: |
+      # TEST STAND ONLY
+      [Unit]
+      Description=xvpn molecule spike stream server
+      Requires=xvpn-molecule-lan-nsconf.service
+      After=xvpn-molecule-lan-nsconf.service
+      [Service]
+      NetworkNamespacePath=/run/netns/xvpn-lan
+      ExecStart=/usr/bin/python3 -I /usr/local/libexec/xvpn-molecule/xvpn_spike_stream.py serve --listen 10.77.0.2 --port 18100 --interval-ms 100
+      Restart=on-failure
+      [Install]
+      WantedBy=multi-user.target
+    dest: /etc/systemd/system/xvpn-molecule-spike-stream.service
+    owner: root
+    group: root
+    mode: "0644"
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+  register: xvpn_fixtures_stream_unit
+
+- name: Spike fixtures | start the stream server
+  ansible.builtin.systemd_service:
+    name: xvpn-molecule-spike-stream.service
+    enabled: true
+    state: "{{ 'restarted' if xvpn_fixtures_stream_unit.changed else 'started' }}"
+    daemon_reload: true
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
 - name: Spike fixtures | the stub and the sentinel listener answer
   block:
     - name: Spike fixtures | the stub is listening in the LAN namespace
@@ -141,6 +173,17 @@
         argv: [ip, netns, exec, xvpn-lan, ss, -Hulnp]
       register: xvpn_fixtures_udp
       until: xvpn_fixtures_udp.stdout is search('10\\.77\\.0\\.2:53')
+      retries: 10
+      delay: 2
+      changed_when: false
+      delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+      become: true
+
+    - name: Spike fixtures | the stream server is listening in the LAN namespace
+      ansible.builtin.command:
+        argv: [ip, netns, exec, xvpn-lan, ss, -Htlnp]
+      register: xvpn_fixtures_tcp
+      until: xvpn_fixtures_tcp.stdout is search('10\\.77\\.0\\.2:18100')
       retries: 10
       delay: 2
       changed_when: false
@@ -161,7 +204,8 @@
     - name: Spike fixtures | collect the diagnostics
       ansible.builtin.shell:
         cmd: |
-          systemctl status --no-pager xvpn-molecule-spike-dns.service xvpn-molecule-spike-net.service xvpn-molecule-spike-nsnet.service
+          systemctl status --no-pager xvpn-molecule-spike-dns.service xvpn-molecule-spike-stream.service \
+            xvpn-molecule-spike-net.service xvpn-molecule-spike-nsnet.service
           journalctl --no-pager -n 40 -u xvpn-molecule-spike-dns.service -u xvpn-molecule-spike-net.service
           ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent
           ip -o addr
