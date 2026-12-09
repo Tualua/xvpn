@@ -222,6 +222,12 @@ Recent decisions affecting current work:
 - [Phase 06]: C10: sync token scope set users:*, internal-squads:read, config-profiles:read, config-profiles:write suffices on Panel 3.4.11; system/metadata needs system:read (403 with sync token)
 - [Phase 06]: C7: identical PATCH no restart, user-only and permutation restart Xray (log to ready 0.106 s), tear 1573 ms at 3 users (plan 06-05)
 - [Phase 06]: Plan 06: a Panel disable does not tear an open stream (79.5 s survived, both capability variants); new connects refused; item disable-live-session goes to plans 09/10
+- [Phase 06]: 06-10 (user 2026-12-09): disable semantics accept-new-connections-refused (ADS-04 reworded, open session lives until it drops, noted in ADOP-07); NET_ADMIN not needed
+- [Phase 06]: 06-10: client key is the numeric Panel id; rule shape DIRECT-{squad} + finalRules + UseIP, sentinel xvpn:noone, ruleTag xvpn-lan:{squad}, user lists sorted (c1/c3 run 48234518360)
+- [Phase 06]: 06-10: restart price ~0.12 s node log, ~1.7 s client stream tear at 3 users; ceiling 1000 users proven by load_1000_all_connected (D-11), 20k PATCH 228 KB accepted
+- [Phase 06]: 06-10: sync token scope set users:*, internal-squads:read, config-profiles:read, config-profiles:write (system:read only for the version check)
+- [Phase 06]: 06-10 (user 2026-12-09): samba-1941-client-side-expand (ADS-01 expands nested groups on the client; 1941 unstable true/false/false); Samba 4.22 fixture under root podman, samba-accept-elevated-fixture (fixture only, never in roles/); DSGN-04 stays Pending
+- [Phase 06]: 06-10 (user 2026-12-09): c3-undecided closed as harness flake of superseded run 48228992500; c3_decision line in 06-04-SUMMARY.md; no pin changed (D-09)
 
 ### Pending Todos
 

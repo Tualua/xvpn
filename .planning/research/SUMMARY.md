@@ -30,6 +30,7 @@ The four research files disagree on five points that matter for the design, plus
   - Backup/restore keeps ids because it uses the same Postgres DB.
   - The sync maps AD users to Panel ids through the API (`users/stream` returns `id`). The username mapping then matters only for creating users in the Panel, not for routing.
 - **Consequences if username:** rule lists hold the normalised lowercase username. Renames in AD or Panel break rules. The name-reuse guards in PITFALLS 14 and the GUID-suffix collision policy in PITFALLS 6 become mandatory.
+- Spike verdict (Phase 6): confirmed `id`: `evidence/09-full/48234518360/spike-v11-results-48234518360-1/panel/c1.json` (`email_key: id`, a re-created username gets a new id, rename via PATCH does not change the username).
 - **Sentinel must work for both:** use `xvpn:noone`. It is non-numeric and contains a colon, which is outside the username charset `^[a-zA-Z0-9_-]+$`. The value `xvpn-noone`, which ARCHITECTURE proposed, is a valid username and must not be used.
 
 ### C2. Squad-to-CIDR declaration scope (user decision vs cross-site leak risk)
@@ -66,6 +67,7 @@ The four research files disagree on five points that matter for the design, plus
   - Membership stays in `user` arrays only. Outbound definitions contain no users, so a membership change does not change the outbounds. A change of the outbound set happens only when a squad is declared or removed.
   - A user in squads A and B gets the union. A rebinding hit from A's rule into B's CIDR is blocked by A's finalRules. This fails closed and is documented.
   - Needs the spike: per-squad outbounds plus `UseIP` plus finalRules plus `user`+`ip` on a domain destination, on pinned Xray 26.11.9.
+  - Spike verdict (Phase 6): confirmed on Xray 26.11.9: 33 matrix cells true, rebinding blocked, cache-on legs true (`evidence/09-full/48234518360/spike-v11-results-48234518360-1/panel/c3.json`); one cell flaked in the superseded run 48228992500 and was closed by the user as a harness flake (2026-12-09).
 
 ### C4. Empty `user` list fails open (both agree; mechanism chosen here)
 
@@ -73,6 +75,7 @@ The four research files disagree on five points that matter for the design, plus
 - **Difference:** ARCHITECTURE renders a sentinel; PITFALLS renders nothing for an empty squad.
 - **Recommendation: sentinel, always.** The squad rule is always present, so the profile structure is stable and `enforce_declared` stays simple. Only the `user` array changes with membership. Omitting the rule changes the structure on every membership change and complicates both the diff and the enforcer.
 - **Sentinel value:** `xvpn:noone`, see C1.
+- Spike verdict (Phase 6): confirmed: `user: []` fails open (`asserts.empty_user_fails_open: true`), the sentinel squad admits nobody (`evidence/09-full/48234518360/spike-v11-results-48234518360-1/panel/c3.json`).
 - **Defence in depth:** `lan_rules.py` and `remnawave_config_profile` both refuse to emit, and refuse to accept, an empty `user` on any rule that points to a `DIRECT-*` outbound. Add mutation-checked unit tests (empty squad, squad with only filtered-out members).
 
 ### C5. CI AD fixture: Samba AD or OpenLDAP (STACK corrected)
@@ -84,6 +87,7 @@ The four research files disagree on five points that matter for the design, plus
   - VM tier, nightly or on PR to main: **Samba AD DC** as the fixture for the AD-specific filters (nested groups, UAC bit, paged results, `objectGUID`).
   - An OpenLDAP LDAPS container is acceptable only for TLS-transport tests (CA trust, hostname, failure on bad cert). It must not be used to claim the AD filters work.
   - Verify on the spike that Samba AD accepts 1.2.840.113556.1.4.1941 and 1.2.840.113556.1.4.803 in the chosen version (MEDIUM, from practitioner knowledge).
+  - Spike verdict (Phase 6): 803, LDAPS with CA validation and paging confirmed; 1941 unstable across identical runs (true once, false twice), so the user chose client-side expansion of nested groups (`samba-1941-client-side-expand`); the Samba fixture runs under root podman, fixture only (`evidence/09-full/48234518360/spike-v11-results-48234518360-1/panel/samba.json`).
 
 ### Additional conflicts (smaller, resolved here)
 
@@ -279,8 +283,8 @@ Standard patterns (skip research-phase):
 - **C3, per-squad outbounds with `UseIP` and finalRules on a domain destination.** Spike on Xray 26.11.9 with a rebinding fixture. Until then, C3 is the recommendation, not a proven fact.
 - **C7, restart cost of a user-list-only change and client session impact.** Spike: measure the disconnect with a long-lived TCP connection through the node.
 - **Disable drops live sessions?** The Panel must drop connections on disable, or "disable immediately" is not true. Spike with a live connection and a VM assertion that it dies within seconds.
-- **Profile size ceiling.** Spike at 1k, 5k and 20k users against the PATCH body limit (100 KB default, may need raising) and node restart time. Document the supported ceiling.
-- **Sync token scope strings.** `GET /api/tokens/scopes` on 3.4.11, then confirm that the C10 set can do every call.
+- **Profile size ceiling.** Spike at 1k, 5k and 20k users against the PATCH body limit (measured: the global JSON body limit is 100 MB, not 100 KB; a 20k-entry PATCH of 228 KB was accepted, no env setting needed) and node restart time. Document the supported ceiling.
+- **Sync token scope strings.** `GET /api/tokens/scopes` on 3.4.11, then confirm that the C10 set can do every call. Spike verdict (Phase 6): the four-scope set works on 3.4.11 (`evidence/09-full/48234518360/spike-v11-results-48234518360-1/panel/c10.json`); creating 1000 users saw no HTTP 429, so no throttler was observed on the user-create path.
 - **Samba AD fixture.** Confirm the chosen Samba version supports 1.2.840.113556.1.4.1941 and 1.2.840.113556.1.4.803 and runs in CI within a reasonable time (C5).
 - **`description` length limit and marker format.** Test a realistic `ad:guid=...;off=...` string. Fallback: encode the deadline in the tag and `expireAt`.
 - **C9, whether a user-scoped DNS rule is matchable at all.** Spike. If it is not, DNS stays global (current recommendation).

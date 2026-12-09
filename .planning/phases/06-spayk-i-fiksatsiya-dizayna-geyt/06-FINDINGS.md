@@ -28,7 +28,7 @@
 - **C9:** `asserts.c9_user_rule_not_matched: true`: правило с `user` и `inboundTag xvpn-dns` перед DNS-правилом не перехватило собственные DNS-запросы Xray. DNS остаётся глобальным (ожидаемый fallback RESEARCH C9). `asserts.key_control_not_matched: true`: правило в форме username не совпало (подтверждает ключ `id`).
 - **ruleTag и порядок правил:** `asserts.ruletag_roundtrip: true` (теги, массивы user и sentinel переживают PATCH и GET без изменений); `asserts.rule_order_live: true` (xvpn-dns, собственный BLOCK, key control, правила squad'ов, blocked BLOCK).
 - **Расхождение между прогонами (флейк):** в первом прогоне (https://github.com/Tualua/xvpn/actions/runs/48228992500, `evidence/09-full/48228992500/spike-v11-results-48228992500-1/panel/c3.json`) `c3` упал на одной клетке `nonmember__rebind-pub-lan`: `matrix_block: none`, rc 28, маркер не получен, SSH-баннера нет (в LAN не попали). В авторитетном прогоне та же клетка `dial`. Вывод: классификация клетки зависит от того, успевает ли rebind-ответ превратиться во второй dial до таймаута curl; доступ в LAN не был получен ни разу. Это нестабильность метода классификации, не нарушение модели; решение в плане 04 не требуется (`c3_decision:` существует). Phase 7 должна воспроизводить эту клетку с проверкой по маркеру и SSH-баннеру (а не только по классу блока).
-- **Решение:** C3 подтверждён, `c3_decision: none`.
+- **Решение:** C3 подтверждён по авторитетному прогону; флейк superseded-прогона закрыт пользователем 2026-12-09 как харнесс-класс (`c3_decision: c3-flake-superseded-run`, см. `## Decisions taken`).
 - **Что меняется в фазах 7–9:** Phase 7 рендерит `DIRECT-{squad}` + `finalRules` + `UseIP` как в профиле спайка; конвенция ruleTag `xvpn-lan:{squad}`; порядок правил xvpn-dns → собственный BLOCK → правила squad'ов → blocked BLOCK; пустой squad рендерится sentinel `xvpn:noone`, а не `user: []`; **LSQ e2e-матрица в Phase 7 сохраняет cache-on rebinding-ногу** (fixture переиспользуется, D-02).
 
 ## C4 — sentinel и контроль `user: []`
@@ -72,8 +72,8 @@
 - **Доказательство:** `evidence/09-full/48234518360/spike-v11-results-48234518360-1/panel/samba.json` (run 48234518360): `samba_version 2:4.22.11+dfsg-0+deb13u1`, `debian_snapshot 20261123T000000Z`, `samba_runtime: root`, `samba_client_gate: passed`, `python3_ldap_available: true` (python3-ldap 3.4.7-1.el10 из AppStream), `ldap_client_available: true`; `ldaps_bind_own_ca: true`, `ldaps_foreign_ca_refused: true`, `paging_complete: true` (размер страницы 500, 3 страницы, 1209 уникальных GUID, `first_page_size_at_1000 1000`, `accountExpires` прочитан у 1209 записей); `filter_803_exact: true`; **`filter_1941_exact: false`, `filter_combined_exact: false`**; ограниченный OU: `restricted_ou_1941_result: "returned 0"` (ACL применён, информативно).
 - **Расхождение между прогонами:** в первом прогоне (https://github.com/Tualua/xvpn/actions/runs/48228992500, `evidence/09-full/48228992500/spike-v11-results-48228992500-1/panel/samba.json`) те же фильтры `filter_1941_exact`, `filter_803_exact`, `filter_combined_exact` были true при том же коде и том же `samba_runtime: root`. В плане 08 (`evidence/08-samba/run.json`) 1941 был false. Итого из трёх прогонов фикстуры 1941 true один раз и false два раза. Зонд записывает только булевы значения, поэтому причина (поведение `memberOf` in-chain в Samba во время инициализации/кэша вложенных групп против гонки сидирования вложенности vpn-b в vpn-a) не установлена.
 - **Вывод:** Samba-часть DSGN-04 для фильтра 1941 **не подтверждена и не опровергнута**: результат нестабилен между идентичными прогонами. Фильтр 803, LDAPS с проверкой CA и paging подтверждены. Утверждение «Samba поддерживает 1941» в дизайн не записывается как факт.
-- **Решение:** это стоп-пункт `samba-filters` (см. `## Open decisions`); Claude вариант не выбирает.
-- **Что меняется в фазах 7–9:** pending decision `samba-filters`; в любом варианте Phase 8 research flag по фильтру 1941/803 и запись «unverified on Samba» у ADS-01 до решения; python3-ldap берётся из AppStream (D-15), PyPI-пути нет.
+- **Решение:** пользователь выбрал `samba-1941-client-side-expand` (2026-12-09, `## Decisions taken`).
+- **Что меняется в фазах 7–9:** Phase 8 раскрывает вложенные группы на клиенте, серверный фильтр 1941 не используется (ADS-01); фильтр 803, LDAPS с проверкой CA и paging подтверждены; python3-ldap берётся из AppStream (D-15), PyPI-пути нет.
 
 ## Secondary — вторичные вопросы
 
@@ -126,43 +126,33 @@ Ceiling 1000 (D-11): proven
 ## Changes for Phases 7-9
 
 - **REQUIREMENTS.md, DSGN-01:** ключ клиента Xray = числовой `id` (строкой); wording: правила содержат id, не username. Статус DSGN-* закрывает plan 10.
-- **REQUIREMENTS.md / ROADMAP.md, LSQ-* (Phase 7):** `DIRECT-{squad}` + `finalRules` + `UseIP`; sentinel `xvpn:noone` вместо `user: []`; ruleTag `xvpn-lan:{squad}`; порядок правил xvpn-dns → собственный BLOCK → правила squad'ов → blocked BLOCK; записи `user` отсортированы (перестановка перезапускает Xray, `c7.json` `permutation_restarts`); LSQ e2e-матрица сохраняет cache-on rebinding-ногу (`cacheon_*`), клетка `nonmember__rebind-pub-lan` проверяется по маркеру и SSH-баннеру.
-- **REQUIREMENTS.md, ADS-04 (Phase 8):** pending decision `disable-live-session`: «ушедший пользователь сразу отключается» верно только для новых подключений (`disabled_new_connect_refused_*: true`); живая сессия переживает disable.
-- **ADS-01 (Phase 8):** pending decision `samba-filters`; до решения «unverified on Samba» для фильтра 1941 и research flag Phase 8; фильтр 803, LDAPS с проверкой CA и paging подтверждены; python3-ldap из AppStream.
-- **ADS-02, ADS-05, ADS-06, ADS-07 (Phase 8):** метка `AD_SYNC` в теге, `ad:guid=<36>;off=<ISO>` в описании (до 2000 символов), ключ `id`; переименование пользователя AD = удаление + создание (PATCH username не меняет username); для чтения пользователей `GET /api/users?start&size` (ключи `total`, `users`) или `GET /api/users/stream` (`hasMore`, `nextCursor`, `users`) (`users_list_endpoint: both`).
-- **Phase 8, токен:** sync-токен ровно `users:*`, `internal-squads:read`, `config-profiles:read`, `config-profiles:write`; `system:read` нужен только для проверки версии Panel (с минимальным токеном metadata даёт 403).
+- **REQUIREMENTS.md / ROADMAP.md, LSQ-03, LSQ-04, LSQ-06 (Phase 7):** `DIRECT-{squad}` + `finalRules` + `UseIP`; sentinel `xvpn:noone` вместо `user: []`; ruleTag `xvpn-lan:{squad}`; порядок правил xvpn-dns → собственный BLOCK → правила squad'ов → blocked BLOCK; записи `user` отсортированы (перестановка перезапускает Xray, `c7.json` `permutation_restarts`); LSQ e2e-матрица сохраняет cache-on rebinding-ногу (`cacheon_*`), клетка `nonmember__rebind-pub-lan` проверяется по маркеру и SSH-баннеру.
+- **REQUIREMENTS.md, ADS-04 (Phase 8):** решение `accept-new-connections-refused`: «сразу отключается» переформулировано в «не может подключиться заново» (`disabled_new_connect_refused_*: true`); живая сессия переживает disable и живёт до обрыва; ограничение попадает в ADOP-07.
+- **ADS-01 (Phase 8):** решение `samba-1941-client-side-expand`: вложенные группы раскрываются на клиенте (рекурсивное чтение членов), `LDAP_MATCHING_RULE_IN_CHAIN` не используется; фильтр 803 остаётся серверным; LDAPS с проверкой CA и paging подтверждены; python3-ldap из AppStream.
+- **ADS-02, ADS-05, ADS-06 (Phase 8; ADS-07 no change needed, `accountExpires` → `expireAt` не затронут спайком):** метка `AD_SYNC` в теге, `ad:guid=<36>;off=<ISO>` в описании (до 2000 символов), ключ `id`; переименование пользователя AD = удаление + создание (PATCH username не меняет username); для чтения пользователей `GET /api/users?start&size` (ключи `total`, `users`) или `GET /api/users/stream` (`hasMore`, `nextCursor`, `users`) (`users_list_endpoint: both`).
+- **Phase 8 / ADOP-02, токен:** sync-токен ровно `users:*`, `internal-squads:read`, `config-profiles:read`, `config-profiles:write`; `system:read` нужен только для проверки версии Panel (с минимальным токеном metadata даёт 403).
 - **Phase 7, `panel` role (D-13):** ничего не задаётся для лимита тела (лимит 100mb, нет env-настройки, `patch_body_limit_probe.env_setting_found: false`), тест-пункт Phase 7: повторить проверку лимита при смене minor backend.
-- **ADOP-07 (Phase 9, документация en/ru):** потолок 1000 пользователей (D-11, `Ceiling 1000 (D-11): proven`); перезапуск Xray при изменении состава ~0.12 с, разрыв потока ~1.7 с на трёх пользователях; DNS глобален; ограничение disable (см. `disable-live-session`).
-- **ADOP-06 (Phase 9, фикстура Samba):** pending decision `samba` (reuse root-podman runtime или требование rootless) и `samba-filters`.
+- **ADOP-07 (Phase 9, документация en/ru):** потолок 1000 пользователей (D-11, `Ceiling 1000 (D-11): proven`); перезапуск Xray при изменении состава ~0.12 с, разрыв потока ~1.7 с на трёх пользователях; DNS глобален; ограничение disable: открытая сессия переживает disable, новые подключения отклоняются (`accept-new-connections-refused`).
+- **ADOP-06 (Phase 9, фикстура Samba):** решение `samba-accept-elevated-fixture`: фикстура переиспользует root-podman runtime спайка (Samba 4.22, debian snapshot), только в тестовой фикстуре, никогда в `roles/` и продуктовых юнитах; вложенные группы в тесте проверяются клиентским раскрытием (`samba-1941-client-side-expand`).
 - **Тест-пункты Phase 7 (unverified, не подтверждено спайком):** разрыв клиентского потока при большом списке user (измерено только на 3 пользователях); поведение Panel throttling выше 1000 созданий.
 
 ## Open decisions
 
-Undecided stop items: disable-live-session, samba-filters, samba
+Undecided stop items: none
+
+(Пункты `disable-live-session`, `samba-filters`, `samba` и `c3-undecided` решены пользователем 2026-12-09, см. `## Decisions taken`. Предикат плана 10 по-прежнему печатает `stop-fired` для первых трёх, потому что читает модельные ключи evidence, а не ответы; ответ пользователя закрывает их.)
 
 Item (a), «сравнительные прогоны ограничены серией 3.4», снят (plan 01 допускает кросс-серийные прогоны через `module_defaults`); метка (b) сохранена для ссылок плана 08.
 
-### Undecided (владелец: batch plan 10, D-17)
+### Undecided: нет
 
-**`disable-live-session`** — открытая сессия переживает disable (`evidence/09-full/48234518360/spike-v11-results-48234518360-1/panel/secondary.json`: `disable_torn.no_cap: false`, `disable_live_session_survived_seconds.no_cap: 79.664`; `net_admin`: `disable_torn.net_admin: false`, 79.658 с; `disable-new-connect` не сработал). Run: https://github.com/Tualua/xvpn/actions/runs/48234518360. Варианты (id плана 10):
-- `accept-new-connections-refused`: disable запрещает новые подключения, открытая сессия живёт до реконнекта. Плюсы: нет изменений продукта и capability, соответствует rootless-поведению upstream, документируется в ADOP-07. Минусы: ADS-04 переформулируется («не может переподключиться»), ушедший пользователь сохраняет установленный туннель, пока он не оборвётся.
-- `restart-xray-on-disable`: sync перезапускает Xray на затронутых нодах при отключении пользователя. Плюсы: доступ ушедшего заканчивается за измеренный разрыв (~1.7 с, `c7.json` `gap_ms`; рестарт ~0.12 с). Минусы: рвутся все клиенты ноды, связность sync с нодой, нужна батчинг-требование ADS.
-- `net-admin-capability` **не предлагается**: `disable_torn.net_admin: false` (вариант с NET_ADMIN сессию тоже не разорвал), то есть capability ничего не меняет.
-
-**`samba-filters`** — `filter_1941_exact` и `filter_combined_exact` false в авторитетном прогоне (`evidence/09-full/48234518360/spike-v11-results-48234518360-1/panel/samba.json`), при этом true в первом прогоне того же кода (`evidence/09-full/48228992500/spike-v11-results-48228992500-1/panel/samba.json`) и false в плане 08; `filter_803_exact: true`. Причина неизвестна (зонд пишет только булевы значения). Варианты:
-- `samba-1941-diagnose-rerun`: один-два диагностических прогона с записью имён, которые вернул запрос 1941, и с фиксацией порядка/задержки сидирования вложенной группы, до выбора дизайна. Плюсы: отделит поведение Samba от гонки сидирования, дешёвая проверка (часть samba 49 с, прогон ~35 мин). Минусы: ещё один цикл спайка, решение сдвигается.
-- `samba-1941-client-side-expand`: Phase 8 не опирается на серверный фильтр 1941: раскрывает вложенные группы на клиенте (рекурсивное чтение членов), 803 остаётся серверным фильтром. Плюсы: работает независимо от нюансов Samba и реального AD. Минусы: больше LDAP-запросов и кода в Phase 8, ADS-01 переформулируется (без `LDAP_MATCHING_RULE_IN_CHAIN`).
-- `samba-1941-phase8-research`: фильтр 1941 остаётся основным, помечается «unverified on Samba», Phase 8 получает research flag, фикстура Phase 9 ждёт готовности вложенных групп. Плюсы: нет изменения объёма, дизайн ADS-01 сохраняется. Минусы: Samba-половина DSGN-04 остаётся открытой, риск нестабильного теста в VM-тире.
-
-**`samba`** (пункт (b), `samba_outcome: samba-root-podman`; `samba_runtime: root` в `evidence/09-full/48234518360/spike-v11-results-48234518360-1/panel/samba.json`; runtime фикстуры выбран пользователем на плане 08, здесь решается только переиспользование в Phase 9). Варианты (id плана 10):
-- `samba-accept-elevated-fixture`: фикстурный root-podman runtime, только в фикстуре, никогда в `roles/` или продуктовых юнитах; Phase 9 ADOP-06 его переиспользует.
-- `samba-require-rootless`: Phase 9 ADOP-06 обязана сделать фикстуру rootless (добавляется требование), результат спайка остаётся доказательством.
+Все четыре сработавших пункта плана 10 (`c3-undecided`, `disable-live-session`, `samba-filters`, `samba`) решены пользователем 2026-12-09; варианты, доказательства и последствия записаны в `## Decisions taken`.
 
 ### Decided at a plan stop-point
 
 - Ключ клиента: `email_key: id`, `c1_decision:` не требовалось (06-01-SUMMARY.md).
 - Пересоздание username: `recreated_username_new_id: true`, `c1-recreate-same-id` не сработал, `c1_recreate_decision:` не требовалось (06-02-SUMMARY.md).
-- C3 и cache-on: `c3_decision: none (c3 part passed, no stop-point reached)` (06-04-SUMMARY.md); флейк клетки `nonmember__rebind-pub-lan` в первом прогоне описан в C3, решение не требуется.
+- C3 и cache-on: `c3_decision: c3-flake-superseded-run (user 2026-12-09)` (06-04-SUMMARY.md; прежнее `none` сохранено там комментарием): флейк клетки `nonmember__rebind-pub-lan` в superseded-прогоне 48228992500 закрыт пользователем как харнесс-класс, дизайн не меняется.
 - Строки scope'ов: `c10_decision: none`; отказ токена: `c10_token_decision: none (token not refused)` (06-07-SUMMARY.md).
 - Samba runtime и LDAP-клиент: `samba_outcome: samba-root-podman` (выбор пользователя 2026-12-09 на стоп-пункте D-16 плана 08, только для фикстуры Samba); `ldap_outcome: ldap-appstream` (`python3_ldap_available: true`, `samba_client_gate: passed`), `ldap-*` вопросов нет (06-08-SUMMARY.md).
 
@@ -170,3 +160,20 @@ Item (a), «сравнительные прогоны ограничены се�
 
 - Нераспределённые граничные строки DSGN-01..03: ключ клиента (C1), правила и rebinding (C3, C4, C9), перезапуск и нагрузка (C7) имеют записанные вердикты выше; строки без собственного замера (разрыв клиентского потока при больших списках, throttling выше 1000 создаваемых пользователей) записаны как `unverified` с тест-пунктами Phase 7.
 - Строка concurrency DSGN-04: прерванные и параллельные прогоны не оставляют ничего вне эфемерных VM (стенд и VM уничтожаются шагом `if: always()`, результаты загружаются тоже `if: always()`); параллельные dispatch не отменяют друг друга (группа concurrency содержит `run_id`, `cancel-in-progress: false`); в эту фазу два полных прогона шли последовательно.
+
+## Decisions taken
+
+Дата ответов пользователя: 2026-12-09. Предикат плана 10 вывел `stop-fired` (`c3-undecided`, `disable-live-session`, `samba-filters`, `samba`); Claude варианты не выбирал.
+
+| Пункт | Решение (option id) | Кто | Последствие |
+|-------|---------------------|-----|-------------|
+| `disable-live-session` | `accept-new-connections-refused` | пользователь, 2026-12-09 | ADS-04: «не может подключиться заново», открытая сессия живёт до обрыва (`secondary.json`: `disable_torn.*: false`, выживание 79.66 с); ограничение в ADOP-07; `net-admin-capability` не предлагалась (`disable_torn.net_admin: false`); `disable-new-connect` не сработал |
+| `samba-filters` | `samba-1941-client-side-expand` | пользователь, 2026-12-09 | ADS-01: вложенные группы раскрываются на клиенте, серверный 1941 не используется; 803 остаётся серверным; Samba-половина DSGN-04 для 1941 не подтверждена (три прогона: true, false, false), DSGN-04 остаётся Pending |
+| `samba` (пункт (b)) | `samba-accept-elevated-fixture` | пользователь, 2026-12-09 (runtime фикстуры выбран им же на плане 08: `samba_outcome: samba-root-podman`) | ADOP-06: Phase 9 переиспользует root-podman runtime фикстуры, только в тестах, не в `roles/` и продуктовых юнитах |
+| `c3-undecided` | `c3-flake-superseded-run` (закрыт как харнесс-флейк, дизайн не меняется) | пользователь, 2026-12-09 | Клетка `nonmember__rebind-pub-lan` в superseded-прогоне 48228992500 (rc 28, нет маркера и баннера); в авторитетном 48234518360 `c3` passed. В 06-04-SUMMARY.md строка `c3_decision: c3-flake-superseded-run (user 2026-12-09)` заменила `none`: предикат плана 10 читает и superseded-прогоны и принимает только `c3-*`; прежнее значение сохранено там комментарием |
+
+Решено на стоп-пунктах планов 01/02/04/07/08 (скопировано, не переспрашивается): `email_key: id`, `c1_decision` не требовалось (06-01-SUMMARY.md); `c1_recreate_decision` не требовалось (06-02-SUMMARY.md); `c3_decision: c3-flake-superseded-run` (06-04-SUMMARY.md); `c10_decision: none`, `c10_token_decision: none` (06-07-SUMMARY.md); `samba_outcome: samba-root-podman`, `ldap_outcome: ldap-appstream` (06-08-SUMMARY.md).
+
+Не сработали и не решались: `tear`, `restart-semantics`, `disable-new-connect`, `load-1k`, `ceiling-1000-unverified`, `synthetic-after-restart`, `ldap-*`, пин-баги. Пины backend/node/Samba не меняются (D-09).
+
+Открытое после плана 10: критерий успеха 4 фазы 6 (Samba, фильтр 1941) остаётся открытым, DSGN-04 Pending; закрыт дизайном (клиентское раскрытие), но не измерением. Критерии 1-3 и 5 закрыты записанными изменениями.

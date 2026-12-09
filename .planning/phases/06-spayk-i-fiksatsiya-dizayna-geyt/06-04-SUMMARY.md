@@ -15,7 +15,8 @@ provides:
 affects: [06-05, 06-09, 06-10, 07]
 
 c3_outcome: passed
-c3_decision: none (c3 part passed, no stop-point reached)
+c3_decision: c3-flake-superseded-run (user 2026-12-09)
+# history (plan 04, replaced by plan 10): c3_decision: none (c3 part passed, no stop-point reached). The authoritative 09-full run 48234518360 passed; the plan 10 predicate also reads the superseded run 48228992500, whose c3 flake (cell nonmember__rebind-pub-lan, rc 28, no marker or banner) fired c3-undecided; the user closed it as a harness flake with no design change.
 
 actuals:
   tokens: 52000
