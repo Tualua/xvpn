@@ -222,7 +222,7 @@ def cmd_create_users(client, args):
     if args.timing_out:
         write_private(args.timing_out, timing)
     print("created %d of %d users" % (len(users), args.count))
-    return 0
+    return 0 if (len(users) == args.count or args.allow_partial) else 1
 
 
 def cmd_get_profile(client, args):
@@ -283,6 +283,7 @@ def main(argv=None):
     create.add_argument("--squad-uuid", required=True)
     create.add_argument("--out", required=True)
     create.add_argument("--timing-out")
+    create.add_argument("--allow-partial", action="store_true")
     create.add_argument("--max-attempts", type=int, default=6)
     create.add_argument("--backoff-base", type=float, default=1.0)
     create.add_argument("--max-total-seconds", type=float, default=1500.0)

@@ -261,7 +261,7 @@
       ansible.builtin.command:
         cmd: >-
           {{ xvpn_c7_cli }} create-users --count {{ xvpn_spike_load_users }} --prefix spkl
-          --squad-uuid {{ xvpn_c7l_squad_uuid }}
+          --squad-uuid {{ xvpn_c7l_squad_uuid }} --allow-partial
           --max-total-seconds {{ xvpn_spike_load_create_budget_seconds }}
           --out {{ xvpn_spike_results_dir }}/private/users-load.json
           --timing-out {{ xvpn_spike_results_dir }}/c7load-create-timing.json

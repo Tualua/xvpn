@@ -211,7 +211,7 @@ class CreateUsersTest(Base):
     def test_bounded_attempts(self):
         server = self.serve(lambda m, p, raw, n: (429, None, {}))
         rc, _, _ = self.run_cli(self.args(server, 2, "--max-attempts", "3"))
-        self.assertEqual(rc, 0)
+        self.assertEqual(rc, 1)
         timing = self.timing()
         self.assertLess(timing["created"], timing["requested"])
         self.assertGreaterEqual(timing["failed"], 1)
@@ -220,10 +220,15 @@ class CreateUsersTest(Base):
         with open(self.path("users.json")) as handle:
             self.assertEqual(json.load(handle), [])
 
+    def test_allow_partial_exits_zero(self):
+        server = self.serve(lambda m, p, raw, n: (429, None, {}))
+        rc, _, _ = self.run_cli(self.args(server, 2, "--max-attempts", "1", "--allow-partial"))
+        self.assertEqual(rc, 0)
+
     def test_total_budget_stops_requests(self):
         server = self.serve(lambda m, p, raw, n: (429, None, {}))
         rc, _, _ = self.run_cli(self.args(server, 5, "--max-total-seconds", "0.2", "--max-attempts", "100"))
-        self.assertEqual(rc, 0)
+        self.assertEqual(rc, 1)
         timing = self.timing()
         self.assertEqual(timing["budget_exhausted"], 1)
         self.assertEqual(timing["created"] + timing["failed"], timing["requested"])
@@ -234,7 +239,7 @@ class CreateUsersTest(Base):
         started = time.monotonic()
         rc, _, _ = self.run_cli(self.args(server, 1, "--max-total-seconds", "0.2"))
         self.assertLess(time.monotonic() - started, 2.0)
-        self.assertEqual(rc, 0)
+        self.assertEqual(rc, 1)
         self.assertEqual(self.timing()["budget_exhausted"], 1)
 
     def test_other_error_not_retried(self):
