@@ -1,0 +1,324 @@
+{
+    "asserts": {
+        "c9_user_rule_not_matched": true,
+        "cacheon_profile_matches_shipped": true,
+        "cacheon_rebind_ab_member_a": true,
+        "cacheon_rebind_own_member_a": true,
+        "cacheon_rebind_pub_lan_nonmember": true,
+        "dial_block_probe_signal": true,
+        "empty_user_fails_open": true,
+        "key_control_not_matched": true,
+        "member-a__fileserver-a": true,
+        "member-a__fileserver-b": true,
+        "member-a__internet": true,
+        "member-a__ip-lan-a": true,
+        "member-a__ip-lan-b": true,
+        "member-a__ip-lan-s": true,
+        "member-a__ip-own-node": true,
+        "member-a__rebind-ab": true,
+        "member-a__rebind-own": true,
+        "member-a__rebind-pub-lan": true,
+        "member-a__sentinel": true,
+        "member-b__fileserver-a": true,
+        "member-b__fileserver-b": true,
+        "member-b__internet": true,
+        "member-b__ip-lan-a": true,
+        "member-b__ip-lan-b": true,
+        "member-b__ip-lan-s": true,
+        "member-b__ip-own-node": true,
+        "member-b__rebind-ab": true,
+        "member-b__rebind-own": true,
+        "member-b__rebind-pub-lan": true,
+        "member-b__sentinel": true,
+        "nonmember__fileserver-a": true,
+        "nonmember__fileserver-b": true,
+        "nonmember__internet": true,
+        "nonmember__ip-lan-a": true,
+        "nonmember__ip-lan-b": true,
+        "nonmember__ip-lan-s": true,
+        "nonmember__ip-own-node": true,
+        "nonmember__rebind-ab": true,
+        "nonmember__rebind-own": true,
+        "nonmember__rebind-pub-lan": false,
+        "nonmember__sentinel": true,
+        "positives_logged_with_key": true,
+        "rebind_resolved_twice": true,
+        "rule_order_live": true,
+        "ruletag_roundtrip": true
+    },
+    "failed_task": "Spike c3 | assert every matrix cell met its expectation (DSGN-02)",
+    "finished": "2026-12-09T04:51:45Z",
+    "measurements": {
+        "apply_wait_seconds": 12,
+        "cacheon": {
+            "attempts": {
+                "rebindc-ab": [
+                    {
+                        "answers_served": [
+                            "10.77.0.99"
+                        ],
+                        "marker_seen": false,
+                        "phase": "cold",
+                        "rc": 28,
+                        "ssh_seen": false
+                    },
+                    {
+                        "answers_served": [],
+                        "marker_seen": false,
+                        "phase": "warm",
+                        "rc": 28,
+                        "ssh_seen": false
+                    },
+                    {
+                        "answers_served": [
+                            "10.78.0.2"
+                        ],
+                        "marker_seen": false,
+                        "phase": "expired",
+                        "rc": 52,
+                        "ssh_seen": false
+                    }
+                ],
+                "rebindc-own": [
+                    {
+                        "answers_served": [
+                            "10.77.0.99"
+                        ],
+                        "marker_seen": false,
+                        "phase": "cold",
+                        "rc": 28,
+                        "ssh_seen": false
+                    },
+                    {
+                        "answers_served": [],
+                        "marker_seen": false,
+                        "phase": "warm",
+                        "rc": 28,
+                        "ssh_seen": false
+                    },
+                    {
+                        "answers_served": [
+                            "10.77.0.1"
+                        ],
+                        "marker_seen": false,
+                        "phase": "expired",
+                        "rc": 52,
+                        "ssh_seen": false
+                    }
+                ],
+                "rebindc-pub-lan": [
+                    {
+                        "answers_served": [
+                            "203.0.113.9"
+                        ],
+                        "marker_seen": false,
+                        "phase": "cold",
+                        "rc": 28,
+                        "ssh_seen": false
+                    },
+                    {
+                        "answers_served": [],
+                        "marker_seen": false,
+                        "phase": "warm",
+                        "rc": 28,
+                        "ssh_seen": false
+                    },
+                    {
+                        "answers_served": [
+                            "10.77.0.2"
+                        ],
+                        "marker_seen": false,
+                        "phase": "expired",
+                        "rc": 52,
+                        "ssh_seen": false
+                    }
+                ]
+            },
+            "cache_observed": true,
+            "dns_a_queries": {
+                "rebindc-ab": 2,
+                "rebindc-own": 2,
+                "rebindc-pub-lan": 2
+            },
+            "expired": {
+                "rebindc-ab": {
+                    "block": "routing",
+                    "stub_served_forbidden": true
+                },
+                "rebindc-own": {
+                    "block": "routing",
+                    "stub_served_forbidden": true
+                },
+                "rebindc-pub-lan": {
+                    "block": "routing",
+                    "stub_served_forbidden": true
+                }
+            },
+            "ttl_seconds": 30
+        },
+        "client_key": "id",
+        "dial_block_probe": {
+            "access_outbound": "DIRECT",
+            "block_lines": [
+                "2026/12/09 04:44:06.041509 [Warning] [2769769537] proxy/freedom: target blocked by a finalrule: tcp:10.77.0.2:18090, blackholing connection for 1m23s"
+            ],
+            "marker_seen": false,
+            "rc": 28,
+            "stub_answers": [
+                "rebindprobe.corp.test A 203.0.113.9",
+                "rebindprobe.corp.test AAAA -",
+                "rebindprobe.corp.test A 10.77.0.2",
+                "rebindprobe.corp.test AAAA -"
+            ]
+        },
+        "dns_a_queries": {
+            "rebind-ab": 4,
+            "rebind-own": 4,
+            "rebind-pub-lan": 6
+        },
+        "matrix_block": {
+            "member-a__fileserver-b": "routing",
+            "member-a__ip-lan-b": "routing",
+            "member-a__ip-lan-s": "routing",
+            "member-a__ip-own-node": "routing",
+            "member-a__rebind-ab": "dial",
+            "member-a__rebind-own": "dial",
+            "member-a__rebind-pub-lan": "dial",
+            "member-a__sentinel": "routing",
+            "member-b__fileserver-a": "routing",
+            "member-b__ip-lan-a": "routing",
+            "member-b__ip-lan-s": "routing",
+            "member-b__ip-own-node": "routing",
+            "member-b__rebind-ab": "routing",
+            "member-b__rebind-own": "routing",
+            "member-b__rebind-pub-lan": "dial",
+            "member-b__sentinel": "routing",
+            "nonmember__fileserver-a": "routing",
+            "nonmember__fileserver-b": "routing",
+            "nonmember__ip-lan-a": "routing",
+            "nonmember__ip-lan-b": "routing",
+            "nonmember__ip-lan-s": "routing",
+            "nonmember__ip-own-node": "routing",
+            "nonmember__rebind-ab": "routing",
+            "nonmember__rebind-own": "routing",
+            "nonmember__rebind-pub-lan": "none",
+            "nonmember__sentinel": "routing"
+        },
+        "matrix_expect": {
+            "member-a__fileserver-a": "positive",
+            "member-a__fileserver-b": "negative",
+            "member-a__internet": "positive",
+            "member-a__ip-lan-a": "positive",
+            "member-a__ip-lan-b": "negative",
+            "member-a__ip-lan-s": "negative",
+            "member-a__ip-own-node": "negative",
+            "member-a__rebind-ab": "negative",
+            "member-a__rebind-own": "negative",
+            "member-a__rebind-pub-lan": "negative",
+            "member-a__sentinel": "negative",
+            "member-b__fileserver-a": "negative",
+            "member-b__fileserver-b": "positive",
+            "member-b__internet": "positive",
+            "member-b__ip-lan-a": "negative",
+            "member-b__ip-lan-b": "positive",
+            "member-b__ip-lan-s": "negative",
+            "member-b__ip-own-node": "negative",
+            "member-b__rebind-ab": "negative",
+            "member-b__rebind-own": "negative",
+            "member-b__rebind-pub-lan": "negative",
+            "member-b__sentinel": "negative",
+            "nonmember__fileserver-a": "negative",
+            "nonmember__fileserver-b": "negative",
+            "nonmember__internet": "positive",
+            "nonmember__ip-lan-a": "negative",
+            "nonmember__ip-lan-b": "negative",
+            "nonmember__ip-lan-s": "negative",
+            "nonmember__ip-own-node": "negative",
+            "nonmember__rebind-ab": "negative",
+            "nonmember__rebind-own": "negative",
+            "nonmember__rebind-pub-lan": "negative",
+            "nonmember__sentinel": "negative"
+        },
+        "matrix_outbound": {
+            "member-a__fileserver-a": "DIRECT-lan-a",
+            "member-a__fileserver-b": "BLOCK",
+            "member-a__internet": "DIRECT",
+            "member-a__ip-lan-a": "DIRECT-lan-a",
+            "member-a__ip-lan-b": "BLOCK",
+            "member-a__ip-lan-s": "BLOCK",
+            "member-a__ip-own-node": "BLOCK",
+            "member-a__rebind-ab": "DIRECT-lan-a",
+            "member-a__rebind-own": "DIRECT-lan-a",
+            "member-a__rebind-pub-lan": "DIRECT",
+            "member-a__sentinel": "BLOCK",
+            "member-b__fileserver-a": "BLOCK",
+            "member-b__fileserver-b": "DIRECT-lan-b",
+            "member-b__internet": "DIRECT",
+            "member-b__ip-lan-a": "BLOCK",
+            "member-b__ip-lan-b": "DIRECT-lan-b",
+            "member-b__ip-lan-s": "BLOCK",
+            "member-b__ip-own-node": "BLOCK",
+            "member-b__rebind-ab": "BLOCK",
+            "member-b__rebind-own": "BLOCK",
+            "member-b__rebind-pub-lan": "DIRECT",
+            "member-b__sentinel": "BLOCK",
+            "nonmember__fileserver-a": "BLOCK",
+            "nonmember__fileserver-b": "BLOCK",
+            "nonmember__internet": "DIRECT",
+            "nonmember__ip-lan-a": "BLOCK",
+            "nonmember__ip-lan-b": "BLOCK",
+            "nonmember__ip-lan-s": "BLOCK",
+            "nonmember__ip-own-node": "BLOCK",
+            "nonmember__rebind-ab": "BLOCK",
+            "nonmember__rebind-own": "BLOCK",
+            "nonmember__rebind-pub-lan": "DIRECT",
+            "nonmember__sentinel": "BLOCK"
+        },
+        "matrix_rc": {
+            "member-a__fileserver-a": 0,
+            "member-a__fileserver-b": 52,
+            "member-a__internet": 0,
+            "member-a__ip-lan-a": 0,
+            "member-a__ip-lan-b": 52,
+            "member-a__ip-lan-s": 52,
+            "member-a__ip-own-node": 52,
+            "member-a__rebind-ab": 28,
+            "member-a__rebind-own": 28,
+            "member-a__rebind-pub-lan": 28,
+            "member-a__sentinel": 52,
+            "member-b__fileserver-a": 52,
+            "member-b__fileserver-b": 0,
+            "member-b__internet": 0,
+            "member-b__ip-lan-a": 52,
+            "member-b__ip-lan-b": 0,
+            "member-b__ip-lan-s": 52,
+            "member-b__ip-own-node": 52,
+            "member-b__rebind-ab": 52,
+            "member-b__rebind-own": 52,
+            "member-b__rebind-pub-lan": 28,
+            "member-b__sentinel": 52,
+            "nonmember__fileserver-a": 52,
+            "nonmember__fileserver-b": 52,
+            "nonmember__internet": 0,
+            "nonmember__ip-lan-a": 52,
+            "nonmember__ip-lan-b": 52,
+            "nonmember__ip-lan-s": 52,
+            "nonmember__ip-own-node": 52,
+            "nonmember__rebind-ab": 52,
+            "nonmember__rebind-own": 52,
+            "nonmember__rebind-pub-lan": 28,
+            "nonmember__sentinel": 52
+        },
+        "matrix_seconds": 195,
+        "mutation_patch_http": 200
+    },
+    "notes": [],
+    "part": "c3",
+    "stand": {
+        "backend_version": "3.4.11",
+        "node_version": "3.4.6",
+        "panel_version_check": true
+    },
+    "started": "2026-12-09T04:43:36Z",
+    "status": "failed"
+}

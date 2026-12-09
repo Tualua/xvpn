@@ -1,0 +1,1397 @@
+{
+    "resources": [
+        {
+            "endpoints": [
+                {
+                    "key": "users:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users"
+                },
+                {
+                    "key": "users:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/users"
+                },
+                {
+                    "key": "users:delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/users/{userId}"
+                },
+                {
+                    "key": "users:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/users"
+                },
+                {
+                    "key": "users:stream",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/users/stream"
+                },
+                {
+                    "key": "users:list-tags",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/users/tags"
+                },
+                {
+                    "key": "users:accessible-nodes",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/users/{userId}/accessible-nodes"
+                },
+                {
+                    "key": "users:subscription-request-history",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/users/{userId}/subscription-request-history"
+                },
+                {
+                    "key": "users:by-short-uuid",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/users/by-short-uuid/{shortUuid}"
+                },
+                {
+                    "key": "users:by-id",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/users/{userId}"
+                },
+                {
+                    "key": "users:by-username",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/users/by-username/{username}"
+                },
+                {
+                    "key": "users:revoke-subscription",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/{userId}/actions/revoke"
+                },
+                {
+                    "key": "users:disable",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/{userId}/actions/disable"
+                },
+                {
+                    "key": "users:enable",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/{userId}/actions/enable"
+                },
+                {
+                    "key": "users:reset-traffic",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/{userId}/actions/reset-traffic"
+                },
+                {
+                    "key": "users:extend",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/{userId}/actions/extend"
+                },
+                {
+                    "key": "users:resolve",
+                    "kind": "read",
+                    "method": "POST",
+                    "path": "/api/users/resolve"
+                },
+                {
+                    "key": "users:bulk-delete-by-status",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/bulk/delete-by-status"
+                },
+                {
+                    "key": "users:bulk-delete",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/bulk/delete"
+                },
+                {
+                    "key": "users:bulk-revoke-subscription",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/bulk/revoke-subscription"
+                },
+                {
+                    "key": "users:bulk-reset-traffic",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/bulk/reset-traffic"
+                },
+                {
+                    "key": "users:bulk-update-users",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/bulk/update"
+                },
+                {
+                    "key": "users:bulk-update-squads",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/bulk/update-squads"
+                },
+                {
+                    "key": "users:bulk-extend-expiration-date",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/bulk/extend-expiration-date"
+                },
+                {
+                    "key": "users:bulk-all-update-users",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/bulk/all/update"
+                },
+                {
+                    "key": "users:bulk-all-reset-traffic",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/bulk/all/reset-traffic"
+                },
+                {
+                    "key": "users:bulk-all-extend-expiration-date",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/users/bulk/all/extend-expiration-date"
+                }
+            ],
+            "resource": "users",
+            "resourceScopes": [
+                "users:*",
+                "users:read",
+                "users:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "hwid-user-devices:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/hwid/devices"
+                },
+                {
+                    "key": "hwid-user-devices:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/hwid/devices"
+                },
+                {
+                    "key": "hwid-user-devices:delete",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/hwid/devices/delete"
+                },
+                {
+                    "key": "hwid-user-devices:delete-all",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/hwid/devices/delete-all"
+                },
+                {
+                    "key": "hwid-user-devices:stats",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/hwid/devices/stats"
+                },
+                {
+                    "key": "hwid-user-devices:top-users",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/hwid/devices/top-users"
+                },
+                {
+                    "key": "hwid-user-devices:list-by-user",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/hwid/devices/{userId}"
+                }
+            ],
+            "resource": "hwid-user-devices",
+            "resourceScopes": [
+                "hwid-user-devices:*",
+                "hwid-user-devices:read",
+                "hwid-user-devices:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "subscriptions:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscriptions"
+                },
+                {
+                    "key": "subscriptions:by-username",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscriptions/by-username/{username}"
+                },
+                {
+                    "key": "subscriptions:by-short-uuid-protected",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscriptions/by-short-uuid/{shortUuid}"
+                },
+                {
+                    "key": "subscriptions:by-id",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscriptions/by-id/{userId}"
+                },
+                {
+                    "key": "subscriptions:raw",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscriptions/by-short-uuid/{shortUuid}/raw"
+                },
+                {
+                    "key": "subscriptions:subpage-config",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscriptions/subpage-config/{shortUuid}"
+                },
+                {
+                    "key": "subscriptions:connection-keys",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscriptions/connection-keys/{userId}"
+                }
+            ],
+            "resource": "subscriptions",
+            "resourceScopes": [
+                "subscriptions:*",
+                "subscriptions:read",
+                "subscriptions:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "nodes:list-tags",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/nodes/tags"
+                },
+                {
+                    "key": "nodes:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/nodes"
+                },
+                {
+                    "key": "nodes:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/nodes"
+                },
+                {
+                    "key": "nodes:get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/nodes/{uuid}"
+                },
+                {
+                    "key": "nodes:enable",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/nodes/{uuid}/actions/enable"
+                },
+                {
+                    "key": "nodes:disable",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/nodes/{uuid}/actions/disable"
+                },
+                {
+                    "key": "nodes:delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/nodes/{uuid}"
+                },
+                {
+                    "key": "nodes:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/nodes"
+                },
+                {
+                    "key": "nodes:restart",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/nodes/{uuid}/actions/restart"
+                },
+                {
+                    "key": "nodes:reset-traffic",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/nodes/{uuid}/actions/reset-traffic"
+                },
+                {
+                    "key": "nodes:restart-all",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/nodes/actions/restart-all"
+                },
+                {
+                    "key": "nodes:reorder",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/nodes/actions/reorder"
+                },
+                {
+                    "key": "nodes:bulk-profile-modification",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/nodes/bulk-actions/profile-modification"
+                },
+                {
+                    "key": "nodes:bulk-actions",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/nodes/bulk-actions"
+                },
+                {
+                    "key": "nodes:bulk-update",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/nodes/bulk-actions/update"
+                }
+            ],
+            "resource": "nodes",
+            "resourceScopes": [
+                "nodes:*",
+                "nodes:read",
+                "nodes:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "node-plugins:torrent-blocker-reports",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/node-plugins/torrent-blocker"
+                },
+                {
+                    "key": "node-plugins:torrent-blocker-stats",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/node-plugins/torrent-blocker/stats"
+                },
+                {
+                    "key": "node-plugins:truncate",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/node-plugins/torrent-blocker/truncate"
+                },
+                {
+                    "key": "node-plugins:list-tags",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/node-plugins/tags"
+                },
+                {
+                    "key": "node-plugins:set-tags",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/node-plugins/tags"
+                },
+                {
+                    "key": "node-plugins:shared-lists-list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/node-plugins/shared-lists"
+                },
+                {
+                    "key": "node-plugins:shared-lists-get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/node-plugins/shared-lists/by-name"
+                },
+                {
+                    "key": "node-plugins:shared-lists-create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/node-plugins/shared-lists"
+                },
+                {
+                    "key": "node-plugins:shared-lists-update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/node-plugins/shared-lists"
+                },
+                {
+                    "key": "node-plugins:shared-lists-sync",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/node-plugins/shared-lists/actions/sync"
+                },
+                {
+                    "key": "node-plugins:shared-lists-delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/node-plugins/shared-lists"
+                },
+                {
+                    "key": "node-plugins:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/node-plugins"
+                },
+                {
+                    "key": "node-plugins:get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/node-plugins/{uuid}"
+                },
+                {
+                    "key": "node-plugins:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/node-plugins"
+                },
+                {
+                    "key": "node-plugins:delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/node-plugins/{uuid}"
+                },
+                {
+                    "key": "node-plugins:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/node-plugins"
+                },
+                {
+                    "key": "node-plugins:reorder",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/node-plugins/actions/reorder"
+                },
+                {
+                    "key": "node-plugins:clone",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/node-plugins/actions/clone"
+                },
+                {
+                    "key": "node-plugins:sync",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/node-plugins/actions/sync"
+                },
+                {
+                    "key": "node-plugins:executor",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/node-plugins/executor"
+                }
+            ],
+            "resource": "node-plugins",
+            "resourceScopes": [
+                "node-plugins:*",
+                "node-plugins:read",
+                "node-plugins:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "node-integrations:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/node-integrations"
+                },
+                {
+                    "key": "node-integrations:get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/node-integrations/{uuid}"
+                },
+                {
+                    "key": "node-integrations:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/node-integrations"
+                },
+                {
+                    "key": "node-integrations:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/node-integrations"
+                },
+                {
+                    "key": "node-integrations:delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/node-integrations/{uuid}"
+                }
+            ],
+            "resource": "node-integrations",
+            "resourceScopes": [
+                "node-integrations:*",
+                "node-integrations:read",
+                "node-integrations:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "bandwidth-stats:internal-squad-usage",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/bandwidth-stats/internal-squads/{uuid}/usage"
+                },
+                {
+                    "key": "bandwidth-stats:internal-squad-user-usage",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/bandwidth-stats/internal-squads/{squadUuid}/users/{userId}/usage"
+                },
+                {
+                    "key": "bandwidth-stats:node-usage",
+                    "kind": "read",
+                    "method": "POST",
+                    "path": "/api/bandwidth-stats/nodes/usage"
+                },
+                {
+                    "key": "bandwidth-stats:node-users-usage",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/bandwidth-stats/nodes/{uuid}/users"
+                },
+                {
+                    "key": "bandwidth-stats:nodes-users-usage",
+                    "kind": "read",
+                    "method": "POST",
+                    "path": "/api/bandwidth-stats/nodes/users"
+                },
+                {
+                    "key": "bandwidth-stats:user-usage",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/bandwidth-stats/users/{userId}"
+                },
+                {
+                    "key": "bandwidth-stats:nodes-usage",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/bandwidth-stats/nodes"
+                }
+            ],
+            "resource": "bandwidth-stats",
+            "resourceScopes": [
+                "bandwidth-stats:*",
+                "bandwidth-stats:read",
+                "bandwidth-stats:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "connections:by-user",
+                    "kind": "read",
+                    "method": "POST",
+                    "path": "/api/connections/by-user/{userId}"
+                },
+                {
+                    "key": "connections:by-user-result",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/connections/by-user/{jobId}"
+                },
+                {
+                    "key": "connections:drop",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/connections/drop"
+                },
+                {
+                    "key": "connections:by-node",
+                    "kind": "read",
+                    "method": "POST",
+                    "path": "/api/connections/by-node/{nodeUuid}"
+                },
+                {
+                    "key": "connections:by-node-result",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/connections/by-node/{jobId}"
+                },
+                {
+                    "key": "connections:geocheck",
+                    "kind": "read",
+                    "method": "POST",
+                    "path": "/api/connections/geocheck/{nodeUuid}"
+                },
+                {
+                    "key": "connections:geocheck-result",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/connections/geocheck/{jobId}"
+                }
+            ],
+            "resource": "connections",
+            "resourceScopes": [
+                "connections:*",
+                "connections:read",
+                "connections:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "config-profiles:list-tags",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/config-profiles/tags"
+                },
+                {
+                    "key": "config-profiles:set-tags",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/config-profiles/tags"
+                },
+                {
+                    "key": "config-profiles:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/config-profiles"
+                },
+                {
+                    "key": "config-profiles:list-inbounds",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/config-profiles/inbounds"
+                },
+                {
+                    "key": "config-profiles:list-profile-inbounds",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/config-profiles/{uuid}/inbounds"
+                },
+                {
+                    "key": "config-profiles:get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/config-profiles/{uuid}"
+                },
+                {
+                    "key": "config-profiles:get-computed",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/config-profiles/{uuid}/computed-config"
+                },
+                {
+                    "key": "config-profiles:delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/config-profiles/{uuid}"
+                },
+                {
+                    "key": "config-profiles:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/config-profiles"
+                },
+                {
+                    "key": "config-profiles:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/config-profiles"
+                },
+                {
+                    "key": "config-profiles:reorder",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/config-profiles/actions/reorder"
+                }
+            ],
+            "resource": "config-profiles",
+            "resourceScopes": [
+                "config-profiles:*",
+                "config-profiles:read",
+                "config-profiles:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "internal-squads:list-tags",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/internal-squads/tags"
+                },
+                {
+                    "key": "internal-squads:set-tags",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/internal-squads/tags"
+                },
+                {
+                    "key": "internal-squads:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/internal-squads"
+                },
+                {
+                    "key": "internal-squads:get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/internal-squads/{uuid}"
+                },
+                {
+                    "key": "internal-squads:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/internal-squads"
+                },
+                {
+                    "key": "internal-squads:accessible-nodes",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/internal-squads/{uuid}/accessible-nodes"
+                },
+                {
+                    "key": "internal-squads:internal-squad-usage",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/internal-squads/{uuid}/usage"
+                },
+                {
+                    "key": "internal-squads:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/internal-squads"
+                },
+                {
+                    "key": "internal-squads:delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/internal-squads/{uuid}"
+                },
+                {
+                    "key": "internal-squads:add-users",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/internal-squads/{uuid}/bulk-actions/add-users"
+                },
+                {
+                    "key": "internal-squads:remove-users",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/internal-squads/{uuid}/bulk-actions/remove-users"
+                },
+                {
+                    "key": "internal-squads:reorder",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/internal-squads/actions/reorder"
+                },
+                {
+                    "key": "internal-squads:add-many-users",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/internal-squads/{uuid}/bulk-actions/add-many-users"
+                },
+                {
+                    "key": "internal-squads:remove-many-users",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/internal-squads/{uuid}/bulk-actions/remove-many-users"
+                }
+            ],
+            "resource": "internal-squads",
+            "resourceScopes": [
+                "internal-squads:*",
+                "internal-squads:read",
+                "internal-squads:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "external-squads:list-tags",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/external-squads/tags"
+                },
+                {
+                    "key": "external-squads:set-tags",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/external-squads/tags"
+                },
+                {
+                    "key": "external-squads:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/external-squads"
+                },
+                {
+                    "key": "external-squads:get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/external-squads/{uuid}"
+                },
+                {
+                    "key": "external-squads:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/external-squads"
+                },
+                {
+                    "key": "external-squads:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/external-squads"
+                },
+                {
+                    "key": "external-squads:delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/external-squads/{uuid}"
+                },
+                {
+                    "key": "external-squads:add-users",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/external-squads/{uuid}/bulk-actions/add-users"
+                },
+                {
+                    "key": "external-squads:remove-users",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/external-squads/{uuid}/bulk-actions/remove-users"
+                },
+                {
+                    "key": "external-squads:reorder",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/external-squads/actions/reorder"
+                }
+            ],
+            "resource": "external-squads",
+            "resourceScopes": [
+                "external-squads:*",
+                "external-squads:read",
+                "external-squads:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "hosts:list-tags",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/hosts/tags"
+                },
+                {
+                    "key": "hosts:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/hosts"
+                },
+                {
+                    "key": "hosts:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/hosts"
+                },
+                {
+                    "key": "hosts:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/hosts"
+                },
+                {
+                    "key": "hosts:get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/hosts/{uuid}"
+                },
+                {
+                    "key": "hosts:clone",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/hosts/actions/clone"
+                },
+                {
+                    "key": "hosts:reorder",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/hosts/actions/reorder"
+                },
+                {
+                    "key": "hosts:delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/hosts/{uuid}"
+                },
+                {
+                    "key": "hosts:bulk-delete",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/hosts/bulk/delete"
+                },
+                {
+                    "key": "hosts:bulk-disable",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/hosts/bulk/disable"
+                },
+                {
+                    "key": "hosts:bulk-enable",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/hosts/bulk/enable"
+                },
+                {
+                    "key": "hosts:bulk-update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/hosts/bulk/update"
+                }
+            ],
+            "resource": "hosts",
+            "resourceScopes": [
+                "hosts:*",
+                "hosts:read",
+                "hosts:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "subscription-template:list-tags",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscription-templates/tags"
+                },
+                {
+                    "key": "subscription-template:set-tags",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/subscription-templates/tags"
+                },
+                {
+                    "key": "subscription-template:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscription-templates"
+                },
+                {
+                    "key": "subscription-template:get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscription-templates/{uuid}"
+                },
+                {
+                    "key": "subscription-template:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/subscription-templates"
+                },
+                {
+                    "key": "subscription-template:delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/subscription-templates/{uuid}"
+                },
+                {
+                    "key": "subscription-template:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/subscription-templates"
+                },
+                {
+                    "key": "subscription-template:reorder",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/subscription-templates/actions/reorder"
+                }
+            ],
+            "resource": "subscription-template",
+            "resourceScopes": [
+                "subscription-template:*",
+                "subscription-template:read",
+                "subscription-template:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "subscription-settings:get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscription-settings"
+                },
+                {
+                    "key": "subscription-settings:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/subscription-settings"
+                }
+            ],
+            "resource": "subscription-settings",
+            "resourceScopes": [
+                "subscription-settings:*",
+                "subscription-settings:read",
+                "subscription-settings:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "infra-billing:list-providers",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/infra-billing/providers"
+                },
+                {
+                    "key": "infra-billing:get-provider",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/infra-billing/providers/{uuid}"
+                },
+                {
+                    "key": "infra-billing:delete-provider",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/infra-billing/providers/{uuid}"
+                },
+                {
+                    "key": "infra-billing:create-provider",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/infra-billing/providers"
+                },
+                {
+                    "key": "infra-billing:update-provider",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/infra-billing/providers"
+                },
+                {
+                    "key": "infra-billing:create-bill-record",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/infra-billing/history"
+                },
+                {
+                    "key": "infra-billing:list-bill-records",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/infra-billing/history"
+                },
+                {
+                    "key": "infra-billing:delete-bill-record",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/infra-billing/history/{uuid}"
+                },
+                {
+                    "key": "infra-billing:list-billing-nodes",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/infra-billing/nodes"
+                },
+                {
+                    "key": "infra-billing:update-billing-node",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/infra-billing/nodes"
+                },
+                {
+                    "key": "infra-billing:create-billing-node",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/infra-billing/nodes"
+                },
+                {
+                    "key": "infra-billing:delete-billing-node",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/infra-billing/nodes/{uuid}"
+                }
+            ],
+            "resource": "infra-billing",
+            "resourceScopes": [
+                "infra-billing:*",
+                "infra-billing:read",
+                "infra-billing:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "system:metadata",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/system/metadata"
+                },
+                {
+                    "key": "system:configuration",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/system/configuration"
+                },
+                {
+                    "key": "system:stats",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/system/stats"
+                },
+                {
+                    "key": "system:bandwidth-stats",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/system/stats/bandwidth"
+                },
+                {
+                    "key": "system:nodes-statistics",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/system/stats/nodes"
+                },
+                {
+                    "key": "system:remnawave-health",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/system/health"
+                },
+                {
+                    "key": "system:nodes-metrics",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/system/nodes/metrics"
+                },
+                {
+                    "key": "system:generate-x25519",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/system/tools/x25519/generate"
+                },
+                {
+                    "key": "system:test-srr-matcher",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/system/testers/srr-matcher"
+                },
+                {
+                    "key": "system:recap",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/system/stats/recap"
+                },
+                {
+                    "key": "system:digest",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/system/stats/digest"
+                },
+                {
+                    "key": "system:http",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/system/stats/http"
+                }
+            ],
+            "resource": "system",
+            "resourceScopes": [
+                "system:*",
+                "system:read",
+                "system:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "keygen:get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/keygen"
+                }
+            ],
+            "resource": "keygen",
+            "resourceScopes": [
+                "keygen:*",
+                "keygen:read",
+                "keygen:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "subscription-request-history:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscription-request-history"
+                },
+                {
+                    "key": "subscription-request-history:stats",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscription-request-history/stats"
+                }
+            ],
+            "resource": "subscription-request-history",
+            "resourceScopes": [
+                "subscription-request-history:*",
+                "subscription-request-history:read",
+                "subscription-request-history:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "snippets:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/snippets"
+                },
+                {
+                    "key": "snippets:sync",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/snippets/actions/sync"
+                },
+                {
+                    "key": "snippets:delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/snippets"
+                },
+                {
+                    "key": "snippets:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/snippets"
+                },
+                {
+                    "key": "snippets:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/snippets"
+                }
+            ],
+            "resource": "snippets",
+            "resourceScopes": [
+                "snippets:*",
+                "snippets:read",
+                "snippets:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "subscription-page-configs:list-tags",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscription-page-configs/tags"
+                },
+                {
+                    "key": "subscription-page-configs:set-tags",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/subscription-page-configs/tags"
+                },
+                {
+                    "key": "subscription-page-configs:list",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscription-page-configs"
+                },
+                {
+                    "key": "subscription-page-configs:get",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/subscription-page-configs/{uuid}"
+                },
+                {
+                    "key": "subscription-page-configs:update",
+                    "kind": "write",
+                    "method": "PATCH",
+                    "path": "/api/subscription-page-configs"
+                },
+                {
+                    "key": "subscription-page-configs:delete",
+                    "kind": "write",
+                    "method": "DELETE",
+                    "path": "/api/subscription-page-configs/{uuid}"
+                },
+                {
+                    "key": "subscription-page-configs:create",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/subscription-page-configs"
+                },
+                {
+                    "key": "subscription-page-configs:reorder",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/subscription-page-configs/actions/reorder"
+                },
+                {
+                    "key": "subscription-page-configs:clone",
+                    "kind": "write",
+                    "method": "POST",
+                    "path": "/api/subscription-page-configs/actions/clone"
+                }
+            ],
+            "resource": "subscription-page-configs",
+            "resourceScopes": [
+                "subscription-page-configs:*",
+                "subscription-page-configs:read",
+                "subscription-page-configs:write"
+            ]
+        },
+        {
+            "endpoints": [
+                {
+                    "key": "metadata:get-user",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/metadata/user/{userId}"
+                },
+                {
+                    "key": "metadata:upsert-user",
+                    "kind": "write",
+                    "method": "PUT",
+                    "path": "/api/metadata/user/{userId}"
+                },
+                {
+                    "key": "metadata:get-node",
+                    "kind": "read",
+                    "method": "GET",
+                    "path": "/api/metadata/node/{uuid}"
+                },
+                {
+                    "key": "metadata:upsert-node",
+                    "kind": "write",
+                    "method": "PUT",
+                    "path": "/api/metadata/node/{uuid}"
+                }
+            ],
+            "resource": "metadata",
+            "resourceScopes": [
+                "metadata:*",
+                "metadata:read",
+                "metadata:write"
+            ]
+        }
+    ],
+    "wildcard": "*"
+}

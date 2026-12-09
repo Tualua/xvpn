@@ -1,0 +1,72 @@
+{
+    "asserts": {
+        "disabled_new_connect_refused_net_admin": true,
+        "disabled_new_connect_refused_no_cap": true,
+        "node_reconnected_after_restore": true,
+        "spkd1_positive_after_enable_net_admin": true,
+        "spkd1_positive_after_enable_no_cap": true,
+        "spkd1_positive_before": true
+    },
+    "finished": "2026-12-09T04:59:52Z",
+    "measurements": {
+        "client_key": "id",
+        "disable_call_seconds": {
+            "net_admin": 0.1,
+            "no_cap": 0.086
+        },
+        "disable_gap_ms": {
+            "net_admin": null,
+            "no_cap": null
+        },
+        "disable_live_session_survived_seconds": {
+            "net_admin": 79.59,
+            "no_cap": 79.582
+        },
+        "disable_reconnect_attempts": {
+            "net_admin": 0,
+            "no_cap": 0
+        },
+        "disable_stream_outcome": {
+            "net_admin": "survived",
+            "no_cap": "survived"
+        },
+        "disable_torn": {
+            "net_admin": false,
+            "no_cap": false
+        },
+        "enable_to_positive_seconds": {
+            "net_admin": 0.6,
+            "no_cap": 0.7
+        },
+        "enable_wait_seconds": 180,
+        "meter_ever_streamed": {
+            "net_admin": true,
+            "no_cap": true
+        },
+        "net_admin_cap_add": "[CAP_NET_ADMIN]",
+        "t_disable_returned": {
+            "net_admin": 1796792302.4017472,
+            "no_cap": 1796792201.209754
+        },
+        "t_disable_sent": {
+            "net_admin": 1796792302.301828,
+            "no_cap": 1796792201.1240885
+        },
+        "variant_completed": {
+            "net_admin": true,
+            "no_cap": true
+        }
+    },
+    "notes": [
+        "disable_live_session_survived_seconds = meter t_last_byte minus t_disable_returned, both on the Panel VM clock; the node applied the disable between t_disable_sent and t_disable_returned, so the number is accurate to disable_call_seconds",
+        "disable_stream_outcome no_cap=survived net_admin=survived (survived, torn_recovered means the disable did not hold, torn_down)"
+    ],
+    "part": "secondary",
+    "stand": {
+        "backend_version": "3.4.11",
+        "node_version": "3.4.6",
+        "panel_version_check": true
+    },
+    "started": "2026-12-09T04:56:03Z",
+    "status": "passed"
+}

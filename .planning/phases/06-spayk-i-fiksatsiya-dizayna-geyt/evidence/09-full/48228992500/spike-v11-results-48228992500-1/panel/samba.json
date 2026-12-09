@@ -1,0 +1,48 @@
+{
+    "asserts": {
+        "filter_1941_exact": true,
+        "filter_803_exact": true,
+        "filter_combined_exact": true,
+        "ldap_client_available": true,
+        "ldaps_bind_own_ca": true,
+        "ldaps_foreign_ca_refused": true,
+        "paging_complete": true,
+        "provision_rootless_ok": true,
+        "python3_ldap_available": true
+    },
+    "finished": "2026-12-09T05:06:01Z",
+    "measurements": {
+        "build_rc": 0,
+        "build_seconds": 35.0,
+        "bulk_add_seconds": 11.0,
+        "debian_snapshot": "20261123T000000Z",
+        "enabled_user_method": "ldap",
+        "first_page_size_at_1000": 1000,
+        "image_bytes": 280167512,
+        "paging_accountexpires_read": 1209,
+        "paging_entries": 1209,
+        "paging_pages": 3,
+        "paging_unique_guids": 1209,
+        "provision_seconds": 4,
+        "python3_ldap_rpm": "3.4.7-1.el10",
+        "ready_seconds": 0.0,
+        "restricted_acl_applied": true,
+        "restricted_ou_1941_result": "returned 0",
+        "samba_client_gate": "passed",
+        "samba_runtime": "root",
+        "samba_version": "2:4.22.11+dfsg-0+deb13u1",
+        "seed_created": 1212,
+        "seed_existing": 0,
+        "seed_failed": 0,
+        "seed_seconds": 11.6
+    },
+    "notes": [],
+    "part": "samba",
+    "stand": {
+        "backend_version": "3.4.11",
+        "node_version": "3.4.6",
+        "panel_version_check": true
+    },
+    "started": "2026-12-09T05:04:49Z",
+    "status": "passed"
+}

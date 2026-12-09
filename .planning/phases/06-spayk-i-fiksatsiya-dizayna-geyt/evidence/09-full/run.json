@@ -1,0 +1,37 @@
+[
+  {
+    "attempt": 1,
+    "conclusion": "failure",
+    "databaseId": 48228992500,
+    "headSha": "d86e5f27f26419019e73d406563ffe0fbed71bec",
+    "url": "https://github.com/Tualua/xvpn/actions/runs/48228992500",
+    "parts": "c1,c3,c10,c7,secondary,c7load,samba",
+    "inputs": {
+      "backend_version": "3.4.11",
+      "node_version": "3.4.6",
+      "parts": "c1,c3,c10,c7,secondary,c7load,samba",
+      "load_users": "1000",
+      "synthetic_users": "5000,20000",
+      "panel_memory": "6144"
+    },
+    "superseded_by": 48234518360,
+    "supersede_reason": "harness: the secondary meter side files were named sec-meter-*.json, which the part-name attribution of the evidence tree cannot assign; renamed in 0983a5c. Only the seven part JSONs of this run are kept (side files dropped).",
+    "evidence_note": "c3 of this run failed on the single cell nonmember__rebind-pub-lan (matrix_block none, rc 28, no marker, no SSH banner); it passed in the later run. Reported in FINDINGS C3."
+  },
+  {
+    "attempt": 1,
+    "conclusion": "failure",
+    "databaseId": 48234518360,
+    "headSha": "0983a5c1131ed30cc9ae8a4ce610bb4067ef32c9",
+    "url": "https://github.com/Tualua/xvpn/actions/runs/48234518360",
+    "parts": "c1,c3,c10,c7,secondary,c7load,samba",
+    "inputs": {
+      "backend_version": "3.4.11",
+      "node_version": "3.4.6",
+      "parts": "c1,c3,c10,c7,secondary,c7load,samba",
+      "load_users": "1000",
+      "synthetic_users": "5000,20000",
+      "panel_memory": "6144"
+    }
+  }
+]

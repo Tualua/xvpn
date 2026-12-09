@@ -1,0 +1,82 @@
+{
+    "asserts": {
+        "identical_patch_no_restart": true,
+        "meter_output_present": true,
+        "permutation_order_differs": true,
+        "user_only_patch_restarts": true
+    },
+    "finished": "2026-12-09T04:56:02Z",
+    "measurements": {
+        "client_key": "id",
+        "gap_ms": 1533.597707748413,
+        "gap_ms_lower_bound": null,
+        "identical_patch": {
+            "http_status": 200,
+            "no_restart_logged": true,
+            "patch_body_bytes": 2541,
+            "port_down_ms": null,
+            "port_dropped": false,
+            "restart_logged": false,
+            "restart_seconds_logged_to_ready": null,
+            "step": "ident",
+            "t_node_before": 1796791963.9706528,
+            "t_patch_returned": 1796791967.729155,
+            "t_patch_sent": 1796791967.7024329,
+            "t_port_drop": null,
+            "t_port_ready_after_drop": null,
+            "t_port_ready_panel": null,
+            "t_restart_logged": null,
+            "unparsed_lines": 0
+        },
+        "meter_ever_streamed": true,
+        "permutation_restart": {
+            "http_status": 200,
+            "no_restart_logged": false,
+            "patch_body_bytes": 2543,
+            "port_down_ms": 100.63910484313965,
+            "port_dropped": true,
+            "restart_logged": true,
+            "restart_seconds_logged_to_ready": 0.12720775604248047,
+            "step": "permute",
+            "t_node_before": 1796792136.0727704,
+            "t_patch_returned": 1796792138.8406363,
+            "t_patch_sent": 1796792138.8147058,
+            "t_port_drop": 1796792138.9007456,
+            "t_port_ready_after_drop": 1796792139.0013847,
+            "t_port_ready_panel": null,
+            "t_restart_logged": 1796792138.874177,
+            "unparsed_lines": 0
+        },
+        "permutation_restarts": true,
+        "reconnect_attempts": 1,
+        "restart": {
+            "http_status": 200,
+            "no_restart_logged": false,
+            "patch_body_bytes": 2543,
+            "port_down_ms": 100.4645824432373,
+            "port_dropped": true,
+            "restart_logged": true,
+            "restart_seconds_logged_to_ready": 0.19924402236938477,
+            "step": "useronly",
+            "t_node_before": 1796792063.081512,
+            "t_patch_returned": 1796792065.8658233,
+            "t_patch_sent": 1796792065.8363056,
+            "t_port_drop": 1796792066.0006974,
+            "t_port_ready_after_drop": 1796792066.101162,
+            "t_port_ready_panel": null,
+            "t_restart_logged": 1796792065.901918,
+            "unparsed_lines": 0
+        },
+        "still_down": false,
+        "torn": true
+    },
+    "notes": [],
+    "part": "c7",
+    "stand": {
+        "backend_version": "3.4.11",
+        "node_version": "3.4.6",
+        "panel_version_check": true
+    },
+    "started": "2026-12-09T04:52:15Z",
+    "status": "passed"
+}
