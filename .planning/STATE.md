@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-06)
+See: .planning/PROJECT.md (updated 2026-12-09)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** Phase 06 — Спайк и фиксация дизайна (гейт)
+**Current focus:** Phase 7 — LAN-доступ по squad'ам на ноде
 
 ## Current Position
 
@@ -247,6 +247,7 @@ None yet.
 - [Phase 5] Verifier warning: scheduled molecule-node-vm leg oracle10 failed twice on Panel `traefik.service` start (2026-12-04 on 1a403bf, 2026-12-05 on f01d5f9); other legs green, manual run on e83bada green on all four. Investigate before release.
 - [Milestone v1.0] Closed 2026-12-06 as override_closeout: phase verifications stale after later source changes; accepted on the 2026-12-06 audit plus idempotent real-server deploy of 2e249b2 (see MILESTONES.md).
 - [Phase 4] Closed 2026-11-30: UAT 14/14, VERIFICATION passed, SECURITY 22/22, all 15 review findings fixed, CI green on 7726442 (incl. molecule-node-vm 46403186506).
+- [Phase 6] Closed 2026-12-09: VERIFICATION passed (DSGN-04 override: Samba filter 1941 unstable, client-side expansion chosen); SECURITY.md not yet produced (security enforcement on: run /gsd:secure-phase 06); 06-REVIEW-DISPOSITION.md 10 open (WR-01..05, IN-01..05 in spike helpers) — resolve before reusing the helpers in Phases 7/9.
 - [Phase 4] 04-SECURITY.md: 22/22 threats closed (ASVS L1); the auditor observation (DNS path in an override on a node without LAN DNS) is closed by quick task 261130-fwi.
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
 
@@ -292,4 +293,4 @@ Resume file: None
 
 ## Operator Next Steps
 
-- Обсудить и спланировать Phase 6: /gsd-discuss-phase 6, затем /gsd-plan-phase 6
+- Обсудить и спланировать Phase 7: /gsd-discuss-phase 7, затем /gsd-plan-phase 7

@@ -112,6 +112,11 @@
 | Членство ноды в squad'ах точное: `xvpn_node_squads` — полный набор, лишние squad'ы снимаются (`prune_except`) | Union-only оставлял клиентам убранного squad'а доступ к ноде и LAN (аудит v1.0, LAN-02) | ✓ Good — quick 261206-klq, node-vm зелёный |
 | Закрытие v1.0 через override: устаревшие VERIFICATION приняты на основании аудита и идемпотентного production-деплоя `2e249b2` | Перезапуск верификатора по 5 фазам дорог, а реальный деплой доказывает поведение сильнее | ✓ Принято — 2026-12-06 |
 | Oracle Linux 10 добавлен как целевая ОС | Реальный деплой упал в preflight на OL10. Покрытие: container-тир на docker.io/library/oraclelinux:10, VM-тир на официальном libvirt box yum.oracle.com b710 (пин sha256) | ✓ Good — container- и VM-тир OL10 зелёные; production-деплой на OL10 работает |
+| Дизайн v1.1 зафиксирован спайком Phase 6: ключ клиента Xray — числовой `id` пользователя Panel; правила `user`+`ip` на `DIRECT-<squad>` с `finalRules`, `UseIP` и sentinel `xvpn:noone`; списки `user` сортируются | Живой прогон на VM с Panel 3.4.11 и нодой 3.4.6 (run 48234518360): матрица C3 из 33 ячеек, включая DNS-rebinding с кэшем; `user: []` даёт fail-open | ✓ Good — Phase 6 |
+| Цена изменения состава: рестарт Xray около 0,12 с, разрыв живого потока около 1,7 с; потолок 1000 пользователей доказан, лимит тела PATCH 100 MB | C7 и C7-load спайка; выше 1000 — `unverified` | ✓ Good — Phase 6 |
+| Disable пользователя отклоняет новые подключения, открытая сессия живёт до обрыва (ADS-04 переформулирован) | NET_ADMIN сессию не рвёт, рестарт Xray рвёт всех клиентов ноды (решение пользователя 2026-12-09) | ✓ Принято — Phase 6 |
+| Вложенные группы AD раскрываются на клиенте; серверный фильтр 1941 не используется, 803 остаётся | Фильтр 1941 на Samba нестабилен (true/false/false); DSGN-04 закрыт override'ом (решение пользователя 2026-12-09) | ✓ Принято — Phase 6 |
+| Samba AD фикстура в CI под root podman, только в тестах (никогда в `roles/`) | Rootless smbd паникует при provision (7 прогонов); решения пользователя 2026-12-09 (план 08 и 10) | ✓ Принято — Phase 6 |
 
 ## Evolution
 
@@ -131,4 +136,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-06 after starting v1.1 milestone*
+*Last updated: 2026-12-09 after Phase 6*
