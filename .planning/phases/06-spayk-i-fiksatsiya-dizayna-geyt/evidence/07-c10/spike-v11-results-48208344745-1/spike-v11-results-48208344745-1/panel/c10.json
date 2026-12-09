@@ -1,0 +1,60 @@
+{
+    "asserts": {
+        "description_2000_roundtrip": true,
+        "description_marker_roundtrip": true,
+        "scope_config_profiles_read_listed": true,
+        "scope_config_profiles_write_listed": true,
+        "scope_internal_squads_read_listed": true,
+        "scope_users_all_listed": true,
+        "scoped_config_profiles_get_ok": true,
+        "scoped_config_profiles_list_ok": true,
+        "scoped_config_profiles_update_ok": true,
+        "scoped_internal_squads_list_ok": true,
+        "scoped_nodes_forbidden": true,
+        "scoped_tokens_forbidden": true,
+        "scoped_users_by_username_ok": true,
+        "scoped_users_create_ok": true,
+        "scoped_users_delete_ok": true,
+        "scoped_users_disable_ok": true,
+        "scoped_users_enable_ok": true,
+        "scoped_users_list_ok": true,
+        "scoped_users_update_ok": true,
+        "sync_token_created": true,
+        "tag_ad_sync_accepted": true
+    },
+    "finished": "2026-12-09T02:02:40Z",
+    "measurements": {
+        "description_create_status": 201,
+        "description_len_after_patch": 2000,
+        "description_patch_status": 200,
+        "nodes_status": 403,
+        "scopes_catalog_count": 63,
+        "sync_token_name": "xvpn-spike-sync-1796781739",
+        "system_metadata_status": 403,
+        "token_create_status": 201,
+        "tokens_status": 403,
+        "users_list_endpoint": "both",
+        "users_list_response_keys": [
+            "total",
+            "users"
+        ],
+        "users_list_status": 200,
+        "users_stream_response_keys": [
+            "hasMore",
+            "nextCursor",
+            "users"
+        ],
+        "users_stream_status": 200
+    },
+    "notes": [
+        "catalog resource scopes sample: [\"users:*\", \"users:read\", \"users:write\"]"
+    ],
+    "part": "c10",
+    "stand": {
+        "backend_version": "3.4.11",
+        "node_version": "3.4.6",
+        "panel_version_check": true
+    },
+    "started": "2026-12-09T02:02:19Z",
+    "status": "passed"
+}
