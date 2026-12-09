@@ -85,7 +85,7 @@
 | DSGN-01 | Phase 6 | Complete |
 | DSGN-02 | Phase 6 | Complete |
 | DSGN-03 | Phase 6 | Complete |
-| DSGN-04 | Phase 6 | Pending |
+| DSGN-04 | Phase 6 | Pending (override: 1941 → client-side expand, 2026-12-09) |
 | LSQ-01 | Phase 7 | Pending |
 | LSQ-02 | Phase 7 | Pending |
 | LSQ-03 | Phase 7 | Pending |
