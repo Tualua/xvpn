@@ -108,7 +108,7 @@ def main():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind((args.listen, args.port))
-    with open(args.log, "a", buffering=1, encoding="ascii") as log:
+    with open(args.log, "a", buffering=1, encoding="ascii", errors="backslashreplace") as log:
         while True:
             data, peer = sock.recvfrom(2048)
             parsed = parse_question(data)
