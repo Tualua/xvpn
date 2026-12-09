@@ -315,7 +315,7 @@
         else ('image run' if xvpn_samba_run.rc != 0 else 'provision') }}; container log tail: {{ xvpn_samba_log_tail }}
       - >-
         container state: {{ xvpn_samba_state.results | default([]) | selectattr('stdout', 'defined') | map(attribute='stdout')
-        | join(' | ') | replace('\n', ' | ') | truncate(1200) }}
+        | join(' | ') | replace(xvpn_samba_password.stdout | trim, '***') | replace('\n', ' | ') | truncate(1200) }}
       - >-
         container log head: {{ (xvpn_samba_log.stdout_lines | default([]))[:30] | join(' | ')
         | replace(xvpn_samba_password.stdout | trim, '***') | truncate(2500) }}
