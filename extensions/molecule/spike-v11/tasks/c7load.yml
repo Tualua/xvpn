@@ -141,7 +141,9 @@
              'env_setting_found': xvpn_c7l_env_found | bool,
              'http_status': none,
              'error_code': none}},
-           'notes': xvpn_spike_result.notes + (['body limit probe: no bundle with a json limit call found (http-pipeline.ts is bundled)'] if xvpn_c7l_pipe_file | length == 0 else [])
+           'notes': xvpn_spike_result.notes
+                    + (['body limit probe: no bundle with a json limit call found (http-pipeline.ts is bundled)']
+                       if xvpn_c7l_pipe_file | length == 0 else [])
          }, recursive=true) }}
   vars:
     xvpn_c7l_env_found: >-
