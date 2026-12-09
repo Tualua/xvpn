@@ -13,7 +13,7 @@
 
 - name: Spike secondary variant | remove an earlier meter output
   ansible.builtin.file:
-    path: "/var/lib/xvpn-spike/sec-meter-{{ xvpn_sec_var.name }}.json"
+    path: "/var/lib/xvpn-spike/secondary-meter-{{ xvpn_sec_var.name }}.json"
     state: absent
 
 - name: Spike secondary variant | start the meter through the client of spkd1
@@ -33,7 +33,7 @@
       - --duration
       - "90"
       - --out
-      - "/var/lib/xvpn-spike/sec-meter-{{ xvpn_sec_var.name }}.json"
+      - "/var/lib/xvpn-spike/secondary-meter-{{ xvpn_sec_var.name }}.json"
   changed_when: true
 
 - name: Spike secondary variant | let the stream run before the disable
@@ -67,13 +67,13 @@
 
 - name: Spike secondary variant | wait for the meter to finish
   ansible.builtin.wait_for:
-    path: "/var/lib/xvpn-spike/sec-meter-{{ xvpn_sec_var.name }}.json"
+    path: "/var/lib/xvpn-spike/secondary-meter-{{ xvpn_sec_var.name }}.json"
     state: present
     timeout: 150
 
 - name: Spike secondary variant | read the meter output
   ansible.builtin.slurp:
-    src: "/var/lib/xvpn-spike/sec-meter-{{ xvpn_sec_var.name }}.json"
+    src: "/var/lib/xvpn-spike/secondary-meter-{{ xvpn_sec_var.name }}.json"
   register: xvpn_sec_meter_raw
 
 # A new connection of the disabled user (the check that the disable holds), one attempt.
