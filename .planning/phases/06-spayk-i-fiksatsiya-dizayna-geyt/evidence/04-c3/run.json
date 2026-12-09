@@ -1,0 +1,16 @@
+{
+  "attempt": 1,
+  "conclusion": "success",
+  "databaseId": 48204050141,
+  "headSha": "647cb1e51b7e46edd31205473143ff168984c30a",
+  "url": "https://github.com/Tualua/xvpn/actions/runs/48204050141",
+  "inputs": {
+    "backend_version": "3.4.11",
+    "node_version": "3.4.6",
+    "parts": "c1,c3",
+    "load_users": "1000",
+    "synthetic_users": "5000,20000",
+    "panel_memory": "6144"
+  },
+  "workflow": "molecule-spike-v11"
+}

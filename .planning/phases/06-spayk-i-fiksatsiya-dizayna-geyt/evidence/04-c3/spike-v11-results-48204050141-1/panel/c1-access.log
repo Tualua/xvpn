@@ -1,0 +1,1 @@
+{"src": "192.168.121.204:34844", "dest": "tcp:10.77.0.2:18090", "inbound": "vless-reality-node", "outbound": "DIRECT", "email": "2"}
