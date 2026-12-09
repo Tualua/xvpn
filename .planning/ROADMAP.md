@@ -99,7 +99,31 @@ Plans:
   3. DNS-rebinding имени в подсеть чужого squad'а или на собственные адреса ноды не даёт доступа ни пользователю без LAN-squad'а, ни члену другого squad'а; собственные адреса ноды по-прежнему недоступны в любом режиме (LSQ-04)
   4. Нода с одновременно заданными `xvpn_node_lan_cidrs` и режимом по squad'ам отклоняется до изменений; существующее inventory без новых переменных даёт `changed=0` и профиль, не изменившийся байт в байт; повторный прогон playbook при неизменном членстве даёт `changed=0` и не перезапускает Xray (списки `user` отсортированы: перестановка перезапускает), а изменённое вручную в Panel членство подхватывается следующим прогоном (LSQ-05, LSQ-06)
   5. В check-режиме playbook печатает для каждой ноды отчёт об эффективном доступе: какой пользователь в какие подсети и порты попадает (LSQ-08)
-**Plans**: TBD
+**Plans**: 9 plans
+
+Plans:
+**Wave 1**
+- [ ] 07-01-PLAN.md — Чистая библиотека `lan_rules.py` (теги `#k`, порты, sentinel, числовая сортировка, D-07, mutation-набор) и заморозка вывода v1.0-шаблона raw-golden'ами до правок
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 07-02-PLAN.md — Read-only модуль `remnawave_lan_squad_members` (существование squad'ов, keyset-чтение пользователей, предупреждения, отчёт по запросу)
+- [ ] 07-03-PLAN.md — `remnawave_config_profile`: опции `lan_squads`/`lan_squad_users`, `apply_user_lists` до сравнения, `enforce_lan_squads`, взаимоисключение режимов
+- [ ] 07-04-PLAN.md — Фильтры `node_lan_squads`, ветка squads в шаблоне профиля, golden-кейсы; старые ветки байт в байт
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 07-05-PLAN.md — Переменные и argument_specs, новый первый read-only play в `playbooks/node.yml`, валидация до изменений, чтение Panel, предупреждения о маршрутах
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 07-06-PLAN.md — Передача списков в профиль через `register.yml`, файл отчёта об эффективном доступе (0600) и no_log-гард
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 07-07-PLAN.md — Сценарий `squads-vm` на продуктовых playbook'ах: tracer-клетки, негативы до изменений, идемпотентность без рестарта, отчёт в `--check`, workflow
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 07-08-PLAN.md — Полная e2e-матрица: подсети и порты, мульти-членство, пустой squad, rebinding с cache-on ногой, предупреждения LSQ-07, round-trip профиля
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 07-09-PLAN.md — side_effect: ручное изменение членства (один рестарт), disable/enable без рестарта, замер 1000 участников, финальный прогон на трёх ОС и регрессия node-vm
 **Research flag**: NO (стандартные паттерны v1.0 Phase 4 после закрытия спайка)
 
 ### Phase 8: Ядро синхронизации с AD
