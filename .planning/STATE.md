@@ -247,7 +247,7 @@ None yet.
 - [Phase 5] Verifier warning: scheduled molecule-node-vm leg oracle10 failed twice on Panel `traefik.service` start (2026-12-04 on 1a403bf, 2026-12-05 on f01d5f9); other legs green, manual run on e83bada green on all four. Investigate before release.
 - [Milestone v1.0] Closed 2026-12-06 as override_closeout: phase verifications stale after later source changes; accepted on the 2026-12-06 audit plus idempotent real-server deploy of 2e249b2 (see MILESTONES.md).
 - [Phase 4] Closed 2026-11-30: UAT 14/14, VERIFICATION passed, SECURITY 22/22, all 15 review findings fixed, CI green on 7726442 (incl. molecule-node-vm 46403186506).
-- [Phase 6] Closed 2026-12-09: VERIFICATION passed (DSGN-04 override: Samba filter 1941 unstable, client-side expansion chosen); SECURITY.md not yet produced (security enforcement on: run /gsd:secure-phase 06); 06-REVIEW-DISPOSITION.md 10 open (WR-01..05, IN-01..05 in spike helpers) — resolve before reusing the helpers in Phases 7/9.
+- [Phase 6] Closed 2026-12-09: VERIFICATION passed (DSGN-04 override: Samba filter 1941 unstable, client-side expansion chosen); SECURITY 46/46 closed, threats_open 0 (ASVS L1, 5 accepted risks incl. root-podman Samba fixture); review disposition: WR-01/03/04 fixed, WR-02/05 skipped (need a VM run), IN-01..05 open — resolve before reusing the helpers in Phases 7/9.
 - [Phase 4] 04-SECURITY.md: 22/22 threats closed (ASVS L1); the auditor observation (DNS path in an override on a node without LAN DNS) is closed by quick task 261130-fwi.
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
 
