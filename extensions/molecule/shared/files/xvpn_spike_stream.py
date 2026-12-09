@@ -112,10 +112,13 @@ def rfc3339_to_epoch(token):
 
 
 def write_json(path, data):
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    """Write through a temp file and rename, so a reader that waits for the path never sees half a file."""
+    temp = "%s.tmp.%d" % (path, os.getpid())
+    descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w") as handle:
         json.dump(data, handle, sort_keys=True)
         handle.write("\n")
+    os.replace(temp, path)
 
 
 def split_hostport(text):

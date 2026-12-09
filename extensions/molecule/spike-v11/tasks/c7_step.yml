@@ -1,0 +1,200 @@
+---
+# One PATCH of the c7 part with its restart probe (plan 06-05). Input xvpn_c7_st: {name, squads, mut, prev_lanb (optional)}.
+# Reads the facts xvpn_c7_cli, xvpn_c7_node, xvpn_c7_base_cfg, xvpn_c7_profile_uuid, xvpn_c7_match_restart and
+# xvpn_c7_match_noop. Output: fact xvpn_c7_st_out. Clock rule (RESEARCH Pattern 4): every restart timing comes from the node
+# (date +%s.%N before the PATCH, the log line timestamps, the node-side port-ready probe); the Panel-VM times t_patch_sent,
+# t_patch_returned and t_port_ready_panel are recorded as they are and never subtracted from a node time.
+# The profile config holds the Reality key, so every task that touches it has no_log.
+- name: Spike c7 step | assemble the config
+  ansible.builtin.include_tasks: build_profile.yml
+  vars:
+    xvpn_spike_bp_base: "{{ xvpn_c7_base_cfg }}"
+    xvpn_spike_bp_uuid: "{{ xvpn_c7_profile_uuid }}"
+    xvpn_spike_bp_squads: "{{ xvpn_c7_st.squads }}"
+    xvpn_spike_bp_mutations: "{{ xvpn_c7_st.mut | default([]) }}"
+    xvpn_spike_bp_disable_dns_cache: false
+    xvpn_spike_bp_out: "{{ xvpn_spike_results_dir }}/private/c7-{{ xvpn_c7_st.name }}-config.json"
+  no_log: true
+
+- name: Spike c7 step | the user list of lan-b as built
+  ansible.builtin.set_fact:
+    xvpn_c7_st_lanb: >-
+      {{ (xvpn_spike_bp_config.routing.rules | selectattr('ruleTag', 'defined')
+          | selectattr('ruleTag', 'equalto', 'xvpn-lan:lan-b') | first).user }}
+  no_log: true
+
+# The harness check of the permutation (same set, different order) is recorded before the PATCH goes out.
+- name: Spike c7 step | record the permutation check
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'asserts': {'permutation_order_differs':
+           (xvpn_c7_st_lanb | sort) == (xvpn_c7_st.prev_lanb | sort) and xvpn_c7_st_lanb != xvpn_c7_st.prev_lanb}}, recursive=true) }}
+  when: xvpn_c7_st.prev_lanb is defined
+  no_log: true
+
+- name: Spike c7 step | node clock before the PATCH
+  ansible.builtin.command:
+    argv: [date, +%s.%N]
+  register: xvpn_c7_date
+  changed_when: false
+  delegate_to: "{{ xvpn_c7_node }}"
+  become: true
+
+- name: Spike c7 step | start the node probe (port drop on 127.0.0.1:443) as a transient unit
+  ansible.builtin.command:
+    argv:
+      - systemd-run
+      - --unit
+      - "xvpn-c7-port-{{ xvpn_c7_st.name }}"
+      - --collect
+      - python3
+      - -I
+      - "{{ xvpn_spike_helper_dir }}/xvpn_spike_stream.py"
+      - port-ready
+      - --host
+      - 127.0.0.1
+      - --port
+      - "443"
+      - --interval-ms
+      - "100"
+      - --timeout
+      - "90"
+      - --wait-drop
+      - --out
+      - "/var/lib/xvpn-spike/c7-port-{{ xvpn_c7_st.name }}.json"
+  changed_when: true
+  delegate_to: "{{ xvpn_c7_node }}"
+  become: true
+
+- name: Spike c7 step | let the probe start polling
+  ansible.builtin.pause:
+    seconds: 2
+
+- name: Spike c7 step | send the PATCH
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_c7_cli }} patch-profile --uuid {{ xvpn_c7_profile_uuid }}
+      --config-file {{ xvpn_spike_results_dir }}/private/c7-{{ xvpn_c7_st.name }}-config.json
+      --timing-out {{ xvpn_spike_results_dir }}/c7-patch-{{ xvpn_c7_st.name }}.json
+  changed_when: true
+  no_log: true
+
+# Secondary number only: the Panel-VM view of the same port drop.
+- name: Spike c7 step | Panel-VM probe against the node port 443 (secondary)
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - "{{ xvpn_spike_helper_dir }}/xvpn_spike_stream.py"
+      - port-ready
+      - --host
+      - "{{ xvpn_node_address }}"
+      - --port
+      - "443"
+      - --interval-ms
+      - "100"
+      - --timeout
+      - "20"
+      - --wait-drop
+      - --out
+      - "{{ xvpn_spike_results_dir }}/c7-pport-{{ xvpn_c7_st.name }}.json"
+  changed_when: false
+
+# The NestJS log of the node container (k8s-file driver), not the Xray access log. --since takes the node-side integer epoch
+# one second before t_node_before; logscan filters precisely with --not-before.
+- name: Spike c7 step | read the node log since the PATCH (podman logs --timestamps)
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: set -o pipefail && podman logs --timestamps --since {{ (xvpn_c7_date.stdout | trim | float) | int - 1 }} remnanode 2>&1
+  register: xvpn_c7_log
+  until: xvpn_c7_log.stdout is search(xvpn_c7_match_restart | regex_escape) or xvpn_c7_log.stdout is search(xvpn_c7_match_noop | regex_escape)
+  retries: 15
+  delay: 4
+  changed_when: false
+  failed_when: xvpn_c7_log.rc != 0
+  delegate_to: "{{ xvpn_c7_node }}"
+  become: true
+  become_user: rw-node
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hostvars[xvpn_c7_node]['ansible_facts']['getent_passwd']['rw-node'][1] }}"
+
+- name: Spike c7 step | scan the log text for the two fixed lines (logscan --not-before)
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - "{{ xvpn_spike_helper_dir }}/xvpn_spike_stream.py"
+      - logscan
+      - --match
+      - "{{ xvpn_c7_match_restart }}"
+      - --match
+      - "{{ xvpn_c7_match_noop }}"
+      - --not-before
+      - "{{ xvpn_c7_date.stdout | trim }}"
+      - --out
+      - "/var/lib/xvpn-spike/c7-log-{{ xvpn_c7_st.name }}.json"
+    stdin: "{{ xvpn_c7_log.stdout }}"
+  changed_when: false
+  delegate_to: "{{ xvpn_c7_node }}"
+  become: true
+
+- name: Spike c7 step | wait for the node probe to finish
+  ansible.builtin.wait_for:
+    path: "/var/lib/xvpn-spike/c7-port-{{ xvpn_c7_st.name }}.json"
+    state: present
+    timeout: 120
+  delegate_to: "{{ xvpn_c7_node }}"
+  become: true
+
+- name: Spike c7 step | read the probe, log scan, timing and Panel-VM probe
+  ansible.builtin.slurp:
+    src: "{{ item.path }}"
+  loop:
+    - {key: port, path: "/var/lib/xvpn-spike/c7-port-{{ xvpn_c7_st.name }}.json", node: true}
+    - {key: log, path: "/var/lib/xvpn-spike/c7-log-{{ xvpn_c7_st.name }}.json", node: true}
+    - {key: patch, path: "{{ xvpn_spike_results_dir }}/c7-patch-{{ xvpn_c7_st.name }}.json", node: false}
+    - {key: pport, path: "{{ xvpn_spike_results_dir }}/c7-pport-{{ xvpn_c7_st.name }}.json", node: false}
+  loop_control:
+    label: "{{ item.key }}"
+  delegate_to: "{{ xvpn_c7_node if item.node else inventory_hostname }}"
+  become: true
+  register: xvpn_c7_raw
+
+- name: Spike c7 step | collect the step record
+  ansible.builtin.set_fact:
+    xvpn_c7_st_out: >-
+      {{ {
+        'step': xvpn_c7_st.name,
+        'http_status': tj.http_status,
+        't_node_before': xvpn_c7_date.stdout | trim | float,
+        'restart_logged': (lm['count'] | int) >= 1,
+        'no_restart_logged': (nm['count'] | int) >= 1,
+        't_restart_logged': lm.t_first,
+        'port_dropped': pj.port_dropped,
+        't_port_drop': pj.t_port_drop,
+        't_port_ready_after_drop': pj.t_port_ready_after_drop,
+        'restart_seconds_logged_to_ready': (pj.t_port_ready_after_drop - lm.t_first)
+          if (pj.t_port_ready_after_drop is not none and lm.t_first is not none) else none,
+        'port_down_ms': ((pj.t_port_ready_after_drop - pj.t_port_drop) * 1000)
+          if (pj.t_port_ready_after_drop is not none and pj.t_port_drop is not none) else none,
+        'unparsed_lines': lj.unparsed_lines,
+        't_patch_sent': tj.t_sent,
+        't_patch_returned': tj.t_returned,
+        't_port_ready_panel': pp.t_port_ready_after_drop,
+        'patch_body_bytes': tj.body_bytes
+      } }}
+  vars:
+    pj: "{{ (xvpn_c7_raw.results | selectattr('item.key', 'equalto', 'port') | first).content | b64decode | from_json }}"
+    lj: "{{ (xvpn_c7_raw.results | selectattr('item.key', 'equalto', 'log') | first).content | b64decode | from_json }}"
+    tj: "{{ (xvpn_c7_raw.results | selectattr('item.key', 'equalto', 'patch') | first).content | b64decode | from_json }}"
+    pp: "{{ (xvpn_c7_raw.results | selectattr('item.key', 'equalto', 'pport') | first).content | b64decode | from_json }}"
+    lm: "{{ lj.matches[xvpn_c7_match_restart] }}"
+    nm: "{{ lj.matches[xvpn_c7_match_noop] }}"
+
+- name: Spike c7 step | harness check, the Panel accepted the PATCH
+  ansible.builtin.assert:
+    that:
+      - xvpn_c7_st_out.http_status in [200, 201]
+    fail_msg: "harness: PATCH /api/config-profiles ({{ xvpn_c7_st.name }}) answered {{ xvpn_c7_st_out.http_status }}"
+    quiet: true

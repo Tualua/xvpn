@@ -1,0 +1,334 @@
+---
+# Part c7 (DSGN-03 restart semantics half, plan 06-05): does a user-list change restart Xray on the node, how long does the
+# restart take on the node clock, and how long is a live client stream torn. The load half (1000 users, 5k/20k synthetic,
+# PATCH size at scale) is plan 11. Records first (the part.yml contract), hard asserts last. Needs c1 in the same run.
+# Restart probe of every PATCH (c7_step.yml): build_profile.yml assembles the profile (D-05); on the node the clock is read
+# (date +%s.%N), then xvpn_spike_stream.py port-ready --wait-drop polls 127.0.0.1:443 as a transient unit while patch-profile
+# runs; afterwards `podman logs --timestamps --since` of remnanode feeds `xvpn_spike_stream.py logscan --not-before` (RFC3339 to
+# epoch in the unit-tested helper, lines before the PATCH are dropped). Restart time is measured to an observed restart: the
+# log line of the restart (t_restart_logged, the first Detected-changes line) and the observed port drop, both on the node
+# clock; restart_seconds_logged_to_ready is the difference of the two. Panel-VM times are secondary numbers.
+- name: Spike c7 | the fixed log lines, the node and the tools
+  ansible.builtin.set_fact:
+    xvpn_c7_match_restart: Detected changes in Xray Core base configuration
+    xvpn_c7_match_noop: Xray Core configuration is up-to-date - no restart required
+    xvpn_c7_node: "{{ groups['remnawave_nodes'][0] }}"
+    xvpn_c7_cli: >-
+      python3 -I {{ xvpn_spike_helper_dir }}/xvpn_spike_panel.py --token-file /var/lib/xvpn/rw-panel/secrets/api-token
+
+# Step 0: the client key comes from c1.json of the same run (measurements.email_key).
+- name: Spike c7 | look for c1.json of this run
+  ansible.builtin.stat:
+    path: "{{ xvpn_spike_results_dir }}/c1.json"
+  register: xvpn_c7_c1_stat
+
+- name: Spike c7 | harness check, c1 ran in this run
+  ansible.builtin.assert:
+    that:
+      - xvpn_c7_c1_stat.stat.exists
+    fail_msg: "c7 needs c1 in the same run (dispatch parts=c1,c7)"
+    quiet: true
+
+- name: Spike c7 | read c1.json
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/c1.json"
+  register: xvpn_c7_c1_raw
+
+- name: Spike c7 | take the client key of c1
+  ansible.builtin.set_fact:
+    xvpn_c7_key_kind: "{{ ((xvpn_c7_c1_raw.content | b64decode | from_json).measurements | default({})).email_key | default('other') }}"
+
+- name: Spike c7 | harness check, the key form is known
+  ansible.builtin.assert:
+    that:
+      - xvpn_c7_key_kind in ['id', 'username']
+    fail_msg: "client key unresolved ({{ xvpn_c7_key_kind }}), see plan 01 checkpoint"
+    quiet: true
+
+- name: Spike c7 | record the client key
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'measurements': {'client_key': xvpn_c7_key_kind}}, recursive=true) }}
+
+# Step 1: fixtures, users, client roles.
+- name: Spike c7 | node fixtures (the stream server joins the LAN namespace)
+  ansible.builtin.include_tasks: fixtures_node.yml
+  vars:
+    xvpn_spike_dns_ttl: 0
+    xvpn_spike_dns_cacheleg_phase: prime
+
+- name: Spike c7 | look up the squads
+  ansible.builtin.command:
+    cmd: "{{ xvpn_c7_cli }} call --method GET --path /api/internal-squads --out {{ xvpn_spike_results_dir }}/private/squads-c7.json"
+  changed_when: false
+  no_log: true
+
+- name: Spike c7 | read the squads
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/squads-c7.json"
+  register: xvpn_c7_squads_raw
+  no_log: true
+
+# Indexes: 0 is member A (spkc7a), 1 to 3 are the three non-members N, O, P that fill lan-b.
+- name: Spike c7 | create the four users
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_c7_cli }} create-users --count 4 --prefix spkc7{{ now(utc=true, fmt='%d%H%M%S') }}
+      --squad-uuid {{ (xvpn_c7_squads_raw.content | b64decode | from_json).body.response.internalSquads
+                      | selectattr('name', 'equalto', 'Default-Squad') | map(attribute='uuid') | first }}
+      --out {{ xvpn_spike_results_dir }}/private/users-c7.json
+  changed_when: true
+  no_log: true
+
+- name: Spike c7 | read the users
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/users-c7.json"
+  register: xvpn_c7_users_raw
+  no_log: true
+
+# Only the keys in the form c1 confirmed are kept in facts: the user file holds the vless uuids.
+- name: Spike c7 | the user keys
+  ansible.builtin.set_fact:
+    xvpn_c7_keys: >-
+      {{ xvpn_c7_users | map(attribute='id' if xvpn_c7_key_kind == 'id' else 'username') | map('string') | list }}
+  vars:
+    xvpn_c7_users: "{{ xvpn_c7_users_raw.content | b64decode | from_json }}"
+  no_log: true
+
+# c3_apply.yml (plan 04) is reused for the baseline and the restore; it reads these facts.
+- name: Spike c7 | the facts that c3_apply.yml reads
+  ansible.builtin.set_fact:
+    xvpn_c3_cli: "{{ xvpn_c7_cli }}"
+    xvpn_c3_roles:
+      member-a: {port: 10821}
+      nonmember: {port: 10822}
+
+- name: Spike c7 | start the client with the two roles
+  ansible.builtin.include_tasks: client.yml
+  vars:
+    xvpn_spike_client_roles:
+      - {name: member-a, port: 10821, user_file: "{{ xvpn_spike_results_dir }}/private/users-c7.json", index: 0}
+      - {name: nonmember, port: 10822, user_file: "{{ xvpn_spike_results_dir }}/private/users-c7.json", index: 1}
+
+- name: Spike c7 | the squads of the baseline and of the user-only change
+  ansible.builtin.set_fact:
+    xvpn_c7_squads_base:
+      - {name: lan-a, cidrs: ["10.77.0.0/24"], users: ["{{ xvpn_c7_keys[0] }}"]}
+      - {name: lan-b, cidrs: ["10.78.0.0/24"], users: []}
+    xvpn_c7_squads_users:
+      - {name: lan-a, cidrs: ["10.77.0.0/24"], users: ["{{ xvpn_c7_keys[0] }}"]}
+      - {name: lan-b, cidrs: ["10.78.0.0/24"], users: ["{{ xvpn_c7_keys[1] }}", "{{ xvpn_c7_keys[2] }}", "{{ xvpn_c7_keys[3] }}"]}
+  no_log: true
+
+- name: Spike c7 | read the stored profile
+  ansible.builtin.command:
+    cmd: "{{ xvpn_c7_cli }} get-profile --name {{ xvpn_spike_profile_name }} --out {{ xvpn_spike_results_dir }}/private/profile-base-c7.json"
+  changed_when: false
+  no_log: true
+
+- name: Spike c7 | load the stored profile
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/profile-base-c7.json"
+  register: xvpn_c7_base_raw
+  no_log: true
+
+- name: Spike c7 | keep the profile uuid and the stored config
+  ansible.builtin.set_fact:
+    xvpn_c7_profile_uuid: "{{ (xvpn_c7_base_raw.content | b64decode | from_json).uuid }}"
+    xvpn_c7_base_cfg: "{{ (xvpn_c7_base_raw.content | b64decode | from_json).config }}"
+  no_log: true
+
+- name: Spike c7 | share the profile facts with c3_apply.yml
+  ansible.builtin.set_fact:
+    xvpn_c3_profile_uuid: "{{ xvpn_c7_profile_uuid }}"
+    xvpn_c3_base_cfg: "{{ xvpn_c7_base_cfg }}"
+  no_log: true
+
+- name: Spike c7 | write the config of the stored profile for the restore
+  ansible.builtin.copy:
+    content: "{{ xvpn_c7_base_cfg | to_nice_json }}\n"
+    dest: "{{ xvpn_spike_results_dir }}/private/config-base-c7.json"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+# Steps 1 to 6 run in a block: the stored profile is restored and the client and the meter stopped even when one fails.
+- name: Spike c7 | measurements
+  block:
+    # Step 1 (end): the baseline per-squad profile, lan-a with the key of A, lan-b empty; wait until member A is served.
+    - name: Spike c7 | PATCH the baseline profile
+      ansible.builtin.include_tasks: c3_apply.yml
+      vars:
+        xvpn_c3_ap: {name: c7base, squads: "{{ xvpn_c7_squads_base }}", extra: [], mut: [], cache_off: false}
+
+    # Step 3: the same file again, no restart expected (RESEARCH A9).
+    - name: Spike c7 | identical PATCH with the restart probe
+      ansible.builtin.include_tasks: c7_step.yml
+      vars:
+        xvpn_c7_st: {name: ident, squads: "{{ xvpn_c7_squads_base }}", mut: []}
+
+    - name: Spike c7 | record the identical PATCH
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({
+               'asserts': {'identical_patch_no_restart': xvpn_c7_st_out.no_restart_logged and not xvpn_c7_st_out.restart_logged},
+               'measurements': {'identical_patch': xvpn_c7_st_out}}, recursive=true) }}
+
+    # Step 4: the user-only change with the tear meter on the Panel VM (client path of member A, Vision included).
+    - name: Spike c7 | clear an earlier meter unit
+      ansible.builtin.command:
+        argv: [systemctl, "{{ item }}", xvpn-c7-meter]
+      loop: [stop, reset-failed]
+      changed_when: false
+      failed_when: false
+
+    - name: Spike c7 | clear an earlier meter output
+      ansible.builtin.file:
+        path: /var/lib/xvpn-spike/c7-meter.json
+        state: absent
+
+    - name: Spike c7 | start the tear meter
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - --unit
+          - xvpn-c7-meter
+          - python3
+          - -I
+          - "{{ xvpn_spike_helper_dir }}/xvpn_spike_stream.py"
+          - meter
+          - --socks
+          - "127.0.0.1:10821"
+          - --target
+          - "10.77.0.2:18100"
+          - --duration
+          - "75"
+          - --out
+          - /var/lib/xvpn-spike/c7-meter.json
+      changed_when: true
+
+    - name: Spike c7 | let the stream establish
+      ansible.builtin.pause:
+        seconds: 3
+
+    - name: Spike c7 | user-only PATCH (lan-b gets three users) with the restart probe
+      ansible.builtin.include_tasks: c7_step.yml
+      vars:
+        xvpn_c7_st: {name: useronly, squads: "{{ xvpn_c7_squads_users }}", mut: []}
+
+    - name: Spike c7 | record the user-only PATCH
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({
+               'asserts': {'user_only_patch_restarts': xvpn_c7_st_out.restart_logged},
+               'measurements': {'restart': xvpn_c7_st_out}}, recursive=true) }}
+        xvpn_c7_lanb_before: "{{ xvpn_c7_st_lanb }}"
+
+    - name: Spike c7 | the restart without a visible port gap is a note
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'notes': xvpn_spike_result.notes + [
+               'user-only step: Xray restarted (log line) without a listener gap at 100 ms resolution; the log timestamp is the evidence']}) }}
+      when: xvpn_c7_st_out.restart_logged and not xvpn_c7_st_out.port_dropped
+
+    # The meter output: a missing file is recorded, not guessed; it fails the part only at the hard asserts.
+    - name: Spike c7 | read the meter output
+      block:
+        - name: Spike c7 | wait for the meter to finish
+          ansible.builtin.wait_for:
+            path: /var/lib/xvpn-spike/c7-meter.json
+            state: present
+            timeout: 150
+
+        - name: Spike c7 | slurp the meter output
+          ansible.builtin.slurp:
+            src: /var/lib/xvpn-spike/c7-meter.json
+          register: xvpn_c7_meter_raw
+
+        - name: Spike c7 | record the tear
+          ansible.builtin.set_fact:
+            xvpn_spike_result: >-
+              {{ xvpn_spike_result | combine({
+                   'asserts': {'meter_output_present': true},
+                   'measurements': {
+                     'gap_ms': mj.gap_ms, 'gap_ms_lower_bound': mj.gap_ms_lower_bound, 'torn': mj.torn,
+                     'still_down': mj.still_down, 'reconnect_attempts': mj.reconnect_attempts,
+                     'meter_ever_streamed': mj.ever_streamed}}, recursive=true) }}
+          vars:
+            mj: "{{ xvpn_c7_meter_raw.content | b64decode | from_json }}"
+      rescue:
+        - name: Spike c7 | the meter unit result
+          ansible.builtin.command:
+            argv: [systemctl, show, -p, "Result,ExecMainStatus", xvpn-c7-meter]
+          register: xvpn_c7_meter_unit
+          changed_when: false
+          failed_when: false
+
+        - name: Spike c7 | record the missing meter output
+          ansible.builtin.set_fact:
+            xvpn_spike_result: >-
+              {{ xvpn_spike_result | combine({
+                   'asserts': {'meter_output_present': false},
+                   'measurements': {'gap_ms': none, 'torn': none},
+                   'notes': xvpn_spike_result.notes + ['meter output missing: ' ~ (xvpn_c7_meter_unit.stdout_lines | default([]) | join(' '))]},
+                   recursive=true) }}
+
+    # Step 5: a permutation of lan-b (same set, other order); build_profile.yml shuffles only with two or more entries.
+    # c7_step.yml records asserts.permutation_order_differs before the PATCH goes out (harness check, asserted last).
+    - name: Spike c7 | permutation PATCH with the restart probe
+      ansible.builtin.include_tasks: c7_step.yml
+      vars:
+        xvpn_c7_st:
+          name: permute
+          squads: "{{ xvpn_c7_squads_users }}"
+          mut: ["shuffle:lan-b"]
+          prev_lanb: "{{ xvpn_c7_lanb_before }}"
+
+    - name: Spike c7 | record the permutation
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({
+               'measurements': {'permutation_restarts': xvpn_c7_st_out.restart_logged, 'permutation_restart': xvpn_c7_st_out}},
+               recursive=true) }}
+
+  always:
+    # Step 6: the stored profile, the meter and the client, best effort so a failed step never leaves the stand modified.
+    - name: Spike c7 | restore the stored profile
+      ansible.builtin.command:
+        cmd: >-
+          {{ xvpn_c7_cli }} patch-profile --uuid {{ xvpn_c7_profile_uuid }}
+          --config-file {{ xvpn_spike_results_dir }}/private/config-base-c7.json
+          --timing-out {{ xvpn_spike_results_dir }}/c7-patch-restore.json
+      changed_when: true
+      failed_when: false
+      no_log: true
+
+    - name: Spike c7 | stop the meter and the client
+      ansible.builtin.command:
+        argv: [systemctl, stop, xvpn-c7-meter, xvpn-spike-client]
+      changed_when: false
+      failed_when: false
+
+# Step 7: hard asserts, last. A tear that was not measured is re-dispatched, not interpreted.
+- name: Spike c7 | assert the identical PATCH did not restart (DSGN-03)
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.identical_patch_no_restart
+    fail_msg: "an identical profile PATCH did not log '{{ xvpn_c7_match_noop }}' or restarted Xray (see measurements.identical_patch of c7.json)"
+    quiet: true
+
+- name: Spike c7 | assert the user-only PATCH restarted Xray (DSGN-03)
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.user_only_patch_restarts
+    fail_msg: "a user-list-only PATCH did not log '{{ xvpn_c7_match_restart }}' (see measurements.restart of c7.json)"
+    quiet: true
+
+- name: Spike c7 | assert the harness checks
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.permutation_order_differs
+      - xvpn_spike_result.asserts.meter_output_present
+    fail_msg: "harness: the permutation did not change the order, or the meter output is missing (see asserts and notes of c7.json)"
+    quiet: true
