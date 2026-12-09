@@ -1,0 +1,43 @@
+---
+# One Panel API call of part c10 through the stand helper (plan 06-07). Input: xvpn_c10_c with name, method, path,
+# token (admin: admin JWT with the browser client-type header; sync: the scoped token, no header) and an optional body
+# (dict). Output: fact xvpn_c10_res[name] = {status, body}. The answer stays in private/ on the VM (user records carry
+# vless uuids); callers copy only numbers, booleans and key names into the result record.
+- name: Spike c10 call | write the body of {{ xvpn_c10_c.name }}
+  ansible.builtin.copy:
+    content: "{{ xvpn_c10_c.body | to_json }}"
+    dest: "{{ xvpn_spike_results_dir }}/private/c10-{{ xvpn_c10_c.name }}-body.json"
+    owner: root
+    group: root
+    mode: "0600"
+  when: xvpn_c10_c.body is defined
+  no_log: true
+
+- name: Spike c10 call | send {{ xvpn_c10_c.name }}
+  ansible.builtin.command:
+    argv: "{{ xvpn_c10_argv }}"
+  vars:
+    xvpn_c10_tokenfile: "{{ xvpn_spike_results_dir }}/private/{{ 'admin-jwt' if xvpn_c10_c.token == 'admin' else 'sync-token' }}"
+    xvpn_c10_argv: >-
+      {{ ['python3', '-I', xvpn_spike_helper_dir ~ '/xvpn_spike_panel.py', '--token-file', xvpn_c10_tokenfile,
+          'call', '--method', xvpn_c10_c.method, '--path', xvpn_c10_c.path,
+          '--out', xvpn_spike_results_dir ~ '/private/c10-' ~ xvpn_c10_c.name ~ '.json']
+         + (['--body-file', xvpn_spike_results_dir ~ '/private/c10-' ~ xvpn_c10_c.name ~ '-body.json'] if xvpn_c10_c.body is defined else [])
+         + (['--header-browser'] if xvpn_c10_c.token == 'admin' else []) }}
+  changed_when: true
+  no_log: true
+
+- name: Spike c10 call | read the answer of {{ xvpn_c10_c.name }}
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/c10-{{ xvpn_c10_c.name }}.json"
+  register: xvpn_c10_raw
+  no_log: true
+
+- name: Spike c10 call | keep status and body of {{ xvpn_c10_c.name }}
+  ansible.builtin.set_fact:
+    xvpn_c10_res: >-
+      {{ xvpn_c10_res | default({}) | combine({xvpn_c10_c.name: {'status': xvpn_c10_ans.status | int,
+         'body': xvpn_c10_ans.body | default({})}}) }}
+  vars:
+    xvpn_c10_ans: "{{ xvpn_c10_raw.content | b64decode | from_json }}"
+  no_log: true

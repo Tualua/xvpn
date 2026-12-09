@@ -1,0 +1,458 @@
+---
+# Part c10 (DSGN-04, token half): the scope strings of Panel 3.4.11, a minimal sync token and the replay of every call of
+# the AD sync with it, two negatives, the users-list endpoint shape for Phase 8, and the description/tag questions.
+# Records first, hard asserts last (part.yml contract). The expected scope set is never corrected here (D-07): a string
+# absent from the live catalog or a refused token is a decision for the user. Calls go through c10_call.yml; every answer
+# stays in private/ on the VM, the result record gets only numbers, booleans and key names.
+- name: Spike c10 | stand constants
+  ansible.builtin.set_fact:
+    xvpn_c10_epoch: "{{ lookup('ansible.builtin.pipe', 'date -u +%s') }}"
+    xvpn_c10_suffix: "{{ now(utc=true, fmt='%d%H%M%S') }}"
+    xvpn_c10_expire: "{{ lookup('ansible.builtin.pipe', 'date -u -d \"+1 day\" +%Y-%m-%dT%H:%M:%S.000Z') }}"
+    xvpn_c10_expected:
+      - {scope: "users:*", key: users_all}
+      - {scope: "internal-squads:read", key: internal_squads_read}
+      - {scope: "config-profiles:read", key: config_profiles_read}
+      - {scope: "config-profiles:write", key: config_profiles_write}
+    xvpn_c10_res: {}
+
+# Step 1: admin login. The password goes from the secrets file to a 0600 file, the helper reads files only.
+- name: Spike c10 | private directory
+  ansible.builtin.file:
+    path: "{{ xvpn_spike_results_dir }}/private"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Spike c10 | read the panel secrets
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_panel_secrets_file }}"
+  register: xvpn_c10_secrets_raw
+  no_log: true
+
+- name: Spike c10 | write the admin password file
+  ansible.builtin.copy:
+    content: "{{ (xvpn_c10_secrets_raw.content | b64decode | from_yaml).admin_password }}\n"
+    dest: "{{ xvpn_spike_results_dir }}/private/admin-password"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Spike c10 | log in as the admin
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - "{{ xvpn_spike_helper_dir }}/xvpn_spike_panel.py"
+      - login
+      - --username
+      - "{{ xvpn_spike_panel_admin_username }}"
+      - --password-file
+      - "{{ xvpn_spike_results_dir }}/private/admin-password"
+      - --out
+      - "{{ xvpn_spike_results_dir }}/private/admin-jwt"
+  changed_when: true
+  no_log: true
+
+# Step 2: the live scope catalog.
+- name: Spike c10 | read the scope catalog
+  ansible.builtin.include_tasks: c10_call.yml
+  vars:
+    xvpn_c10_c: {name: scopes, method: GET, path: /api/tokens/scopes, token: admin}
+
+- name: Spike c10 | harness check, the catalog was read
+  ansible.builtin.assert:
+    that:
+      - xvpn_c10_res.scopes.status == 200
+      - xvpn_c10_catalog_resources | length > 0
+    fail_msg: "harness: GET /api/tokens/scopes answered {{ xvpn_c10_res.scopes.status }} or has no resources list"
+    quiet: true
+  vars:
+    xvpn_c10_catalog_resources: "{{ ((xvpn_c10_res.scopes.body | default({})).response | default({})).resources | default([]) }}"
+
+- name: Spike c10 | build the catalog strings and the non-secret extract
+  ansible.builtin.set_fact:
+    xvpn_c10_catalog_strings: >-
+      {%- set out = [] -%}
+      {%- for r in xvpn_c10_resources -%}
+      {%- set _ = out.append(r.resource ~ ':*') -%}
+      {%- for s in (r.resourceScopes | default([])) if s is string -%}
+      {%- set _ = out.append(s if ':' in s else r.resource ~ ':' ~ s) -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out | unique | list }}
+    xvpn_c10_extract: >-
+      {{ {'wildcard': xvpn_c10_resp.wildcard | default('*'),
+          'resources': xvpn_c10_resources | map('combine', {}) | list} }}
+  vars:
+    xvpn_c10_resp: "{{ xvpn_c10_res.scopes.body.response }}"
+    xvpn_c10_resources: "{{ xvpn_c10_resp.resources }}"
+  no_log: true
+
+- name: Spike c10 | write c10-scopes.json (resource and scope strings, endpoint key/method/path only)
+  ansible.builtin.copy:
+    content: "{{ xvpn_c10_doc | to_nice_json }}\n"
+    dest: "{{ xvpn_spike_results_dir }}/c10-scopes.json"
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    xvpn_c10_doc:
+      wildcard: "{{ xvpn_c10_extract.wildcard }}"
+      resources: >-
+        {%- set out = [] -%}
+        {%- for r in xvpn_c10_extract.resources -%}
+        {%- set eps = [] -%}
+        {%- for e in (r.endpoints | default([])) -%}
+        {%- set _ = eps.append({'key': e.key | default(''), 'kind': e.kind | default(''), 'method': e.method | default(''), 'path': e.path | default('')}) -%}
+        {%- endfor -%}
+        {%- set _ = out.append({'resource': r.resource, 'resourceScopes': r.resourceScopes | default([]), 'endpoints': eps}) -%}
+        {%- endfor -%}
+        {{ out }}
+
+- name: Spike c10 | record the catalog and the scope strings
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({
+           'measurements': xvpn_spike_result.measurements | combine(xvpn_c10_cat_measured),
+           'asserts': xvpn_spike_result.asserts | combine(xvpn_c10_cat_asserted),
+           'notes': xvpn_spike_result.notes + xvpn_c10_cat_notes}) }}
+  vars:
+    xvpn_c10_absent: "{{ xvpn_c10_expected | rejectattr('scope', 'in', xvpn_c10_catalog_strings) | list }}"
+    xvpn_c10_cat_measured:
+      scopes_catalog_count: "{{ xvpn_c10_catalog_strings | length }}"
+    xvpn_c10_cat_asserted: >-
+      {%- set out = {} -%}
+      {%- for e in xvpn_c10_expected -%}
+      {%- set _ = out.update({'scope_' ~ e.key ~ '_listed': e.scope in xvpn_c10_catalog_strings}) -%}
+      {%- endfor -%}
+      {{ out }}
+    xvpn_c10_cat_notes: >-
+      {{ ['catalog resource scopes sample: ' ~ (xvpn_c10_extract.resources | first).resourceScopes | default([]) | to_json]
+         + (['absent from the catalog (decision input only, nothing substituted): ' ~ (xvpn_c10_absent | map(attribute='scope') | join(', '))]
+            if xvpn_c10_absent | length > 0 else []) }}
+  no_log: true
+
+- name: Spike c10 | record the candidates of the absent strings (only when one is absent)
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'measurements': xvpn_spike_result.measurements | combine({'scope_candidates': xvpn_c10_cands})}) }}
+  vars:
+    xvpn_c10_absent: "{{ xvpn_c10_expected | rejectattr('scope', 'in', xvpn_c10_catalog_strings) | list }}"
+    xvpn_c10_absent_res: "{{ xvpn_c10_absent | map(attribute='scope') | map('regex_replace', ':.*$', '') | unique | list }}"
+    xvpn_c10_cands: >-
+      {%- set out = {} -%}
+      {%- for r in xvpn_c10_extract.resources if r.resource in xvpn_c10_absent_res -%}
+      {%- set _ = out.update({r.resource: r.resourceScopes | default([])}) -%}
+      {%- endfor -%}
+      {{ out }}
+  when: (xvpn_c10_expected | rejectattr('scope', 'in', xvpn_c10_catalog_strings) | list | length) > 0
+  no_log: true
+
+# Step 3: the sync token with the expected set, unchanged.
+- name: Spike c10 | create the sync token
+  ansible.builtin.include_tasks: c10_call.yml
+  vars:
+    xvpn_c10_c:
+      name: token-create
+      method: POST
+      path: /api/tokens
+      token: admin
+      body:
+        name: "xvpn-spike-sync-{{ xvpn_c10_epoch }}"
+        expiresInDays: 1
+        scopes: "{{ xvpn_c10_expected | map(attribute='scope') | list }}"
+
+- name: Spike c10 | find the token string of the answer
+  ansible.builtin.set_fact:
+    xvpn_c10_token: "{{ xvpn_c10_tok_resp.token | default(xvpn_c10_tok_resp.accessToken | default(xvpn_c10_tok_resp.apiToken | default(''))) }}"
+    xvpn_c10_token_created: "{{ xvpn_c10_res['token-create'].status in range(200, 300) }}"
+  vars:
+    xvpn_c10_tok_resp: "{{ (xvpn_c10_res['token-create'].body | default({})).response | default({}) }}"
+  no_log: true
+
+- name: Spike c10 | save the sync token
+  ansible.builtin.copy:
+    content: "{{ xvpn_c10_token }}\n"
+    dest: "{{ xvpn_spike_results_dir }}/private/sync-token"
+    owner: root
+    group: root
+    mode: "0600"
+  when: xvpn_c10_token_created | bool and xvpn_c10_token | length > 0
+  no_log: true
+
+- name: Spike c10 | note the answer keys when no token string was found
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'notes': xvpn_spike_result.notes
+           + ['token answer response keys: ' ~ (((xvpn_c10_res['token-create'].body | default({})).response | default({})) | list | sort | join(','))]}) }}
+  when: xvpn_c10_token_created | bool and xvpn_c10_token | length == 0
+  no_log: true
+
+- name: Spike c10 | usable sync token
+  ansible.builtin.set_fact:
+    xvpn_c10_sync_ok: "{{ xvpn_c10_token_created | bool and xvpn_c10_token | length > 0 }}"
+
+# Step 4: the replay. Skipped (all keys false) when no token exists.
+- name: Spike c10 | replay with the sync token
+  when: xvpn_c10_sync_ok | bool
+  block:
+    - name: Spike c10 | scoped squads list
+      ansible.builtin.include_tasks: c10_call.yml
+      vars:
+        xvpn_c10_c: {name: squads, method: GET, path: /api/internal-squads, token: sync}
+
+    # A refused scoped list must not stop the rest of the replay: the squad lookup then uses the admin JWT.
+    - name: Spike c10 | squad lookup with the admin JWT as a fallback
+      ansible.builtin.include_tasks: c10_call.yml
+      vars:
+        xvpn_c10_c: {name: squads-admin, method: GET, path: /api/internal-squads, token: admin}
+      when: xvpn_c10_res.squads.status not in range(200, 300)
+
+    - name: Spike c10 | scoped profiles list
+      ansible.builtin.include_tasks: c10_call.yml
+      vars:
+        xvpn_c10_c: {name: profiles, method: GET, path: /api/config-profiles, token: sync}
+
+    - name: Spike c10 | profile lookup with the admin JWT as a fallback
+      ansible.builtin.include_tasks: c10_call.yml
+      vars:
+        xvpn_c10_c: {name: profiles-admin, method: GET, path: /api/config-profiles, token: admin}
+      when: xvpn_c10_res.profiles.status not in range(200, 300)
+
+    - name: Spike c10 | pick the squad and the stored profile
+      ansible.builtin.set_fact:
+        xvpn_c10_squad: >-
+          {{ ((xvpn_c10_sq_body.response | default({})).internalSquads | default([]))
+             | selectattr('name', 'equalto', 'Default-Squad') | map(attribute='uuid') | first | default('') }}
+        xvpn_c10_profile: >-
+          {{ ((xvpn_c10_pr_body.response | default({})).configProfiles | default([]))
+             | selectattr('name', 'equalto', xvpn_spike_profile_name) | first | default({}) }}
+      vars:
+        xvpn_c10_sq_body: "{{ (xvpn_c10_res.squads if xvpn_c10_res.squads.status in range(200, 300) else xvpn_c10_res['squads-admin']).body }}"
+        xvpn_c10_pr_body: "{{ (xvpn_c10_res.profiles if xvpn_c10_res.profiles.status in range(200, 300) else xvpn_c10_res['profiles-admin']).body }}"
+      no_log: true
+
+    - name: Spike c10 | create a user with the sync token
+      ansible.builtin.include_tasks: c10_call.yml
+      vars:
+        xvpn_c10_c:
+          name: user-create
+          method: POST
+          path: /api/users
+          token: sync
+          body:
+            username: "spkc10s{{ xvpn_c10_suffix }}"
+            expireAt: "{{ xvpn_c10_expire }}"
+            activeInternalSquads: "{{ [xvpn_c10_squad] if xvpn_c10_squad | length > 0 else [] }}"
+
+    - name: Spike c10 | keep the id of the created user
+      ansible.builtin.set_fact:
+        xvpn_c10_uid: "{{ (((xvpn_c10_res['user-create'].body | default({})).response | default({})).id | default('')) | string }}"
+      no_log: true
+
+    - name: Spike c10 | calls on the created user
+      ansible.builtin.include_tasks: c10_call.yml
+      vars:
+        xvpn_c10_c: "{{ item }}"
+      loop:
+        - {name: user-update, method: PATCH, path: /api/users, token: sync, body: {id: "{{ xvpn_c10_uid | int }}", description: "c10 sync update"}}
+        - {name: user-by-username, method: GET, path: "/api/users/by-username/spkc10s{{ xvpn_c10_suffix }}", token: sync}
+        - {name: user-disable, method: POST, path: "/api/users/{{ xvpn_c10_uid }}/actions/disable", token: sync}
+        - {name: user-enable, method: POST, path: "/api/users/{{ xvpn_c10_uid }}/actions/enable", token: sync}
+      loop_control:
+        label: "{{ item.name }}"
+      when: xvpn_c10_uid | length > 0
+      no_log: true
+
+    - name: Spike c10 | scoped users list shape and profile get
+      ansible.builtin.include_tasks: c10_call.yml
+      vars:
+        xvpn_c10_c: "{{ item }}"
+      loop:
+        - {name: users-list, method: GET, path: "/api/users?start=0&size=1", token: sync}
+        - {name: users-stream, method: GET, path: "/api/users/stream?size=1", token: sync}
+        - {name: profile-get, method: GET, path: "/api/config-profiles/{{ xvpn_c10_profile.uuid | default('none') }}", token: sync}
+      loop_control:
+        label: "{{ item.name }}"
+      no_log: true
+
+    # The stored config goes back unchanged. This PATCH may restart the node; nothing in c10 depends on it.
+    - name: Spike c10 | scoped PATCH of the unchanged profile
+      ansible.builtin.include_tasks: c10_call.yml
+      vars:
+        xvpn_c10_c:
+          name: profile-update
+          method: PATCH
+          path: /api/config-profiles
+          token: sync
+          body: {uuid: "{{ xvpn_c10_profile.uuid }}", config: "{{ xvpn_c10_profile.config }}"}
+      when: xvpn_c10_profile.uuid is defined
+
+    - name: Spike c10 | delete the created user
+      ansible.builtin.include_tasks: c10_call.yml
+      vars:
+        xvpn_c10_c: {name: user-delete, method: DELETE, path: "/api/users/{{ xvpn_c10_uid }}", token: sync}
+      when: xvpn_c10_uid | length > 0
+
+    - name: Spike c10 | negatives and the metadata probe
+      ansible.builtin.include_tasks: c10_call.yml
+      vars:
+        xvpn_c10_c: "{{ item }}"
+      loop:
+        - {name: neg-nodes, method: GET, path: /api/nodes, token: sync}
+        - {name: neg-tokens, method: POST, path: /api/tokens, token: sync, body: {name: "xvpn-spike-neg", expiresInDays: 1, scopes: ["users:*"]}}
+        - {name: metadata, method: GET, path: /api/system/metadata, token: sync}
+      loop_control:
+        label: "{{ item.name }}"
+      no_log: true
+
+# Step 5: description and tag (admin JWT), recorded only.
+- name: Spike c10 | create the description user
+  ansible.builtin.include_tasks: c10_call.yml
+  vars:
+    xvpn_c10_c:
+      name: desc-create
+      method: POST
+      path: /api/users
+      token: admin
+      body:
+        username: "spkc10d{{ xvpn_c10_suffix }}"
+        expireAt: "{{ xvpn_c10_expire }}"
+        tag: AD_SYNC
+        description: "{{ xvpn_c10_marker }}"
+        activeInternalSquads: "{{ [xvpn_c10_dsquad] if xvpn_c10_dsquad | length > 0 else [] }}"
+    xvpn_c10_marker: "ad:guid=123e4567-e89b-12d3-a456-426614174000;off=2026-12-31T23:59:59Z"
+    xvpn_c10_dsquad: "{{ xvpn_c10_squad | default('') }}"
+
+- name: Spike c10 | read the description user back
+  ansible.builtin.include_tasks: c10_call.yml
+  vars:
+    xvpn_c10_c:
+      name: desc-get
+      method: GET
+      path: "/api/users/{{ (((xvpn_c10_res['desc-create'].body | default({})).response | default({})).id | default('0')) | string }}"
+      token: admin
+  when: xvpn_c10_res['desc-create'].status in range(200, 300)
+
+- name: Spike c10 | PATCH a 2000-character description and read it back
+  ansible.builtin.include_tasks: c10_call.yml
+  vars:
+    xvpn_c10_c: "{{ item }}"
+    xvpn_c10_did: "{{ (((xvpn_c10_res['desc-create'].body | default({})).response | default({})).id | default('0')) | string }}"
+  loop:
+    - {name: desc-patch, method: PATCH, path: /api/users, token: admin, body: {id: "{{ xvpn_c10_did | int }}", description: "{{ '0123456789' * 200 }}"}}
+    - {name: desc-get2, method: GET, path: "/api/users/{{ xvpn_c10_did }}", token: admin}
+    - {name: desc-delete, method: DELETE, path: "/api/users/{{ xvpn_c10_did }}", token: admin}
+  loop_control:
+    label: "{{ item.name }}"
+  when: xvpn_c10_res['desc-create'].status in range(200, 300)
+  no_log: true
+
+# Record everything, then assert.
+- name: Spike c10 | record the replay, the list shape and the description answers
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({
+           'measurements': xvpn_spike_result.measurements | combine(xvpn_c10_measured),
+           'asserts': xvpn_spike_result.asserts | combine(xvpn_c10_asserted),
+           'notes': xvpn_spike_result.notes + xvpn_c10_notes}) }}
+  vars:
+    xvpn_c10_ok_map:
+      scoped_users_create_ok: user-create
+      scoped_users_update_ok: user-update
+      scoped_users_by_username_ok: user-by-username
+      scoped_users_disable_ok: user-disable
+      scoped_users_enable_ok: user-enable
+      scoped_users_delete_ok: user-delete
+      scoped_internal_squads_list_ok: squads
+      scoped_config_profiles_list_ok: profiles
+      scoped_config_profiles_get_ok: profile-get
+      scoped_config_profiles_update_ok: profile-update
+    xvpn_c10_ok: >-
+      {%- set out = {} -%}
+      {%- for k, c in xvpn_c10_ok_map.items() -%}
+      {%- set _ = out.update({k: (xvpn_c10_sync_ok | bool) and ((xvpn_c10_res[c] | default({'status': 0})).status in range(200, 300))}) -%}
+      {%- endfor -%}
+      {{ out }}
+    xvpn_c10_st_list: "{{ (xvpn_c10_res['users-list'] | default({'status': 0})).status | int }}"
+    xvpn_c10_st_stream: "{{ (xvpn_c10_res['users-stream'] | default({'status': 0})).status | int }}"
+    xvpn_c10_list_2xx: "{{ xvpn_c10_st_list | int in range(200, 300) }}"
+    xvpn_c10_stream_2xx: "{{ xvpn_c10_st_stream | int in range(200, 300) }}"
+    xvpn_c10_list_resp: "{{ ((xvpn_c10_res['users-list'] | default({})).body | default({})).response | default({}) }}"
+    xvpn_c10_stream_resp: "{{ ((xvpn_c10_res['users-stream'] | default({})).body | default({})).response | default({}) }}"
+    xvpn_c10_endpoint: >-
+      {{ 'both' if (xvpn_c10_list_2xx | bool and xvpn_c10_stream_2xx | bool)
+         else ('list' if xvpn_c10_list_2xx | bool else ('stream' if xvpn_c10_stream_2xx | bool else 'none')) }}
+    xvpn_c10_dget: "{{ (((xvpn_c10_res['desc-get'] | default({})).body | default({})).response | default({})) }}"
+    xvpn_c10_dget2: "{{ (((xvpn_c10_res['desc-get2'] | default({})).body | default({})).response | default({})) }}"
+    xvpn_c10_marker_ok: "{{ (xvpn_c10_dget.description | default('')) == 'ad:guid=123e4567-e89b-12d3-a456-426614174000;off=2026-12-31T23:59:59Z' }}"
+    xvpn_c10_tag_ok: >-
+      {{ (xvpn_c10_res['desc-create'].status | int in range(200, 300)) and (xvpn_c10_dget.tag | default('')) == 'AD_SYNC' }}
+    xvpn_c10_long_ok: "{{ (xvpn_c10_dget2.description | default('')) == ('0123456789' * 200) }}"
+    xvpn_c10_measured:
+      sync_token_name: "xvpn-spike-sync-{{ xvpn_c10_epoch }}"
+      token_create_status: "{{ xvpn_c10_res['token-create'].status | int }}"
+      users_list_status: "{{ xvpn_c10_st_list | int }}"
+      users_stream_status: "{{ xvpn_c10_st_stream | int }}"
+      users_list_endpoint: "{{ xvpn_c10_endpoint }}"
+      users_list_response_keys: "{{ ((xvpn_c10_list_resp | list | sort) if xvpn_c10_list_resp is mapping and xvpn_c10_list_2xx | bool else []) }}"
+      users_stream_response_keys: "{{ ((xvpn_c10_stream_resp | list | sort) if xvpn_c10_stream_resp is mapping and xvpn_c10_stream_2xx | bool else []) }}"
+      system_metadata_status: "{{ (xvpn_c10_res.metadata | default({'status': 0})).status | int }}"
+      nodes_status: "{{ (xvpn_c10_res['neg-nodes'] | default({'status': 0})).status | int }}"
+      tokens_status: "{{ (xvpn_c10_res['neg-tokens'] | default({'status': 0})).status | int }}"
+      description_create_status: "{{ xvpn_c10_res['desc-create'].status | int }}"
+      description_patch_status: "{{ (xvpn_c10_res['desc-patch'] | default({'status': 0})).status | int }}"
+      description_len_after_patch: "{{ xvpn_c10_dget2.description | default('') | length }}"
+    xvpn_c10_asserted: >-
+      {{ xvpn_c10_ok | combine({
+           'sync_token_created': xvpn_c10_sync_ok | bool,
+           'scoped_users_list_ok': (xvpn_c10_sync_ok | bool) and (xvpn_c10_list_2xx | bool or xvpn_c10_stream_2xx | bool),
+           'scoped_nodes_forbidden': (xvpn_c10_sync_ok | bool) and (xvpn_c10_res['neg-nodes'] | default({'status': 0})).status | int == 403,
+           'scoped_tokens_forbidden': (xvpn_c10_sync_ok | bool) and (xvpn_c10_res['neg-tokens'] | default({'status': 0})).status | int == 403,
+           'description_marker_roundtrip': xvpn_c10_marker_ok | bool,
+           'description_2000_roundtrip': xvpn_c10_long_ok | bool,
+           'tag_ad_sync_accepted': xvpn_c10_tag_ok | bool}) }}
+    xvpn_c10_notes: >-
+      {{ (['description checks false: expiry belongs in tag/expireAt (D-07), observed length after PATCH '
+           ~ (xvpn_c10_dget2.description | default('') | length)]
+          if not (xvpn_c10_marker_ok | bool and xvpn_c10_long_ok | bool) else [])
+         + (['users list status ' ~ xvpn_c10_st_list ~ ', stream status ' ~ xvpn_c10_st_stream] if not (xvpn_c10_list_2xx | bool) else [])
+         + (['refused scoped calls: ' ~ (xvpn_c10_ok | dict2items | rejectattr('value') | map(attribute='key') | join(', '))]
+            if (xvpn_c10_sync_ok | bool) and (xvpn_c10_ok | dict2items | rejectattr('value') | list | length) > 0 else []) }}
+  no_log: true
+
+# The hard asserts come last, after every recorded measurement.
+- name: Spike c10 | assert every expected scope string is in the live catalog (D-03)
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts['scope_' ~ item.key ~ '_listed'] | bool
+    fail_msg: "the scope string {{ item.scope }} is not in the live catalog (nothing is substituted, D-07)"
+    quiet: true
+  loop: "{{ xvpn_c10_expected }}"
+  loop_control:
+    label: "{{ item.scope }}"
+
+- name: Spike c10 | assert the sync token works and the negatives are 403
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts[item] | bool
+    fail_msg: "{{ item }} is false: the sync token set is not enough or too much (token create status {{ xvpn_spike_result.measurements.token_create_status }})"
+    quiet: true
+  loop:
+    - sync_token_created
+    - scoped_users_create_ok
+    - scoped_users_update_ok
+    - scoped_users_by_username_ok
+    - scoped_users_disable_ok
+    - scoped_users_enable_ok
+    - scoped_users_delete_ok
+    - scoped_users_list_ok
+    - scoped_internal_squads_list_ok
+    - scoped_config_profiles_list_ok
+    - scoped_config_profiles_get_ok
+    - scoped_config_profiles_update_ok
+    - scoped_nodes_forbidden
+    - scoped_tokens_forbidden
