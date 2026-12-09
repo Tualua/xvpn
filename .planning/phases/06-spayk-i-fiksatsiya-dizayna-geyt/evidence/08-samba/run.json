@@ -1,1 +1,16 @@
-{"attempt":1,"conclusion":"failure","databaseId":48154988754,"headSha":"40e91e9f36ba433af5703d497bb541d7845308fc","url":"https://github.com/Tualua/xvpn/actions/runs/48154988754"}
+[
+  {
+    "attempt": 1,
+    "conclusion": "failure",
+    "databaseId": 48154988754,
+    "headSha": "40e91e9f36ba433af5703d497bb541d7845308fc",
+    "url": "https://github.com/Tualua/xvpn/actions/runs/48154988754"
+  },
+  {
+    "attempt": 1,
+    "conclusion": "failure",
+    "databaseId": 48198729660,
+    "headSha": "65a3cf774c0eabe9b9a1ef8b9fd280ae6a893b8e",
+    "url": "https://github.com/Tualua/xvpn/actions/runs/48198729660"
+  }
+]
