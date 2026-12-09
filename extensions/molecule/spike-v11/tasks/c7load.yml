@@ -1,0 +1,585 @@
+---
+# Part c7load (DSGN-03 load half, plan 06-11): xvpn_spike_load_users (default 1000) real users created through the Panel API
+# (D-12), all of them proven through the chain Panel -> node -> Xray -> LAN, then 5k and 20k synthetic list entries for the
+# PATCH size, PATCH time and restart time (D-11, D-13). Records first (the part.yml contract), hard asserts last. Needs c1 in
+# the same run. Every restart timing is taken exactly as in c7_step.yml (plan 05): node clock only. The synthetic sizes run
+# in c7load_syn.yml, one include per size.
+# Profiles are assembled by build_profile.yml (D-05, through c7_step.yml) with the mutation synthetic:lan-b:{n}; the restart
+# probe of c7_step.yml uses port-ready --wait-drop on the node clock. The client footprint keys client_rss_bytes,
+# client_fd_count and client_fd_limit are recorded after the client start.
+- name: Spike c7load | the constants and the default of the asserts
+  ansible.builtin.set_fact:
+    xvpn_spike_load_create_budget_seconds: "{{ xvpn_spike_load_create_budget_seconds | default(1500) }}"
+    xvpn_c7_match_restart: Detected changes in Xray Core base configuration
+    xvpn_c7_match_noop: Xray Core configuration is up-to-date - no restart required
+    xvpn_c7_node: "{{ groups['remnawave_nodes'][0] }}"
+    xvpn_c7_cli: >-
+      python3 -I {{ xvpn_spike_helper_dir }}/xvpn_spike_panel.py --token-file /var/lib/xvpn/rw-panel/secrets/api-token
+    xvpn_c7l_first_port: 20000
+    xvpn_c7l_last_port: "{{ 20000 + (xvpn_spike_load_users | int) - 1 }}"
+    xvpn_c7l_marker: "http://10.78.0.2:18090/marker"
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'asserts': {
+           'load_1000_created_all': false, 'load_1000_patch_accepted': false, 'load_1000_all_connected': false}}, recursive=true) }}
+
+- name: Spike c7load | the default of the synthetic asserts
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'asserts': {('after_synthetic_' ~ item ~ '_member_a_ok'): false}}, recursive=true) }}
+  loop: "{{ xvpn_spike_synthetic_users }}"
+
+# Step 0: the client key comes from c1.json of the same run (measurements.email_key).
+- name: Spike c7load | look for c1.json of this run
+  ansible.builtin.stat:
+    path: "{{ xvpn_spike_results_dir }}/c1.json"
+  register: xvpn_c7l_c1_stat
+
+- name: Spike c7load | harness check, c1 ran in this run
+  ansible.builtin.assert:
+    that:
+      - xvpn_c7l_c1_stat.stat.exists
+    fail_msg: "c7load needs c1 in the same run (dispatch parts=c1,c7load)"
+    quiet: true
+
+- name: Spike c7load | read c1.json
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/c1.json"
+  register: xvpn_c7l_c1_raw
+
+- name: Spike c7load | take the client key of c1 (measurements.email_key)
+  ansible.builtin.set_fact:
+    xvpn_c7l_key_kind: "{{ ((xvpn_c7l_c1_raw.content | b64decode | from_json).measurements | default({})).email_key | default('other') }}"
+
+- name: Spike c7load | harness check, the key form is known
+  ansible.builtin.assert:
+    that:
+      - xvpn_c7l_key_kind in ['id', 'username']
+    fail_msg: "client key unresolved ({{ xvpn_c7l_key_kind }}), see plan 01 checkpoint"
+    quiet: true
+
+- name: Spike c7load | the key attribute and the synthetic id prefix
+  ansible.builtin.set_fact:
+    xvpn_c7l_key_attr: "{{ xvpn_c7l_key_kind }}"
+    xvpn_c7l_syn_prefix: "{{ '' if xvpn_c7l_key_kind == 'id' else 'spks' }}"
+
+# Step 3a: the D-13 body-limit probe. It reads only the compiled source of the backend container (never its environment, which
+# holds secrets) and runs before the create, so a failed create gate cannot skip it.
+- name: Spike c7load | the uid of the Panel service user
+  ansible.builtin.getent:
+    database: passwd
+    key: rw-panel
+
+- name: Spike c7load | locate the compiled http-pipeline file in the backend container
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - remnawave
+      - sh
+      - -c
+      - "find / -xdev -name 'http-pipeline*.js' ! -path '/proc/*' 2>/dev/null"
+  register: xvpn_c7l_find
+  changed_when: false
+  failed_when: false
+  become: true
+  become_user: rw-panel
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['rw-panel'][1] }}"
+
+- name: Spike c7load | pick the source file
+  ansible.builtin.set_fact:
+    xvpn_c7l_pipe_file: >-
+      {{ (xvpn_c7l_find.stdout_lines | default([]) | reject('search', 'node_modules') | list | first)
+         | default((xvpn_c7l_find.stdout_lines | default([]) | first) | default('', true), true) }}
+
+- name: Spike c7load | read the compiled source
+  ansible.builtin.command:
+    argv: [podman, exec, remnawave, cat, "{{ xvpn_c7l_pipe_file }}"]
+  register: xvpn_c7l_pipe_src
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when: xvpn_c7l_pipe_file | length > 0
+  become: true
+  become_user: rw-panel
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['rw-panel'][1] }}"
+
+- name: Spike c7load | the limit expression and the env names of the source
+  ansible.builtin.set_fact:
+    xvpn_c7l_limit_lines: >-
+      {{ (xvpn_c7l_src_lines | select('search', '(?i)limit') | select('search', '(?i)json')
+          | map('trim') | map('truncate', 300, true, '') | list)[:3] }}
+    xvpn_c7l_env_names: >-
+      {{ xvpn_c7l_src_lines | map('regex_findall', xvpn_c7l_env_re) | flatten
+         | select('search', 'BODY|LIMIT|PAYLOAD|JSON|SIZE') | unique | sort | list }}
+  vars:
+    xvpn_c7l_src_lines: "{{ (xvpn_c7l_pipe_src.stdout_lines | default([])) if xvpn_c7l_pipe_file | length > 0 else [] }}"
+    xvpn_c7l_env_re: |-
+      (?:process\.env\.|(?:config\.get|getOrThrow|get)(?:<[^>(]*>)?\(\s*['"])([A-Z][A-Z0-9_]*)
+
+- name: Spike c7load | record the body-limit probe (D-13)
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({
+           'measurements': {'patch_body_limit_probe': {
+             'ran': true,
+             'limit_source_file': (xvpn_c7l_pipe_file if xvpn_c7l_pipe_file | length > 0 else none),
+             'limit_expression': xvpn_c7l_limit_lines,
+             'env_names': xvpn_c7l_env_names,
+             'env_setting_found': xvpn_c7l_env_found | bool,
+             'http_status': none,
+             'error_code': none}},
+           'notes': xvpn_spike_result.notes + (['body limit probe: http-pipeline file not found'] if xvpn_c7l_pipe_file | length == 0 else [])
+         }, recursive=true) }}
+  vars:
+    xvpn_c7l_env_found: >-
+      {{ (xvpn_c7l_env_names | length > 0)
+         and ((xvpn_c7l_limit_lines | select('search', 'process\\.env|[Cc]onfig|' ~ (xvpn_c7l_env_names | join('|'))) | list | length) > 0) }}
+
+# Step 1: fixtures, member A, the baseline per-squad profile.
+- name: Spike c7load | node fixtures (the stream server joins the LAN namespace)
+  ansible.builtin.include_tasks: fixtures_node.yml
+  vars:
+    xvpn_spike_dns_ttl: 0
+    xvpn_spike_dns_cacheleg_phase: prime
+
+- name: Spike c7load | look up the squads
+  ansible.builtin.command:
+    cmd: "{{ xvpn_c7_cli }} call --method GET --path /api/internal-squads --out {{ xvpn_spike_results_dir }}/private/squads-c7load.json"
+  changed_when: false
+  no_log: true
+
+- name: Spike c7load | read the squads
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/squads-c7load.json"
+  register: xvpn_c7l_squads_raw
+  no_log: true
+
+- name: Spike c7load | the squad uuid
+  ansible.builtin.set_fact:
+    xvpn_c7l_squad_uuid: >-
+      {{ (xvpn_c7l_squads_raw.content | b64decode | from_json).body.response.internalSquads
+         | selectattr('name', 'equalto', 'Default-Squad') | map(attribute='uuid') | first }}
+  no_log: true
+
+- name: Spike c7load | create member A
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_c7_cli }} create-users --count 1 --prefix spkl7a --squad-uuid {{ xvpn_c7l_squad_uuid }}
+      --out {{ xvpn_spike_results_dir }}/private/users-c7load-a.json
+  changed_when: true
+  no_log: true
+
+- name: Spike c7load | read member A
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/users-c7load-a.json"
+  register: xvpn_c7l_a_raw
+  no_log: true
+
+- name: Spike c7load | the key of member A and the squads of the baseline
+  ansible.builtin.set_fact:
+    xvpn_c7l_a_key: "{{ ((xvpn_c7l_a_raw.content | b64decode | from_json)[0][xvpn_c7l_key_attr]) | string }}"
+  no_log: true
+
+- name: Spike c7load | the squads of the baseline
+  ansible.builtin.set_fact:
+    xvpn_c7l_squads_base:
+      - {name: lan-a, cidrs: ["10.77.0.0/24"], users: ["{{ xvpn_c7l_a_key }}"]}
+      - {name: lan-b, cidrs: ["10.78.0.0/24"], users: []}
+  no_log: true
+
+# c3_apply.yml (plan 04) is reused for the baseline and the restore; it reads these facts.
+- name: Spike c7load | the facts that c3_apply.yml reads
+  ansible.builtin.set_fact:
+    xvpn_c3_cli: "{{ xvpn_c7_cli }}"
+    xvpn_c3_roles:
+      member-a: {port: 10831}
+
+- name: Spike c7load | start the client with member A
+  ansible.builtin.include_tasks: client.yml
+  vars:
+    xvpn_spike_client_roles:
+      - {name: member-a, port: 10831, user_file: "{{ xvpn_spike_results_dir }}/private/users-c7load-a.json", index: 0}
+
+- name: Spike c7load | read the stored profile
+  ansible.builtin.command:
+    cmd: "{{ xvpn_c7_cli }} get-profile --name {{ xvpn_spike_profile_name }} --out {{ xvpn_spike_results_dir }}/private/profile-base-c7load.json"
+  changed_when: false
+  no_log: true
+
+- name: Spike c7load | load the stored profile
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/profile-base-c7load.json"
+  register: xvpn_c7l_base_raw
+  no_log: true
+
+- name: Spike c7load | keep the profile uuid and the stored config
+  ansible.builtin.set_fact:
+    xvpn_c7_profile_uuid: "{{ (xvpn_c7l_base_raw.content | b64decode | from_json).uuid }}"
+    xvpn_c7_base_cfg: "{{ (xvpn_c7l_base_raw.content | b64decode | from_json).config }}"
+  no_log: true
+
+- name: Spike c7load | share the profile facts with c3_apply.yml
+  ansible.builtin.set_fact:
+    xvpn_c3_profile_uuid: "{{ xvpn_c7_profile_uuid }}"
+    xvpn_c3_base_cfg: "{{ xvpn_c7_base_cfg }}"
+  no_log: true
+
+- name: Spike c7load | write the config of the stored profile for the restore
+  ansible.builtin.copy:
+    content: "{{ xvpn_c7_base_cfg | to_nice_json }}\n"
+    dest: "{{ xvpn_spike_results_dir }}/private/config-base-c7load.json"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+# Steps 1 to 5 run in a block: the stored profile is restored and the client stopped even when one fails.
+- name: Spike c7load | measurements
+  block:
+    - name: Spike c7load | PATCH the baseline profile
+      ansible.builtin.include_tasks: c3_apply.yml
+      vars:
+        xvpn_c3_ap: {name: c7lbase, squads: "{{ xvpn_c7l_squads_base }}", extra: [], mut: [], cache_off: false}
+
+    # Step 2: the load users (D-12), the created-count gate.
+    - name: Spike c7load | create the load users
+      ansible.builtin.command:
+        cmd: >-
+          {{ xvpn_c7_cli }} create-users --count {{ xvpn_spike_load_users }} --prefix spkl
+          --squad-uuid {{ xvpn_c7l_squad_uuid }}
+          --max-total-seconds {{ xvpn_spike_load_create_budget_seconds }}
+          --out {{ xvpn_spike_results_dir }}/private/users-load.json
+          --timing-out {{ xvpn_spike_results_dir }}/c7load-create-timing.json
+      async: "{{ (xvpn_spike_load_create_budget_seconds | int) + 600 }}"
+      poll: 15
+      changed_when: true
+      no_log: true
+
+    - name: Spike c7load | read the create timing and the user file
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - "{{ xvpn_spike_results_dir }}/c7load-create-timing.json"
+        - "{{ xvpn_spike_results_dir }}/private/users-load.json"
+      loop_control:
+        label: "{{ item | basename }}"
+      register: xvpn_c7l_create_raw
+      no_log: true
+
+    - name: Spike c7load | the created-count gate
+      ansible.builtin.set_fact:
+        xvpn_c7l_created_all: >-
+          {{ (ct.created | int) == (xvpn_spike_load_users | int) and (ct.failed | int) == 0
+             and (xvpn_c7l_users | length) == (xvpn_spike_load_users | int) }}
+        xvpn_c7l_keys: "{{ xvpn_c7l_users | map(attribute=xvpn_c7l_key_attr) | map('string') | list }}"
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({
+               'measurements': {'load_users_create': {
+                 'requested': ct.requested, 'created': ct.created, 'failed': ct.failed, 'http_429': ct.http_429,
+                 'retries': ct.retries, 'http_other_errors': ct.http_other_errors, 'seconds_total': ct.seconds_total,
+                 'budget_exhausted': ct.budget_exhausted, 'first_error_status': ct.first_error_status,
+                 'user_file_length': xvpn_c7l_users | length}}}, recursive=true) }}
+      vars:
+        ct: "{{ xvpn_c7l_create_raw.results[0].content | b64decode | from_json }}"
+        xvpn_c7l_users: "{{ xvpn_c7l_create_raw.results[1].content | b64decode | from_json }}"
+      no_log: true
+
+    - name: Spike c7load | record the created-count assert
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'asserts': {'load_1000_created_all': xvpn_c7l_created_all | bool}}, recursive=true) }}
+
+    - name: Spike c7load | the squads with the load users in lan-b
+      ansible.builtin.set_fact:
+        xvpn_c7l_squads_load:
+          - {name: lan-a, cidrs: ["10.77.0.0/24"], users: ["{{ xvpn_c7l_a_key }}"]}
+          - {name: lan-b, cidrs: ["10.78.0.0/24"], users: "{{ xvpn_c7l_keys }}"}
+      no_log: true
+
+    - name: Spike c7load | note a created-count gate that failed
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'notes': xvpn_spike_result.notes + [
+               'load create gate failed: created ' ~ xvpn_spike_result.measurements.load_users_create.created
+               ~ ' of ' ~ xvpn_spike_result.measurements.load_users_create.requested
+               ~ ', http_429 ' ~ xvpn_spike_result.measurements.load_users_create.http_429
+               ~ ', first error status ' ~ xvpn_spike_result.measurements.load_users_create.first_error_status
+               ~ '; the PATCH and the sweep were skipped']}) }}
+      when: not (xvpn_c7l_created_all | bool)
+
+    # Step 3: the PATCH of the load profile with the restart probe. A refused PATCH is recorded, not fatal.
+    - name: Spike c7load | the load PATCH and the sweep
+      when: xvpn_c7l_created_all | bool
+      block:
+        - name: Spike c7load | PATCH the profile with all load users in lan-b
+          ansible.builtin.include_tasks: c7_step.yml
+          vars:
+            xvpn_c7_st: {name: load1k, squads: "{{ xvpn_c7l_squads_load }}", mut: []}
+            xvpn_spike_bp_synthetic_prefix: "{{ xvpn_c7l_syn_prefix }}"
+        - name: Spike c7load | keep the restart record of the load PATCH
+          ansible.builtin.set_fact:
+            xvpn_c7l_load_out: "{{ xvpn_c7_st_out }}"
+      rescue:
+        - name: Spike c7load | note the failed load PATCH step
+          ansible.builtin.set_fact:
+            xvpn_c7l_load_out: {}
+            xvpn_spike_result: >-
+              {{ xvpn_spike_result | combine({'notes': xvpn_spike_result.notes + [
+                   'load PATCH step failed at task: ' ~ ansible_failed_task.name]}) }}
+
+    - name: Spike c7load | read the timing of the load PATCH
+      ansible.builtin.slurp:
+        src: "{{ xvpn_spike_results_dir }}/c7-patch-load1k.json"
+      register: xvpn_c7l_patch_raw
+      failed_when: false
+      when: xvpn_c7l_created_all | bool
+
+    - name: Spike c7load | the timing of the load PATCH as a fact
+      ansible.builtin.set_fact:
+        xvpn_c7l_pt: "{{ (xvpn_c7l_patch_raw.content | b64decode | from_json) if (xvpn_c7l_patch_raw.content | default('')) | length > 0 else {} }}"
+
+    - name: Spike c7load | record the load PATCH
+      ansible.builtin.set_fact:
+        xvpn_c7l_patch_ok: "{{ (xvpn_c7l_pt.http_status | default(0)) in [200, 201] }}"
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({
+               'asserts': {'load_1000_patch_accepted': (xvpn_c7l_pt.http_status | default(0)) in [200, 201]},
+               'measurements': {
+                 'load_1000': (xvpn_c7l_load_out | default({})) | combine({
+                   'profile_json_bytes': xvpn_spike_bp_stats.profile_json_bytes | default(none),
+                   'patch_body_bytes': xvpn_c7l_pt.body_bytes | default(none),
+                   'patch_seconds': ((xvpn_c7l_pt.t_returned - xvpn_c7l_pt.t_sent) if xvpn_c7l_pt.t_sent is defined else none),
+                   'http_status': xvpn_c7l_pt.http_status | default(none)}),
+                 'patch_body_limit_probe': xvpn_spike_result.measurements.patch_body_limit_probe | combine({
+                   'http_status': xvpn_c7l_pt.http_status | default(none),
+                   'error_code': xvpn_c7l_pt.error_code | default(none)})}},
+             recursive=true) }}
+      when: xvpn_c7l_created_all | bool
+
+    - name: Spike c7load | the load PATCH did not run
+      ansible.builtin.set_fact:
+        xvpn_c7l_patch_ok: false
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'measurements': {'load_1000': {
+               'patch_body_bytes': none, 'patch_seconds': none, 'http_status': none, 'profile_json_bytes': none,
+               't_all_connected_seconds': none, 'last_user_connected': false, 'sweep_ok': 0, 'sweep_failed': none,
+               'sweep_ok_first_pass': none, 'sweep_ok_after_retry': none, 'sweep_batches': none, 'sweep_seconds': none}}},
+             recursive=true) }}
+      when: not (xvpn_c7l_created_all | bool)
+
+    # Step 4: every load user as a client role, the chain wait, the sweep.
+    - name: Spike c7load | the client roles of the load users
+      ansible.builtin.set_fact:
+        xvpn_c7l_roles_json: >-
+          {%- set ns = namespace(r=[{'name': 'member-a', 'port': 10831,
+              'user_file': xvpn_spike_results_dir ~ '/private/users-c7load-a.json', 'index': 0}]) -%}
+          {%- for i in range(xvpn_spike_load_users | int) -%}
+          {%- set _ = ns.r.append({'name': 'u' ~ i, 'port': 20000 + i,
+              'user_file': xvpn_spike_results_dir ~ '/private/users-load.json', 'index': i}) -%}
+          {%- endfor -%}
+          {{ ns.r | to_json }}
+      no_log: true
+      when: xvpn_c7l_created_all | bool
+
+    - name: Spike c7load | start the client with member A and every load user
+      ansible.builtin.include_tasks: client.yml
+      vars:
+        xvpn_spike_client_roles: "{{ xvpn_c7l_roles_json | from_json }}"
+      when: xvpn_c7l_created_all | bool
+
+    - name: Spike c7load | the client footprint
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -o pipefail
+          pid=$(systemctl show -p MainPID --value xvpn-spike-client)
+          rss=$(awk '/VmRSS/ {print $2 * 1024}' /proc/$pid/status)
+          fds=$(ls /proc/$pid/fd | wc -l)
+          lim=$(awk '/Max open files/ {print $4}' /proc/$pid/limits)
+          lp=$(ss -Hltn | awk -v lo={{ xvpn_c7l_first_port }} -v hi={{ xvpn_c7l_last_port }} \
+            '{n = split($4, a, ":"); if ($4 ~ /^127[.]0[.]0[.]1:/ && a[n] >= lo && a[n] <= hi) c++} END {print c + 0}')
+          echo "$rss $fds $lim $lp"
+      register: xvpn_c7l_fp
+      changed_when: false
+      when: xvpn_c7l_created_all | bool
+
+    - name: Spike c7load | record the client footprint
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'measurements': {'load_1000': {
+               'client_rss_bytes': fp[0] | int, 'client_fd_count': fp[1] | int, 'client_fd_limit': fp[2] | int,
+               'client_listen_ports': fp[3] | int}},
+             'notes': xvpn_spike_result.notes + (['client listens on ' ~ fp[3] ~ ' of ' ~ xvpn_spike_load_users
+               ~ ' load ports before the sweep (harness limit of the client)'] if (fp[3] | int) < (xvpn_spike_load_users | int) else [])},
+             recursive=true) }}
+      vars:
+        fp: "{{ xvpn_c7l_fp.stdout | trim | split(' ') }}"
+      when: xvpn_c7l_created_all | bool
+
+    # RESEARCH Pitfall 10: wait for the chain (the last user's gRPC add on the node) before the sweep.
+    - name: Spike c7load | clock before the wait for the last user
+      ansible.builtin.command:
+        argv: [date, +%s.%N]
+      register: xvpn_c7l_wait_t0
+      changed_when: false
+      when: xvpn_c7l_created_all | bool and xvpn_c7l_patch_ok | bool
+
+    - name: Spike c7load | wait until the last created user reaches the LAN host
+      ansible.builtin.command:
+        argv:
+          - curl
+          - -sS
+          - --max-time
+          - "10"
+          - --socks5-hostname
+          - "127.0.0.1:{{ xvpn_c7l_last_port }}"
+          - "{{ xvpn_c7l_marker }}"
+      register: xvpn_c7l_last
+      until: xvpn_c7l_last.rc == 0 and (xvpn_c7l_last.stdout | trim) == 'xvpn-lan-host-ok'
+      retries: 60
+      delay: 5
+      changed_when: false
+      failed_when: false
+      when: xvpn_c7l_created_all | bool and xvpn_c7l_patch_ok | bool
+
+    - name: Spike c7load | clock after the wait
+      ansible.builtin.command:
+        argv: [date, +%s.%N]
+      register: xvpn_c7l_wait_t1
+      changed_when: false
+      when: xvpn_c7l_created_all | bool and xvpn_c7l_patch_ok | bool
+
+    - name: Spike c7load | record the wait for the last user
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'measurements': {'load_1000': {
+               'last_user_connected': last_ok,
+               't_all_connected_seconds': ((xvpn_c7l_wait_t1.stdout | trim | float) - (xvpn_c7l_wait_t0.stdout | trim | float)) if last_ok else none}}},
+             recursive=true) }}
+      vars:
+        last_ok: "{{ xvpn_c7l_last.rc == 0 and (xvpn_c7l_last.stdout | trim) == 'xvpn-lan-host-ok' }}"
+      when: xvpn_c7l_created_all | bool and xvpn_c7l_patch_ok | bool
+
+    - name: Spike c7load | sweep every load port (batches of 100, 16 handshakes at most, one retry of failures)
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - "{{ xvpn_spike_helper_dir }}/xvpn_spike_stream.py"
+          - sweep
+          - --socks-host
+          - 127.0.0.1
+          - --ports
+          - "{{ xvpn_c7l_first_port }}-{{ xvpn_c7l_last_port }}"
+          - --target
+          - 10.78.0.2:18090
+          - --expect
+          - xvpn-lan-host-ok
+          - --concurrency
+          - "16"
+          - --batch-size
+          - "100"
+          - --retry-failed
+          - "1"
+          - --timeout
+          - "10"
+          - --out
+          - "{{ xvpn_spike_results_dir }}/c7load-sweep.json"
+      async: 3000
+      poll: 15
+      changed_when: false
+      when: xvpn_c7l_created_all | bool and xvpn_c7l_patch_ok | bool
+
+    - name: Spike c7load | read the sweep
+      ansible.builtin.slurp:
+        src: "{{ xvpn_spike_results_dir }}/c7load-sweep.json"
+      register: xvpn_c7l_sweep_raw
+      when: xvpn_c7l_created_all | bool and xvpn_c7l_patch_ok | bool
+
+    - name: Spike c7load | record the sweep and the all-connected assert
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({
+               'asserts': {'load_1000_all_connected': (xvpn_c7l_created_all | bool) and (sw.ok | int) == (xvpn_spike_load_users | int)},
+               'measurements': {'load_1000': {
+                 'sweep_ok': sw.ok, 'sweep_failed': sw.failed, 'sweep_ok_first_pass': sw.ok_first_pass,
+                 'sweep_ok_after_retry': sw.ok_after_retry, 'sweep_batches': sw.batches, 'sweep_seconds': sw.seconds,
+                 'sweep_failed_ports_sample': sw.failed_ports}}}, recursive=true) }}
+      vars:
+        sw: "{{ xvpn_c7l_sweep_raw.content | b64decode | from_json }}"
+      when: xvpn_c7l_created_all | bool and xvpn_c7l_patch_ok | bool
+
+    # Step 5: the synthetic sizes, each rebuilt from the step-3 squads (lan-b = load users + n synthetic entries).
+    - name: Spike c7load | synthetic list sizes
+      ansible.builtin.include_tasks: c7load_syn.yml
+      loop: "{{ xvpn_spike_synthetic_users }}"
+      loop_control:
+        loop_var: xvpn_c7l_n
+
+    - name: Spike c7load | the PATCH body limit note derived from the probe and the largest synthetic PATCH
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'measurements': {'patch_body_limit_note':
+               'limit expression: ' ~ (probe.limit_expression | join(' | ') if probe.limit_expression | length > 0 else 'none found')
+               ~ ' (source ' ~ (probe.limit_source_file | default('not found', true)) ~ '); '
+               ~ ('env setting: ' ~ (probe.env_names | join(', ')) if probe.env_setting_found else 'no env setting found') ~ '; '
+               ~ xvpn_c7l_max_n ~ ' PATCH '
+               ~ ('accepted with ' ~ top.patch_body_bytes ~ ' body bytes' if top.patch_accepted
+                  else 'refused, HTTP ' ~ top.http_status ~ ' error code ' ~ top.error_code)}}, recursive=true) }}
+      vars:
+        xvpn_c7l_max_n: "{{ xvpn_spike_synthetic_users | map('int') | max }}"
+        probe: "{{ xvpn_spike_result.measurements.patch_body_limit_probe }}"
+        top: "{{ xvpn_spike_result.measurements['synthetic_' ~ (xvpn_spike_synthetic_users | map('int') | max)] }}"
+      when: xvpn_spike_synthetic_users | length > 0
+
+  always:
+    # Step 6: the stored profile and the client, best effort so a failed step never leaves the stand modified.
+    - name: Spike c7load | restore the stored profile
+      ansible.builtin.command:
+        cmd: >-
+          {{ xvpn_c7_cli }} patch-profile --uuid {{ xvpn_c7_profile_uuid }}
+          --config-file {{ xvpn_spike_results_dir }}/private/config-base-c7load.json
+          --timing-out {{ xvpn_spike_results_dir }}/c7load-patch-restore.json
+      changed_when: true
+      failed_when: false
+      no_log: true
+
+    - name: Spike c7load | stop the client
+      ansible.builtin.command:
+        argv: [systemctl, stop, xvpn-spike-client]
+      changed_when: false
+      failed_when: false
+
+# Step 7: hard asserts, last.
+- name: Spike c7load | assert the load users were all created (D-12)
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.load_1000_created_all
+    fail_msg: "the Panel did not create all {{ xvpn_spike_load_users }} users (see measurements.load_users_create of c7load.json)"
+    quiet: true
+
+- name: Spike c7load | assert the load PATCH was accepted (D-13)
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.load_1000_patch_accepted
+    fail_msg: "the Panel refused the load profile PATCH (see measurements.load_1000 and patch_body_limit_probe of c7load.json)"
+    quiet: true
+
+- name: Spike c7load | assert every load user connects through the chain (D-11, D-12)
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.load_1000_all_connected
+    fail_msg: "not every created user reached the LAN host (see measurements.load_1000.sweep_* of c7load.json)"
+    quiet: true
+
+- name: Spike c7load | assert member A is served after each synthetic restart
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts['after_synthetic_' ~ item ~ '_member_a_ok']
+    fail_msg: "member A does not reach its LAN after the synthetic {{ item }} PATCH (see measurements.synthetic_{{ item }})"
+    quiet: true
+  loop: "{{ xvpn_spike_synthetic_users }}"

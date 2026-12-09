@@ -1,0 +1,79 @@
+---
+# One synthetic size of the c7load part (plan 06-11, D-11/D-13). Input: xvpn_c7l_n (loop var). Reads xvpn_c7l_squads_load and
+# the c7_step.yml facts. The step APPENDS n synthetic entries to lan-b (load users + n); sizes do not stack on each other.
+# A refused PATCH or a failed step is recorded, member A is checked either way (the restarted Xray must still apply rules).
+- name: Spike c7load syn | the PATCH of the synthetic size with the restart probe
+  block:
+    - name: Spike c7load syn | PATCH
+      ansible.builtin.include_tasks: c7_step.yml
+      vars:
+        xvpn_c7_st: {name: "syn{{ xvpn_c7l_n }}", squads: "{{ xvpn_c7l_squads_load }}", mut: ["synthetic:lan-b:{{ xvpn_c7l_n }}"]}
+        xvpn_spike_bp_synthetic_prefix: "{{ xvpn_c7l_syn_prefix }}"
+
+    - name: Spike c7load syn | keep the restart record
+      ansible.builtin.set_fact:
+        xvpn_c7l_syn_out: "{{ xvpn_c7_st_out }}"
+  rescue:
+    - name: Spike c7load syn | note the failed step
+      ansible.builtin.set_fact:
+        xvpn_c7l_syn_out: {}
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'notes': xvpn_spike_result.notes + [
+               'synthetic ' ~ xvpn_c7l_n ~ ' PATCH step failed at task: ' ~ ansible_failed_task.name]}) }}
+
+- name: Spike c7load syn | read the PATCH timing
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/c7-patch-syn{{ xvpn_c7l_n }}.json"
+  register: xvpn_c7l_syn_raw
+  failed_when: false
+
+- name: Spike c7load syn | the PATCH timing as a fact
+  ansible.builtin.set_fact:
+    xvpn_c7l_spt: "{{ (xvpn_c7l_syn_raw.content | b64decode | from_json) if (xvpn_c7l_syn_raw.content | default('')) | length > 0 else {} }}"
+
+- name: Spike c7load syn | clock before the wait for member A
+  ansible.builtin.command:
+    argv: [date, +%s.%N]
+  register: xvpn_c7l_syn_t0
+  changed_when: false
+
+- name: Spike c7load syn | wait until member A reaches its LAN host again
+  ansible.builtin.command:
+    argv:
+      - curl
+      - -sS
+      - --max-time
+      - "10"
+      - --socks5-hostname
+      - "127.0.0.1:10831"
+      - http://10.77.0.2:18090/marker
+  register: xvpn_c7l_syn_a
+  until: xvpn_c7l_syn_a.rc == 0 and (xvpn_c7l_syn_a.stdout | trim) == 'xvpn-lan-host-ok'
+  retries: 24
+  delay: 5
+  changed_when: false
+  failed_when: false
+
+- name: Spike c7load syn | clock after the wait
+  ansible.builtin.command:
+    argv: [date, +%s.%N]
+  register: xvpn_c7l_syn_t1
+  changed_when: false
+
+- name: Spike c7load syn | record the synthetic size
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({
+           'asserts': {('after_synthetic_' ~ xvpn_c7l_n ~ '_member_a_ok'): a_ok},
+           'measurements': {('synthetic_' ~ xvpn_c7l_n): (xvpn_c7l_syn_out | default({})) | combine({
+             'profile_json_bytes': xvpn_spike_bp_stats.profile_json_bytes | default(none),
+             'lan_b_entries': (xvpn_spike_bp_stats.users_total | int) - 1 if xvpn_spike_bp_stats is defined else none,
+             'patch_body_bytes': xvpn_c7l_spt.body_bytes | default(none),
+             'patch_seconds': ((xvpn_c7l_spt.t_returned - xvpn_c7l_spt.t_sent) if xvpn_c7l_spt.t_sent is defined else none),
+             'http_status': xvpn_c7l_spt.http_status | default(none),
+             'error_code': xvpn_c7l_spt.error_code | default(none),
+             'patch_accepted': (xvpn_c7l_spt.http_status | default(0)) in [200, 201],
+             'member_a_wait_seconds': ((xvpn_c7l_syn_t1.stdout | trim | float) - (xvpn_c7l_syn_t0.stdout | trim | float)) if a_ok else none})}},
+         recursive=true) }}
+  vars:
+    a_ok: "{{ xvpn_c7l_syn_a.rc == 0 and (xvpn_c7l_syn_a.stdout | trim) == 'xvpn-lan-host-ok' }}"

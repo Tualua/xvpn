@@ -81,7 +81,7 @@ class PanelClient(object):
             result.update(extra)
         return result
 
-    def request_ex(self, method, path, body=None, extra_headers=None):
+    def request_ex(self, method, path, body=None, extra_headers=None, timeout=30):
         """Return (status, parsed JSON or None, response headers, bytes sent). HTTP errors are returned, not raised.
 
         The body is serialized compactly; connection errors raise PanelError.
@@ -92,7 +92,7 @@ class PanelClient(object):
             headers["Content-Type"] = "application/json"  # a bodiless request with this header is refused by Fastify
         req = urllib.request.Request(self.base_url + path, data=data, method=method.upper(), headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 status, text, resp_headers = resp.status, resp.read().decode("utf-8", "replace"), resp.headers
         except urllib.error.HTTPError as exc:
             status, text, resp_headers = exc.code, exc.read().decode("utf-8", "replace"), exc.headers
@@ -242,11 +242,19 @@ def cmd_patch_profile(client, args):
     with open(args.config_file, "r") as handle:
         config = json.load(handle)
     t_sent = time.time()
-    status, _, _, sent = client.request_ex("PATCH", "/api/config-profiles", {"uuid": args.uuid, "config": config})
+    # A 20k-entry profile takes longer than the default 30 s request timeout to be validated and stored.
+    status, payload, _, sent = client.request_ex(
+        "PATCH", "/api/config-profiles", {"uuid": args.uuid, "config": config}, timeout=300
+    )
     t_returned = time.time()
+    # Only a short code of a refused request is kept (D-13 body limit probe); never the response body.
+    error_code = None
+    if status not in (200, 201) and isinstance(payload, dict):
+        code = payload.get("errorCode", payload.get("code", payload.get("error")))
+        error_code = str(code)[:60] if code is not None else None
     write_private(
         args.timing_out,
-        {"t_sent": t_sent, "t_returned": t_returned, "http_status": status, "body_bytes": sent},
+        {"t_sent": t_sent, "t_returned": t_returned, "http_status": status, "body_bytes": sent, "error_code": error_code},
     )
     return 0
 
