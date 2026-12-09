@@ -1,0 +1,40 @@
+---
+# Bounded wait until the spkd1 client role reaches the LAN-A marker (plan 06-06). Used after the baseline PATCH, after every
+# re-enable and after every remnanode restart. Reads xvpn_spike_enable_wait_seconds (set at the top of secondary.yml, default
+# 180 s: it covers a node reconnect after a remnanode restart plus a profile apply). Output: fact xvpn_sec_w_out
+# {ok, seconds}; seconds is measured on the Panel VM clock from entry to the first positive answer or the timeout.
+# Never fails: callers record the boolean and the hard asserts run last.
+- name: Spike secondary wait | take the start time
+  ansible.builtin.command:
+    argv: [date, +%s.%N]
+  register: xvpn_sec_w_t0
+  changed_when: false
+
+- name: Spike secondary wait | wait until spkd1 reaches the LAN host
+  ansible.builtin.command:
+    argv:
+      - curl
+      - -sS
+      - --max-time
+      - "8"
+      - --socks5-hostname
+      - "127.0.0.1:10841"
+      - http://10.77.0.2:18090/marker
+  register: xvpn_sec_w_curl
+  until: xvpn_sec_w_curl.rc == 0 and (xvpn_sec_w_curl.stdout | trim) == 'xvpn-lan-host-ok'
+  retries: "{{ (xvpn_spike_enable_wait_seconds | int) // 5 }}"
+  delay: 5
+  changed_when: false
+  failed_when: false
+
+- name: Spike secondary wait | take the end time
+  ansible.builtin.command:
+    argv: [date, +%s.%N]
+  register: xvpn_sec_w_t1
+  changed_when: false
+
+- name: Spike secondary wait | record the result
+  ansible.builtin.set_fact:
+    xvpn_sec_w_out:
+      ok: "{{ xvpn_sec_w_curl.rc == 0 and (xvpn_sec_w_curl.stdout | trim) == 'xvpn-lan-host-ok' }}"
+      seconds: "{{ ((xvpn_sec_w_t1.stdout | trim | float) - (xvpn_sec_w_t0.stdout | trim | float)) | round(1) }}"

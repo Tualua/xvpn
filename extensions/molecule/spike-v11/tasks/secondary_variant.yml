@@ -1,0 +1,138 @@
+---
+# One capability variant of the secondary part (plan 06-06). Input xvpn_sec_var: {name} (no_cap or net_admin). Reads the facts
+# xvpn_sec_cli, xvpn_sec_uid (numeric Panel id of spkd1; Panel 3.4.11 users have no uuid). Procedure: a 90 s client stream
+# through spkd1 (meter, Panel VM clock), disable after 10 s with the call timed on both sides, the meter output, one new
+# CONNECT after the disable, enable, bounded wait until spkd1 reaches LAN-A again. The survival numbers are recorded and
+# never asserted; variant_completed is recorded last and only when the stream was observed and the user came back.
+- name: Spike secondary variant | clear an earlier meter unit and output
+  ansible.builtin.command:
+    argv: [systemctl, "{{ item }}", xvpn-sec-meter]
+  loop: [stop, reset-failed]
+  changed_when: false
+  failed_when: false
+
+- name: Spike secondary variant | remove an earlier meter output
+  ansible.builtin.file:
+    path: "/var/lib/xvpn-spike/sec-meter-{{ xvpn_sec_var.name }}.json"
+    state: absent
+
+- name: Spike secondary variant | start the meter through the client of spkd1
+  ansible.builtin.command:
+    argv:
+      - systemd-run
+      - --unit
+      - xvpn-sec-meter
+      - python3
+      - -I
+      - "{{ xvpn_spike_helper_dir }}/xvpn_spike_stream.py"
+      - meter
+      - --socks
+      - "127.0.0.1:10841"
+      - --target
+      - "10.77.0.2:18100"
+      - --duration
+      - "90"
+      - --out
+      - "/var/lib/xvpn-spike/sec-meter-{{ xvpn_sec_var.name }}.json"
+  changed_when: true
+
+- name: Spike secondary variant | let the stream run before the disable
+  ansible.builtin.pause:
+    seconds: 10
+
+# One shell task so that both timestamps and the call sit on the Panel VM clock: line 1 sent, line 2 status JSON, line 3 returned.
+- name: Spike secondary variant | disable the user in the Panel
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: >-
+      set -o pipefail && date +%s.%N &&
+      {{ xvpn_sec_cli }} call --method POST --path /api/users/{{ xvpn_sec_uid }}/actions/disable --status-only &&
+      date +%s.%N
+  register: xvpn_sec_dis
+  changed_when: true
+  no_log: true
+
+- name: Spike secondary variant | the disable call
+  ansible.builtin.set_fact:
+    xvpn_sec_t_sent: "{{ xvpn_sec_dis.stdout_lines[0] | float }}"
+    xvpn_sec_t_ret: "{{ xvpn_sec_dis.stdout_lines[-1] | float }}"
+    xvpn_sec_dis_status: "{{ (xvpn_sec_dis.stdout_lines[1] | from_json).status }}"
+
+- name: Spike secondary variant | harness check, the Panel accepted the disable
+  ansible.builtin.assert:
+    that:
+      - xvpn_sec_dis_status | int in [200, 201]
+    fail_msg: "harness: POST /api/users/<id>/actions/disable answered {{ xvpn_sec_dis_status }}"
+    quiet: true
+
+- name: Spike secondary variant | wait for the meter to finish
+  ansible.builtin.wait_for:
+    path: "/var/lib/xvpn-spike/sec-meter-{{ xvpn_sec_var.name }}.json"
+    state: present
+    timeout: 150
+
+- name: Spike secondary variant | read the meter output
+  ansible.builtin.slurp:
+    src: "/var/lib/xvpn-spike/sec-meter-{{ xvpn_sec_var.name }}.json"
+  register: xvpn_sec_meter_raw
+
+# A new connection of the disabled user (the check that the disable holds), one attempt.
+- name: Spike secondary variant | new CONNECT through the disabled user
+  ansible.builtin.command:
+    argv:
+      - curl
+      - -sS
+      - --max-time
+      - "10"
+      - --socks5-hostname
+      - "127.0.0.1:10841"
+      - http://10.77.0.2:18090/marker
+  register: xvpn_sec_newc
+  changed_when: false
+  failed_when: false
+
+- name: Spike secondary variant | record the survival and the refusal
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({
+           'asserts': {
+             'disabled_new_connect_refused_' ~ xvpn_sec_var.name:
+               not (xvpn_sec_newc.rc == 0 and (xvpn_sec_newc.stdout | trim) == 'xvpn-lan-host-ok')},
+           'measurements': {
+             'disable_live_session_survived_seconds': {xvpn_sec_var.name:
+               ((mj.t_last_byte - (xvpn_sec_t_ret | float)) | round(3)) if mj.t_last_byte is not none else none},
+             'disable_torn': {xvpn_sec_var.name: mj.torn},
+             'disable_stream_outcome': {xvpn_sec_var.name:
+               'survived' if not mj.torn else ('torn_down' if mj.still_down else 'torn_recovered')},
+             'disable_reconnect_attempts': {xvpn_sec_var.name: mj.reconnect_attempts},
+             'disable_gap_ms': {xvpn_sec_var.name: mj.gap_ms},
+             'meter_ever_streamed': {xvpn_sec_var.name: mj.ever_streamed},
+             't_disable_sent': {xvpn_sec_var.name: xvpn_sec_t_sent | float},
+             't_disable_returned': {xvpn_sec_var.name: xvpn_sec_t_ret | float},
+             'disable_call_seconds': {xvpn_sec_var.name: ((xvpn_sec_t_ret | float) - (xvpn_sec_t_sent | float)) | round(3)}}},
+           recursive=true) }}
+  vars:
+    mj: "{{ xvpn_sec_meter_raw.content | b64decode | from_json }}"
+
+- name: Spike secondary variant | enable the user again
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: >-
+      set -o pipefail && {{ xvpn_sec_cli }} call --method POST --path /api/users/{{ xvpn_sec_uid }}/actions/enable --status-only
+  register: xvpn_sec_en
+  changed_when: true
+  no_log: true
+
+- name: Spike secondary variant | wait until spkd1 reaches LAN-A again
+  ansible.builtin.include_tasks: secondary_wait.yml
+
+- name: Spike secondary variant | record the enable
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({
+           'asserts': {'spkd1_positive_after_enable_' ~ xvpn_sec_var.name: xvpn_sec_w_out.ok | bool},
+           'measurements': {
+             'enable_to_positive_seconds': {xvpn_sec_var.name: xvpn_sec_w_out.seconds | float},
+             'variant_completed': {xvpn_sec_var.name:
+               (xvpn_sec_w_out.ok | bool) and (xvpn_spike_result.measurements.meter_ever_streamed[xvpn_sec_var.name] | bool)}}},
+           recursive=true) }}

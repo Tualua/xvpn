@@ -1,0 +1,318 @@
+---
+# Part secondary (DSGN-03, plan 06-06): does a Panel disable end an open VPN session, without and with AddCapability=NET_ADMIN
+# on remnanode. It decides the wording of ADS-04 ("ushedshiy polzovatel srazu otklyuchaetsya"); the survival numbers are recorded,
+# never asserted (D-17: found items go to the batch decision of plan 10). Records first (the part.yml contract), hard asserts
+# last. Needs c1 in the same run (client key form). Helper files: secondary_variant.yml (one capability variant) and
+# secondary_wait.yml (bounded wait until spkd1 reaches LAN-A). The NET_ADMIN drop-in exists only on the ephemeral node VM
+# and is removed in an always section; roles/node/templates/remnanode.container.j2 is never touched (T-06-08).
+- name: Spike secondary | the bounded wait of every re-enable and node reconnect, in seconds
+  ansible.builtin.set_fact:
+    # 180 s covers the node reconnect after a remnanode restart (the net_admin variant restarts it) plus a profile apply.
+    xvpn_spike_enable_wait_seconds: "{{ xvpn_spike_enable_wait_seconds | default(180) }}"
+    xvpn_sec_node: "{{ groups['remnawave_nodes'][0] }}"
+    xvpn_sec_cli: >-
+      python3 -I {{ xvpn_spike_helper_dir }}/xvpn_spike_panel.py --token-file /var/lib/xvpn/rw-panel/secrets/api-token
+
+- name: Spike secondary | record the wait bound
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'measurements': {'enable_wait_seconds': xvpn_spike_enable_wait_seconds | int}}, recursive=true) }}
+
+# Step 0: the client key comes from c1.json of the same run (measurements.email_key).
+- name: Spike secondary | look for c1.json of this run
+  ansible.builtin.stat:
+    path: "{{ xvpn_spike_results_dir }}/c1.json"
+  register: xvpn_sec_c1_stat
+
+- name: Spike secondary | harness check, c1 ran in this run
+  ansible.builtin.assert:
+    that:
+      - xvpn_sec_c1_stat.stat.exists
+    fail_msg: "secondary needs c1 in the same run (dispatch parts=c1,secondary)"
+    quiet: true
+
+- name: Spike secondary | read c1.json
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/c1.json"
+  register: xvpn_sec_c1_raw
+
+- name: Spike secondary | take the client key of c1 (measurements.email_key)
+  ansible.builtin.set_fact:
+    xvpn_sec_key_kind: "{{ ((xvpn_sec_c1_raw.content | b64decode | from_json).measurements | default({})).email_key | default('other') }}"
+
+- name: Spike secondary | harness check, the key form is known
+  ansible.builtin.assert:
+    that:
+      - xvpn_sec_key_kind in ['id', 'username']
+    fail_msg: "client key unresolved ({{ xvpn_sec_key_kind }}), see plan 01 checkpoint"
+    quiet: true
+
+- name: Spike secondary | record the client key
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'measurements': {'client_key': xvpn_sec_key_kind}}, recursive=true) }}
+
+# Step 1: fixtures, the dedicated user spkd1 and its client role.
+- name: Spike secondary | node fixtures (the stream server joins the LAN namespace)
+  ansible.builtin.include_tasks: fixtures_node.yml
+  vars:
+    xvpn_spike_dns_ttl: 0
+    xvpn_spike_dns_cacheleg_phase: prime
+
+- name: Spike secondary | look up the squads
+  ansible.builtin.command:
+    cmd: "{{ xvpn_sec_cli }} call --method GET --path /api/internal-squads --out {{ xvpn_spike_results_dir }}/private/squads-secondary.json"
+  changed_when: false
+  no_log: true
+
+- name: Spike secondary | read the squads
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/squads-secondary.json"
+  register: xvpn_sec_squads_raw
+  no_log: true
+
+- name: Spike secondary | create the dedicated user spkd1
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_sec_cli }} create-users --count 1 --prefix spkd1{{ now(utc=true, fmt='%d%H%M%S') }}
+      --squad-uuid {{ (xvpn_sec_squads_raw.content | b64decode | from_json).body.response.internalSquads
+                      | selectattr('name', 'equalto', 'Default-Squad') | map(attribute='uuid') | first }}
+      --out {{ xvpn_spike_results_dir }}/private/users-secondary.json
+  changed_when: true
+  no_log: true
+
+- name: Spike secondary | read the user
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/users-secondary.json"
+  register: xvpn_sec_users_raw
+  no_log: true
+
+# Only the id and the key in the form c1 confirmed are kept in facts: the user file holds the vless uuid.
+- name: Spike secondary | the user id and key
+  ansible.builtin.set_fact:
+    xvpn_sec_uid: "{{ (xvpn_sec_users_raw.content | b64decode | from_json)[0].id | string }}"
+    xvpn_sec_key: >-
+      {{ (xvpn_sec_users_raw.content | b64decode | from_json)[0][xvpn_sec_key_kind] | string }}
+  no_log: true
+
+# c3_apply.yml (plan 04) is reused for the baseline PATCH; it reads these facts.
+- name: Spike secondary | the facts that c3_apply.yml reads
+  ansible.builtin.set_fact:
+    xvpn_c3_cli: "{{ xvpn_sec_cli }}"
+    xvpn_c3_roles:
+      member-a: {port: 10841}
+
+- name: Spike secondary | start the client with the role disable-user
+  ansible.builtin.include_tasks: client.yml
+  vars:
+    xvpn_spike_client_roles:
+      - {name: disable-user, port: 10841, user_file: "{{ xvpn_spike_results_dir }}/private/users-secondary.json", index: 0}
+
+- name: Spike secondary | read the stored profile
+  ansible.builtin.command:
+    cmd: "{{ xvpn_sec_cli }} get-profile --name {{ xvpn_spike_profile_name }} --out {{ xvpn_spike_results_dir }}/private/profile-base-secondary.json"
+  changed_when: false
+  no_log: true
+
+- name: Spike secondary | load the stored profile
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/profile-base-secondary.json"
+  register: xvpn_sec_base_raw
+  no_log: true
+
+- name: Spike secondary | keep the profile uuid and the stored config
+  ansible.builtin.set_fact:
+    xvpn_sec_profile_uuid: "{{ (xvpn_sec_base_raw.content | b64decode | from_json).uuid }}"
+    xvpn_sec_base_cfg: "{{ (xvpn_sec_base_raw.content | b64decode | from_json).config }}"
+  no_log: true
+
+- name: Spike secondary | share the profile facts with c3_apply.yml
+  ansible.builtin.set_fact:
+    xvpn_c3_profile_uuid: "{{ xvpn_sec_profile_uuid }}"
+    xvpn_c3_base_cfg: "{{ xvpn_sec_base_cfg }}"
+  no_log: true
+
+- name: Spike secondary | write the config of the stored profile for the restore
+  ansible.builtin.copy:
+    content: "{{ xvpn_sec_base_cfg | to_nice_json }}\n"
+    dest: "{{ xvpn_spike_results_dir }}/private/config-base-secondary.json"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Spike secondary | the node service user home
+  ansible.builtin.set_fact:
+    xvpn_sec_node_xdg: "/run/user/{{ hostvars[xvpn_sec_node]['ansible_facts']['getent_passwd']['rw-node'][1] }}"
+    xvpn_sec_dropin_dir: "{{ hostvars[xvpn_sec_node]['ansible_facts']['getent_passwd']['rw-node'][4] }}/.config/containers/systemd/remnanode.container.d"
+
+# Steps 2 to 4 run in a block: the stored profile is restored, the meter and the client stopped even when one fails.
+- name: Spike secondary | measurements
+  block:
+    # Baseline: lan-a with the key of spkd1, lan-b empty; wait until spkd1 reaches the LAN host (the measured path works).
+    - name: Spike secondary | PATCH the per-squad profile
+      ansible.builtin.include_tasks: c3_apply.yml
+      vars:
+        xvpn_c3_ap:
+          name: secbase
+          squads:
+            - {name: lan-a, cidrs: ["10.77.0.0/24"], users: ["{{ xvpn_sec_key }}"]}
+            - {name: lan-b, cidrs: ["10.78.0.0/24"], users: []}
+          extra: []
+          mut: []
+          cache_off: false
+
+    - name: Spike secondary | record that spkd1 reaches LAN-A before any disable
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'asserts': {'spkd1_positive_before': xvpn_c3_ap_out.reached | bool}}, recursive=true) }}
+
+    - name: Spike secondary | variant without the capability
+      ansible.builtin.include_tasks: secondary_variant.yml
+      vars:
+        xvpn_sec_var: {name: no_cap}
+
+    # The NET_ADMIN variant: the drop-in exists only between here and the always section.
+    - name: Spike secondary | variant with AddCapability=NET_ADMIN
+      block:
+        - name: Spike secondary | write the spike-only drop-in on the node
+          ansible.builtin.shell:
+            executable: /bin/bash
+            cmd: >-
+              set -o pipefail && mkdir -p {{ xvpn_sec_dropin_dir }} &&
+              printf '[Container]\nAddCapability=NET_ADMIN\n' > {{ xvpn_sec_dropin_dir }}/90-spike-net-admin.conf
+          delegate_to: "{{ xvpn_sec_node }}"
+          become: true
+          become_user: rw-node
+          become_method: ansible.builtin.sudo
+          environment:
+            XDG_RUNTIME_DIR: "{{ xvpn_sec_node_xdg }}"
+          changed_when: true
+
+        - name: Spike secondary | reload the user manager and restart remnanode
+          ansible.builtin.shell:
+            executable: /bin/bash
+            cmd: set -o pipefail && systemctl --user daemon-reload && systemctl --user restart remnanode.service
+          delegate_to: "{{ xvpn_sec_node }}"
+          become: true
+          become_user: rw-node
+          become_method: ansible.builtin.sudo
+          environment:
+            XDG_RUNTIME_DIR: "{{ xvpn_sec_node_xdg }}"
+          changed_when: true
+
+        - name: Spike secondary | the capability set of the running container
+          ansible.builtin.command:
+            argv: [podman, inspect, remnanode, --format, "{% raw %}{{.HostConfig.CapAdd}}{% endraw %}"]
+          delegate_to: "{{ xvpn_sec_node }}"
+          become: true
+          become_user: rw-node
+          become_method: ansible.builtin.sudo
+          environment:
+            XDG_RUNTIME_DIR: "{{ xvpn_sec_node_xdg }}"
+          register: xvpn_sec_capadd
+          changed_when: false
+          failed_when: false
+
+        - name: Spike secondary | record the capability set
+          ansible.builtin.set_fact:
+            xvpn_spike_result: >-
+              {{ xvpn_spike_result | combine({'measurements': {'net_admin_cap_add': xvpn_sec_capadd.stdout | default('') | trim}}, recursive=true) }}
+
+        - name: Spike secondary | wait until the node serves spkd1 again
+          ansible.builtin.include_tasks: secondary_wait.yml
+
+        - name: Spike secondary | harness check, the node is back with the capability
+          ansible.builtin.assert:
+            that:
+              - xvpn_sec_w_out.ok | bool
+            fail_msg: "harness: spkd1 does not reach LAN-A after the remnanode restart with NET_ADMIN (bounded wait {{ xvpn_spike_enable_wait_seconds }} s)"
+            quiet: true
+
+        - name: Spike secondary | repeat the measurement
+          ansible.builtin.include_tasks: secondary_variant.yml
+          vars:
+            xvpn_sec_var: {name: net_admin}
+      always:
+        - name: Spike secondary | remove the drop-in, reload and restart remnanode
+          ansible.builtin.shell:
+            executable: /bin/bash
+            cmd: >-
+              rm -f {{ xvpn_sec_dropin_dir }}/90-spike-net-admin.conf;
+              rmdir --ignore-fail-on-non-empty {{ xvpn_sec_dropin_dir }};
+              systemctl --user daemon-reload && systemctl --user restart remnanode.service
+          delegate_to: "{{ xvpn_sec_node }}"
+          become: true
+          become_user: rw-node
+          become_method: ansible.builtin.sudo
+          environment:
+            XDG_RUNTIME_DIR: "{{ xvpn_sec_node_xdg }}"
+          changed_when: true
+          failed_when: false
+
+        - name: Spike secondary | wait until the node serves spkd1 again after the restore
+          ansible.builtin.include_tasks: secondary_wait.yml
+
+        - name: Spike secondary | record the restore
+          ansible.builtin.set_fact:
+            xvpn_spike_result: >-
+              {{ xvpn_spike_result | combine({'asserts': {'node_reconnected_after_restore': xvpn_sec_w_out.ok | bool}}, recursive=true) }}
+
+    - name: Spike secondary | the accuracy of the survival number is a note
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'notes': xvpn_spike_result.notes + [
+               'disable_live_session_survived_seconds = meter t_last_byte minus t_disable_returned, both on the Panel VM clock; '
+               ~ 'the node applied the disable between t_disable_sent and t_disable_returned, so the number is accurate to disable_call_seconds']}) }}
+
+    - name: Spike secondary | the outcome of the open stream per variant is a note
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'notes': xvpn_spike_result.notes + [
+               'disable_stream_outcome no_cap=' ~ xvpn_spike_result.measurements.disable_stream_outcome.no_cap
+               ~ ' net_admin=' ~ xvpn_spike_result.measurements.disable_stream_outcome.net_admin
+               ~ ' (survived, torn_recovered means the disable did not hold, torn_down)']}) }}
+
+  always:
+    # The stored profile, the meter and the client, best effort so a failed step never leaves the stand modified.
+    - name: Spike secondary | enable spkd1 again (best effort)
+      ansible.builtin.command:
+        cmd: "{{ xvpn_sec_cli }} call --method POST --path /api/users/{{ xvpn_sec_uid }}/actions/enable --status-only"
+      changed_when: true
+      failed_when: false
+      no_log: true
+
+    - name: Spike secondary | restore the stored profile
+      ansible.builtin.command:
+        cmd: >-
+          {{ xvpn_sec_cli }} patch-profile --uuid {{ xvpn_sec_profile_uuid }}
+          --config-file {{ xvpn_spike_results_dir }}/private/config-base-secondary.json
+          --timing-out {{ xvpn_spike_results_dir }}/secondary-patch-restore.json
+      changed_when: true
+      failed_when: false
+      no_log: true
+
+    - name: Spike secondary | stop the meter and the client
+      ansible.builtin.command:
+        argv: [systemctl, stop, xvpn-sec-meter, xvpn-spike-client]
+      changed_when: false
+      failed_when: false
+
+# Hard asserts, last. The harness ones first (the user, its client role, the re-enable and the restore work), then the refusal.
+- name: Spike secondary | assert the harness paths work
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.spkd1_positive_before
+      - xvpn_spike_result.asserts.spkd1_positive_after_enable_no_cap
+      - xvpn_spike_result.asserts.spkd1_positive_after_enable_net_admin
+      - xvpn_spike_result.asserts.node_reconnected_after_restore
+    fail_msg: "harness: spkd1 did not reach LAN-A before the disable, after a re-enable or after the node restore (see asserts of secondary.json)"
+    quiet: true
+
+- name: Spike secondary | assert a disabled user cannot open a new connection (DSGN-03)
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.disabled_new_connect_refused_no_cap
+      - xvpn_spike_result.asserts.disabled_new_connect_refused_net_admin
+    fail_msg: "a disabled user still opened a new connection (disabled_new_connect_refused_* in secondary.json): stop item disable-new-connect"
+    quiet: true
