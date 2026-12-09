@@ -26,20 +26,20 @@ WR-06 и WR-07 помечены `Category: necessity`, поэтому при `fi
 
 ## Fixed Issues
 
-### WR-01: `create-users` завершается с кодом 0 при частичном создании
+### WR-01: `create-users` завершается с кодом 0 при частичном или нулевом создании
 
 **Файлы:** `extensions/molecule/shared/files/xvpn_spike_panel.py`, `extensions/molecule/spike-v11/tasks/c7load.yml`, `tests/unit/test_spike_panel.py`
 **Коммит:** d7f7d7a
 **Статус:** fixed: requires human verification (логика кода возврата)
 **Применено:** хелпер возвращает 1, если создано меньше `--count`, кроме случая флага `--allow-partial`. `c7load.yml` передаёт флаг (там свой gate по created/failed). Три unit-теста частичного создания обновлены на ожидание 1, добавлен тест `--allow-partial`.
 
-### WR-03: пароль админа Samba в заметке `container state`
+### WR-03: пароль админа Samba может попасть в артефакт через вывод `ps`
 
 **Файлы:** `extensions/molecule/spike-v11/tasks/samba.yml`
 **Коммит:** 123e2ba
 **Применено:** к заметке `container state` применён тот же `replace(xvpn_samba_password.stdout | trim, '***')`; колонка `args` в `ps` сохранена для диагностики.
 
-### WR-04: DNS-заглушка падает на не-ASCII имени
+### WR-04: DNS-заглушка падает на не-ASCII имени в запросе; счётчики циклов теряются
 
 **Файлы:** `extensions/molecule/shared/files/xvpn_spike_dns.py`
 **Коммит:** 2803669
@@ -47,13 +47,13 @@ WR-06 и WR-07 помечены `Category: necessity`, поэтому при `fi
 
 ## Skipped Issues
 
-### WR-02: восстановление сохранённого профиля не проверяется
+### WR-02: восстановление сохранённого профиля никогда не проверяется
 
 **Файл:** `extensions/molecule/spike-v11/tasks/c3.yml:707-715` (и c7, c7load, secondary)
 **Причина:** исправление затрагивает четыре плейбука с секциями `always` и логикой restore, которую нельзя проверить без запуска двух VM (Molecule запрещён); риск сломать recorded-evidence стенда выше пользы. Нужен отдельный план с прогоном CI.
 **Исходная проблема:** `patch-profile` возвращает 0 при любом HTTP-статусе, статус restore не утверждается.
 
-### WR-05: привязка к логу узла по номеру строки
+### WR-05: привязка к логу узла по номеру строки уязвима к ротации s6-log
 
 **Файл:** `extensions/molecule/spike-v11/tasks/c3_attempt.yml:16-19,50-52` (и c3.yml, c1.yml)
 **Причина:** требует смены механизма привязки окна (метки времени или контроль размера `current`) в нескольких задачах; не верифицируемо без VM и меняет методику измерения спайка.
