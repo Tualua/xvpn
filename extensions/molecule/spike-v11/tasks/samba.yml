@@ -2,13 +2,13 @@
 # Part samba (DSGN-04, C5; D-14, D-15, D-16): a Samba AD DC fixture built from extensions/molecule/shared/samba-ad on the
 # Panel VM and probed over LDAPS with python-ldap (python3-ldap from AlmaLinux AppStream), the stack of the future sync.
 #
-# Runtime (D-16): rootless podman as the dedicated unprivileged user spk-samba, no added capability. There is NO
-# automatic retry as root or with a capability and NO automatic EPEL / in-container LDAP client: a failed rootless
-# provision or an absent python3-ldap ends the part with the facts recorded, and the user decides at the plan 08
-# stop-point (06-08-PLAN.md). Recorded first (part.yml contract), the hard asserts run last.
+# Runtime (D-16, user answer samba-root-podman, 2026-12-08/09): the rootless run (CI run 48154988754) panicked in smbd
+# during provision, so after the explicit stop-point answer the FIXTURE ONLY runs under root podman on the ephemeral
+# Panel VM. No added capability, no --privileged, SELinux stays enforcing; product units and roles are untouched.
+# There is NO automatic EPEL / in-container LDAP client. Recorded first (part.yml contract), the hard asserts run last.
 - name: Spike samba | record the runtime of this run
   ansible.builtin.set_fact:
-    xvpn_spike_result: "{{ xvpn_spike_result | combine({'measurements': {'samba_runtime': 'rootless'}}, recursive=true) }}"
+    xvpn_spike_result: "{{ xvpn_spike_result | combine({'measurements': {'samba_runtime': 'root'}}, recursive=true) }}"
 
 - name: Spike samba | install python3-ldap from the AlmaLinux AppStream
   ansible.builtin.dnf:
@@ -117,12 +117,6 @@
   ansible.builtin.command:
     argv: [podman, build, -t, "xvpn-samba-ad:spike", /home/spk-samba/samba-ad]
     chdir: /home/spk-samba
-  become: true
-  become_user: spk-samba
-  become_method: ansible.builtin.sudo
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
-    TMPDIR: /home/spk-samba/.cache/xvpn-build-tmp
   register: xvpn_samba_build
   changed_when: true
   failed_when: false
@@ -151,22 +145,12 @@
 - name: Spike samba | read the size of the image
   ansible.builtin.command:
     argv: [podman, image, inspect, "--format", "{% raw %}{{.Size}}{% endraw %}", "xvpn-samba-ad:spike"]
-  become: true
-  become_user: spk-samba
-  become_method: ansible.builtin.sudo
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
   register: xvpn_samba_size
   changed_when: false
 
 - name: Spike samba | read the build info of the image
   ansible.builtin.command:
     argv: [podman, run, --rm, --entrypoint, cat, "xvpn-samba-ad:spike", /usr/local/share/xvpn-samba-build.txt]
-  become: true
-  become_user: spk-samba
-  become_method: ansible.builtin.sudo
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
   register: xvpn_samba_info
   changed_when: false
 
@@ -208,15 +192,10 @@
 - name: Spike samba | remove an earlier fixture container
   ansible.builtin.command:
     argv: [podman, rm, -f, samba-ad]
-  become: true
-  become_user: spk-samba
-  become_method: ansible.builtin.sudo
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
   changed_when: false
   failed_when: false
 
-- name: Spike samba | run the fixture container rootless
+- name: Spike samba | run the fixture container as root
   ansible.builtin.command:
     argv:
       - podman
@@ -235,11 +214,6 @@
       - -v
       - "xvpn-samba-data:/var/lib/samba"
       - "xvpn-samba-ad:spike"
-  become: true
-  become_user: spk-samba
-  become_method: ansible.builtin.sudo
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
   register: xvpn_samba_run
   changed_when: true
   failed_when: false
@@ -247,11 +221,6 @@
 - name: Spike samba | wait for the provision to finish
   ansible.builtin.command:
     argv: [podman, logs, samba-ad]
-  become: true
-  become_user: spk-samba
-  become_method: ansible.builtin.sudo
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
   register: xvpn_samba_log
   until: "'provision done' in xvpn_samba_log.stdout or 'provision failed' in xvpn_samba_log.stdout or xvpn_samba_log.rc != 0 or xvpn_samba_run.rc != 0"
   retries: 80
@@ -265,11 +234,6 @@
   loop:
     - [podman, ps, -a, --filter, name=samba-ad, --format, "{% raw %}{{.Status}}{% endraw %}"]
     - [podman, exec, samba-ad, ps, -eo, "pid,etime,stat,args"]
-  become: true
-  become_user: spk-samba
-  become_method: ansible.builtin.sudo
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
   register: xvpn_samba_state
   changed_when: false
   failed_when: false
@@ -278,11 +242,6 @@
 - name: Spike samba | fetch the CA of the DC
   ansible.builtin.command:
     argv: [podman, cp, "samba-ad:/var/lib/samba/xvpn-ca.pem", /home/spk-samba/xvpn-samba/ca.pem]
-  become: true
-  become_user: spk-samba
-  become_method: ansible.builtin.sudo
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
   register: xvpn_samba_cp
   until: xvpn_samba_cp.rc == 0
   retries: 40
@@ -354,8 +313,12 @@
       - >-
         rootless provision failed: step {{ 'readiness (provision finished, no LDAPS bind)' if xvpn_samba_provision_line | length > 0
         else ('image run' if xvpn_samba_run.rc != 0 else 'provision') }}; container log tail: {{ xvpn_samba_log_tail }}
-      - "container state: {{ xvpn_samba_state.results | default([]) | selectattr('stdout', 'defined') | map(attribute='stdout') | join(' | ') | replace('\n', ' | ') | truncate(1200) }}"
-      - "container log head: {{ (xvpn_samba_log.stdout_lines | default([]))[:30] | join(' | ') | replace(xvpn_samba_password.stdout | trim, '***') | truncate(2500) }}"
+      - >-
+        container state: {{ xvpn_samba_state.results | default([]) | selectattr('stdout', 'defined') | map(attribute='stdout')
+        | join(' | ') | replace('\n', ' | ') | truncate(1200) }}
+      - >-
+        container log head: {{ (xvpn_samba_log.stdout_lines | default([]))[:30] | join(' | ')
+        | replace(xvpn_samba_password.stdout | trim, '***') | truncate(2500) }}
       - >-
         AVC summary: {{ xvpn_samba_avc.stdout_lines | default([]) | select('search', 'denied') | list | length }} denial line(s):
         {{ (xvpn_samba_avc.stdout_lines | default([]) | select('search', 'denied') | list)[-3:] | join(' | ') | truncate(900) }}
@@ -380,11 +343,6 @@
       - "1200"
       - --samba-tool-cmd
       - "podman exec samba-ad"
-  become: true
-  become_user: spk-samba
-  become_method: ansible.builtin.sudo
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['spk-samba'][1] }}"
   register: xvpn_samba_seed
   changed_when: true
   failed_when: false
