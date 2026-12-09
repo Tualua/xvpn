@@ -24,7 +24,7 @@ WR-06 и WR-07 помечены `Category: necessity`, поэтому при `fi
 
 Проверка выполнена в основном checkout (`workflow` без worktree: коммиты в `main`), локально: `python3 -m unittest discover -s tests/unit -p 'test_spike_*.py'` (63 теста, OK). yamllint/PyYAML недоступны, Molecule/VM не запускались.
 
-## Исправлено
+## Fixed Issues
 
 ### WR-01: `create-users` завершается с кодом 0 при частичном создании
 
@@ -45,7 +45,7 @@ WR-06 и WR-07 помечены `Category: necessity`, поэтому при `fi
 **Коммит:** 2803669
 **Применено:** лог открывается с `errors="backslashreplace"`, запись больше не бросает `UnicodeEncodeError`.
 
-## Пропущено
+## Skipped Issues
 
 ### WR-02: восстановление сохранённого профиля не проверяется
 
