@@ -11,7 +11,7 @@
 ### Проверка дизайна (DSGN)
 
 - [x] **DSGN-01**: Спайк на VM подтверждает, что Xray видит в качестве ключа клиента (`email`): `id` или `username` из Panel; результат записан в решениях и определяет форму правил (SUMMARY C1)
-- [ ] **DSGN-02**: На Xray из `remnawave/node` 3.4.6 доказано, что правило `user`+`ip` на отдельный `DIRECT-<squad>` с `finalRules` и `UseIP` пускает в LAN только членов squad'а, в том числе для доменного назначения и при DNS-rebinding (SUMMARY C3)
+- [x] **DSGN-02**: На Xray из `remnawave/node` 3.4.6 доказано, что правило `user`+`ip` на отдельный `DIRECT-<squad>` с `finalRules` и `UseIP` пускает в LAN только членов squad'а, в том числе для доменного назначения и при DNS-rebinding (SUMMARY C3)
 - [ ] **DSGN-03**: Измерена цена изменения списка `user` в профиле (перезапуск Xray, длительность разрыва соединений клиентов) и предел размера профиля на 1k/5k/20k пользователей (SUMMARY C7)
 - [ ] **DSGN-04**: Подтверждены строки scope'ов API-токена на Panel 3.4.11 и поддержка фильтров `LDAP_MATCHING_RULE_IN_CHAIN` и битового UAC в Samba AD, выбранной для CI (SUMMARY C5, C10)
 
@@ -83,7 +83,7 @@
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | DSGN-01 | Phase 6 | Complete |
-| DSGN-02 | Phase 6 | Pending |
+| DSGN-02 | Phase 6 | Complete |
 | DSGN-03 | Phase 6 | Pending |
 | DSGN-04 | Phase 6 | Pending |
 | LSQ-01 | Phase 7 | Pending |

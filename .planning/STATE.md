@@ -5,16 +5,16 @@ milestone_name: LAN-доступ по группам и синхронизаци
 current_phase: 06
 current_phase_name: Спайк и фиксация дизайна (гейт)
 status: executing
-stopped_at: Completed 06-08-PLAN.md
-last_updated: "2026-12-09T00:58:18.614Z"
+stopped_at: Completed 06-04-PLAN.md
+last_updated: "2026-12-09T01:44:23.401Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 06 execution started
-state_head: 004b070a21daa87e301bc0daa0c9d3ab7e9880d0
+state_head: 9fcf55f8109536d548a1a4c3dbc54916bab4d0d1
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 11
-  completed_plans: 4
+  completed_plans: 5
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-06)
 ## Current Position
 
 Phase: 06 (Спайк и фиксация дизайна (гейт)) — EXECUTING
-Plan: 5 of 11
+Plan: 6 of 11
 Status: Ready to execute
 Last activity: 2026-12-08 — Phase 06 execution started
 
@@ -128,6 +128,7 @@ Progress: [░░░░░░░░░░] 0% (v1.1)
 | Phase 06 P02 | 2h 30m | 2 tasks | 7 files |
 | Phase 06 P03 | 25min | 2 tasks | 4 files |
 | Phase 06 P08 | ~25h wall (CI iterations + checkpoint) | 3 tasks | 5 files |
+| Phase 06 P04 | ~100min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -212,6 +213,7 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-02: c1 key stays id; re-created username gets a new numeric id (2 -> 3); rename via PATCH /api/users does not change the username; 3.4.11 users have no uuid (address by numeric id)
 - [Phase 06]: 06-03: spike rule order fixed (kept, before-dns, xvpn-dns, own BLOCK, after-own-block, squads, blocked BLOCK); profile assembled in tasks, no Python builder
 - [Phase 06]: 06-08: Samba fixture runs under root podman (user answer samba-root-podman); ldap-appstream; 1941 false -> plan 10 D-17 batch
+- [Phase 06]: 06-04: per-squad DIRECT-{squad} (finalRules block own then allow squad CIDRs, UseIP) confirmed by c3 run 48204050141: 33 cells, rebinding blocked with cache off and as shipped, sentinel admits nobody
 
 ### Pending Todos
 
@@ -268,8 +270,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-09T00:58:18.492Z
-Stopped at: Completed 06-08-PLAN.md
+Last session: 2026-12-09T01:44:23.299Z
+Stopped at: Completed 06-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
