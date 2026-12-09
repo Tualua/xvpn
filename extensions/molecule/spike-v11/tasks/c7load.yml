@@ -69,7 +69,9 @@
     database: passwd
     key: rw-panel
 
-- name: Spike c7load | locate the compiled http-pipeline file in the backend container
+# The backend is bundled by rspack (dist/*.js): src/common/utils/startup-app/http-pipeline.ts is not a file of its own in the
+# image, so the probe finds the bundle that holds the json({limit}) call and reads only those call fragments.
+- name: Spike c7load | locate the bundle with the json body limit in the backend container
   ansible.builtin.command:
     argv:
       - podman
@@ -77,7 +79,8 @@
       - remnawave
       - sh
       - -c
-      - "find / -xdev -name 'http-pipeline*.js' ! -path '/proc/*' 2>/dev/null"
+      - |-
+        grep -rlE 'json\)?\(\{[^}]*limit' /opt/app/dist --include='*.js' 2>/dev/null | head -n 3
   register: xvpn_c7l_find
   changed_when: false
   failed_when: false
@@ -89,13 +92,20 @@
 
 - name: Spike c7load | pick the source file
   ansible.builtin.set_fact:
-    xvpn_c7l_pipe_file: >-
-      {{ (xvpn_c7l_find.stdout_lines | default([]) | reject('search', 'node_modules') | list | first)
-         | default((xvpn_c7l_find.stdout_lines | default([]) | first) | default('', true), true) }}
+    xvpn_c7l_pipe_file: "{{ xvpn_c7l_find.stdout_lines | default([]) | first | default('', true) }}"
 
-- name: Spike c7load | read the compiled source
+- name: Spike c7load | read the json call fragments of the bundle
   ansible.builtin.command:
-    argv: [podman, exec, remnawave, cat, "{{ xvpn_c7l_pipe_file }}"]
+    argv:
+      - podman
+      - exec
+      - remnawave
+      - sh
+      - -c
+      - |-
+        grep -oE '[A-Za-z_$.()0-9]{0,30}json\)?\(\{[^}]{0,200}limit[^}]{0,200}\}' "$1" | head -n 6
+      - sh
+      - "{{ xvpn_c7l_pipe_file }}"
   register: xvpn_c7l_pipe_src
   changed_when: false
   failed_when: false
@@ -107,11 +117,10 @@
   environment:
     XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd']['rw-panel'][1] }}"
 
-- name: Spike c7load | the limit expression and the env names of the source
+- name: Spike c7load | the limit expression and the env names of the fragments
   ansible.builtin.set_fact:
     xvpn_c7l_limit_lines: >-
-      {{ (xvpn_c7l_src_lines | select('search', '(?i)limit') | select('search', '(?i)json')
-          | map('trim') | map('truncate', 300, true, '') | list)[:3] }}
+      {{ (xvpn_c7l_src_lines | select('search', '(?i)limit') | map('trim') | map('truncate', 300, true, '') | list)[:3] }}
     xvpn_c7l_env_names: >-
       {{ xvpn_c7l_src_lines | map('regex_findall', xvpn_c7l_env_re) | flatten
          | select('search', 'BODY|LIMIT|PAYLOAD|JSON|SIZE') | unique | sort | list }}
@@ -132,7 +141,7 @@
              'env_setting_found': xvpn_c7l_env_found | bool,
              'http_status': none,
              'error_code': none}},
-           'notes': xvpn_spike_result.notes + (['body limit probe: http-pipeline file not found'] if xvpn_c7l_pipe_file | length == 0 else [])
+           'notes': xvpn_spike_result.notes + (['body limit probe: no bundle with a json limit call found (http-pipeline.ts is bundled)'] if xvpn_c7l_pipe_file | length == 0 else [])
          }, recursive=true) }}
   vars:
     xvpn_c7l_env_found: >-
