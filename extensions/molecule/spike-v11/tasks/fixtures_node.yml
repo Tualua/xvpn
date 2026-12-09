@@ -1,0 +1,176 @@
+---
+# Node-side fixtures of the spike parts (plan 06-04), idempotent: a part may include this file again.
+# Inputs: xvpn_spike_dns_ttl (answer TTL of the spike DNS stub, default 0) and xvpn_spike_dns_cacheleg_phase
+# (prime default / rebound: the fixed records of the cache-on rebinding leg). When the rendered stub unit changes, systemd
+# is reloaded and the stub restarted. The stub joins the LAN namespace through NetworkNamespacePath, never through
+# `ip netns exec` (SELinux ifconfig_t cannot bind there). Everything runs on the node VM.
+- name: Spike fixtures | the sentinel subnet 10.79.0.0/24, node side
+  ansible.builtin.copy:
+    content: |
+      # TEST STAND ONLY
+      [Unit]
+      Description=xvpn molecule spike sentinel subnet, node side
+      Requires=xvpn-molecule-lan-nsconf.service
+      After=xvpn-molecule-lan-nsconf.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/ip addr replace 10.79.0.1/24 dev xvlan0
+      [Install]
+      WantedBy=multi-user.target
+    dest: /etc/systemd/system/xvpn-molecule-spike-net.service
+    owner: root
+    group: root
+    mode: "0644"
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+  register: xvpn_fixtures_net_unit
+
+# The namespace side joins the namespace through NetworkNamespacePath.
+- name: Spike fixtures | the sentinel subnet 10.79.0.0/24, namespace side
+  ansible.builtin.copy:
+    content: |
+      # TEST STAND ONLY
+      [Unit]
+      Description=xvpn molecule spike sentinel subnet, namespace side
+      Requires=xvpn-molecule-lan-nsconf.service
+      After=xvpn-molecule-lan-nsconf.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      NetworkNamespacePath=/run/netns/xvpn-lan
+      ExecStart=/usr/sbin/ip addr replace 10.79.0.2/24 dev xvlan1
+      [Install]
+      WantedBy=multi-user.target
+    dest: /etc/systemd/system/xvpn-molecule-spike-nsnet.service
+    owner: root
+    group: root
+    mode: "0644"
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+  register: xvpn_fixtures_nsnet_unit
+
+- name: Spike fixtures | start the sentinel subnet units
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop:
+    - xvpn-molecule-spike-nsnet.service
+    - xvpn-molecule-spike-net.service
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
+- name: Spike fixtures | the old v1.0 LAN DNS stub is replaced by the spike stub
+  ansible.builtin.systemd_service:
+    name: xvpn-molecule-lan-dns.service
+    enabled: false
+    state: stopped
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
+- name: Spike fixtures | the stub log exists
+  ansible.builtin.file:
+    path: /var/lib/xvpn-molecule/spike-dns.log
+    state: touch
+    owner: root
+    group: root
+    mode: "0644"
+    modification_time: preserve
+    access_time: preserve
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
+# The records: the v1.0 name kept for the v1.0 checks, the matrix names, the C9 probe, and the cache-on leg names fixed by
+# the phase. 10.77.0.99 is inside LAN-A but has no host. The cycles answer the next address on every A query.
+- name: Spike fixtures | install the spike DNS stub unit
+  ansible.builtin.copy:
+    content: |
+      # TEST STAND ONLY
+      [Unit]
+      Description=xvpn molecule spike DNS stub
+      Requires=xvpn-molecule-lan-nsconf.service
+      After=xvpn-molecule-lan-nsconf.service
+      [Service]
+      NetworkNamespacePath=/run/netns/xvpn-lan
+      ExecStart=/usr/bin/python3 -I /usr/local/libexec/xvpn-molecule/xvpn_spike_dns.py --listen 10.77.0.2 --port 53 \
+        --ttl {{ xvpn_spike_dns_ttl | default(0) | int }} --log /var/lib/xvpn-molecule/spike-dns.log \
+        --record fileserver.corp.test=10.77.0.2 --record fileserver-a.corp.test=10.77.0.2 \
+        --record fileserver-b.corp.test=10.78.0.2 --record sentinel.corp.test=10.79.0.2 \
+        --record c9probe.corp.test=10.77.0.2 \
+        {{ xvpn_fixtures_cacheleg[xvpn_spike_dns_cacheleg_phase | default('prime')] | map('regex_replace', '^', '--record ') | join(' ') }} \
+        --cycle rebind-ab.corp.test=10.77.0.2,10.78.0.2 \
+        --cycle rebind-pub-lan.corp.test=203.0.113.9,10.77.0.2 \
+        --cycle rebind-own.corp.test=10.77.0.2,10.77.0.1 \
+        --cycle rebindprobe.corp.test=203.0.113.9,10.77.0.2
+      Restart=on-failure
+      [Install]
+      WantedBy=multi-user.target
+    dest: /etc/systemd/system/xvpn-molecule-spike-dns.service
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    xvpn_fixtures_cacheleg:
+      prime:
+        - rebindc-ab.corp.test=10.77.0.99
+        - rebindc-pub-lan.corp.test=203.0.113.9
+        - rebindc-own.corp.test=10.77.0.99
+      rebound:
+        - rebindc-ab.corp.test=10.78.0.2
+        - rebindc-pub-lan.corp.test=10.77.0.2
+        - rebindc-own.corp.test=10.77.0.1
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+  register: xvpn_fixtures_dns_unit
+
+- name: Spike fixtures | start the spike DNS stub
+  ansible.builtin.systemd_service:
+    name: xvpn-molecule-spike-dns.service
+    enabled: true
+    state: "{{ 'restarted' if xvpn_fixtures_dns_unit.changed else 'started' }}"
+    daemon_reload: true
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
+- name: Spike fixtures | the stub and the sentinel listener answer
+  block:
+    - name: Spike fixtures | the stub is listening in the LAN namespace
+      ansible.builtin.command:
+        argv: [ip, netns, exec, xvpn-lan, ss, -Hulnp]
+      register: xvpn_fixtures_udp
+      until: xvpn_fixtures_udp.stdout is search('10\\.77\\.0\\.2:53')
+      retries: 10
+      delay: 2
+      changed_when: false
+      delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+      become: true
+
+    - name: Spike fixtures | the sentinel host answers from the node
+      ansible.builtin.command:
+        argv: [curl, -sS, --max-time, "5", "http://10.79.0.2:18090/marker"]
+      register: xvpn_fixtures_sentinel
+      until: xvpn_fixtures_sentinel.rc == 0 and (xvpn_fixtures_sentinel.stdout | trim) == 'xvpn-lan-host-ok'
+      retries: 10
+      delay: 2
+      changed_when: false
+      delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+      become: true
+  rescue:
+    - name: Spike fixtures | collect the diagnostics
+      ansible.builtin.shell:
+        cmd: |
+          systemctl status --no-pager xvpn-molecule-spike-dns.service xvpn-molecule-spike-net.service xvpn-molecule-spike-nsnet.service
+          journalctl --no-pager -n 40 -u xvpn-molecule-spike-dns.service -u xvpn-molecule-spike-net.service
+          ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent
+          ip -o addr
+      register: xvpn_fixtures_diag
+      changed_when: false
+      failed_when: false
+      delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+      become: true
+
+    - name: Spike fixtures | print the diagnostics
+      ansible.builtin.fail:
+        msg: "spike fixtures: the stub or the sentinel listener does not answer. {{ xvpn_fixtures_diag.stdout }} {{ xvpn_fixtures_diag.stderr }}"

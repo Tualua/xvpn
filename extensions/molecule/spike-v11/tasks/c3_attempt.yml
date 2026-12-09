@@ -1,0 +1,102 @@
+---
+# One curl attempt of the C3 part through a client role, with the node log and the stub log read around it (plan 06-04).
+# Input xvpn_c3_att: {id, port, email, url, dest, flags, mode (lan or internet), positive, max_time}.
+#   positive true: until/retries (apply lag), the node log line of the last attempt is the cell's own access line;
+#   positive false: one attempt, no retries, the first access line is the cell's own.
+# Output: fact xvpn_c3_att_out and the entry xvpn_c3_attempts[id] (the same dict). The block class comes only from the node
+# log (xvpn_spike_blockclass.py), the curl rc is recorded and never classified. No credentials pass through this file.
+- name: Spike c3 attempt | read the line count of the stub log
+  ansible.builtin.shell:
+    cmd: "test -f /var/lib/xvpn-molecule/spike-dns.log && wc -l < /var/lib/xvpn-molecule/spike-dns.log || echo 0"
+  register: xvpn_c3_off_stub
+  changed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+
+- name: Spike c3 attempt | read the line count of the node log
+  ansible.builtin.command:
+    argv: [podman, exec, remnanode, wc, -l, /var/log/xray/current]
+  register: xvpn_c3_off_node
+  changed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+  become_user: rw-node
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hostvars[xvpn_c3_node]['ansible_facts']['getent_passwd']['rw-node'][1] }}"
+
+# xvpn_c3_att.flags carry only curl options (--http0.9, -o /dev/null -w %{http_code}).
+- name: Spike c3 attempt | request through the client role
+  ansible.builtin.command:
+    argv: >-
+      {{ ['curl', '-sS'] + xvpn_c3_att.flags
+         + ['--max-time', xvpn_c3_att.max_time | string, '--socks5-hostname', '127.0.0.1:' ~ xvpn_c3_att.port | string, xvpn_c3_att.url] }}
+  register: xvpn_c3_curl
+  until: not xvpn_c3_att.positive or (xvpn_c3_curl.rc == 0 and xvpn_c3_body_ok)
+  retries: "{{ 12 if xvpn_c3_att.positive else 0 }}"
+  delay: 5
+  changed_when: false
+  failed_when: false
+  vars:
+    xvpn_c3_body_ok: >-
+      {{ (xvpn_c3_curl.stdout | trim) in ['200', '301'] if xvpn_c3_att.mode == 'internet'
+         else (xvpn_c3_curl.stdout | trim) == 'xvpn-lan-host-ok' }}
+
+# The log process flushes shortly after the request; the pause keeps a block line from being missed.
+- name: Spike c3 attempt | let the logs flush
+  ansible.builtin.pause:
+    seconds: 2
+
+- name: Spike c3 attempt | read the node log after the offset
+  ansible.builtin.command:
+    argv: [podman, exec, remnanode, tail, -n, "+{{ (xvpn_c3_off_node.stdout.split()[0] | int) + 1 }}", /var/log/xray/current]
+  register: xvpn_c3_nodelog
+  changed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+  become_user: rw-node
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hostvars[xvpn_c3_node]['ansible_facts']['getent_passwd']['rw-node'][1] }}"
+
+- name: Spike c3 attempt | read the stub log after the offset
+  ansible.builtin.command:
+    argv: [tail, -n, "+{{ (xvpn_c3_off_stub.stdout | trim | int) + 1 }}", /var/lib/xvpn-molecule/spike-dns.log]
+  register: xvpn_c3_stublog
+  changed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+
+- name: Spike c3 attempt | classify the attempt by the node log
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - "{{ xvpn_spike_helper_dir }}/xvpn_spike_blockclass.py"
+      - --cells-json
+      - >-
+        {{ [{'id': xvpn_c3_att.id, 'email': xvpn_c3_att.email | string, 'dest': xvpn_c3_att.dest,
+             'pick': 'last' if xvpn_c3_att.positive else 'first'}] | to_json }}
+      - --block-text
+      - "{{ xvpn_spike_freedom_block_regex }}"
+    stdin: "{{ xvpn_c3_nodelog.stdout }}"
+  register: xvpn_c3_class
+  changed_when: false
+
+- name: Spike c3 attempt | record the attempt
+  ansible.builtin.set_fact:
+    xvpn_c3_att_out: "{{ xvpn_c3_att_new }}"
+    xvpn_c3_attempts: "{{ xvpn_c3_attempts | default({}) | combine({xvpn_c3_att.id: xvpn_c3_att_new}) }}"
+  vars:
+    xvpn_c3_cls: "{{ (xvpn_c3_class.stdout | from_json)[xvpn_c3_att.id] }}"
+    xvpn_c3_att_new:
+      rc: "{{ xvpn_c3_curl.rc }}"
+      body_ok: >-
+        {{ (xvpn_c3_curl.stdout | trim) in ['200', '301'] if xvpn_c3_att.mode == 'internet'
+           else (xvpn_c3_curl.stdout | trim) == 'xvpn-lan-host-ok' }}
+      marker_seen: "{{ 'xvpn-lan-host-ok' in xvpn_c3_curl.stdout }}"
+      ssh_seen: "{{ 'SSH-' in xvpn_c3_curl.stdout }}"
+      block: "{{ xvpn_c3_cls.block }}"
+      outbound: "{{ xvpn_c3_cls.outbound }}"
+      block_lines: "{{ xvpn_c3_cls.block_lines }}"
+      stub_lines: "{{ xvpn_c3_stublog.stdout_lines }}"

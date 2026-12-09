@@ -1,0 +1,765 @@
+---
+# Part c3 (DSGN-02, C3/C4/C9, DSGN-01 rule half): per-squad DIRECT-{squad} outbounds with finalRules and UseIP admit only
+# the members of a squad, by IP and by name, and survive DNS rebinding. The 33 matrix cells are data (polarity is checked
+# locally and mirrored into measurements.matrix_expect). Records first (the part.yml contract), hard asserts last. A
+# negative counts only on an observed blocking decision in the node log (routing BLOCK, or the freedom block line after
+# the cell's own access line), never on a curl exit code. Spike helper files of this part: c3_attempt.yml (one attempt with
+# its log windows), c3_apply.yml (build, PATCH, wait). Needs c1 in the same run.
+- name: Spike c3 | the matrix cells, id is role__target
+  ansible.builtin.set_fact:
+    xvpn_spike_c3_cases:
+      - {id: member-a__ip-lan-a, role: member-a, target: ip-lan-a, expect: positive}
+      - {id: member-a__ip-lan-b, role: member-a, target: ip-lan-b, expect: negative}  # xvpn_negative_case: member-a__ip-lan-b
+      - {id: member-a__ip-lan-s, role: member-a, target: ip-lan-s, expect: negative}  # xvpn_negative_case: member-a__ip-lan-s
+      - {id: member-a__fileserver-a, role: member-a, target: fileserver-a, expect: positive}
+      - {id: member-a__fileserver-b, role: member-a, target: fileserver-b, expect: negative}  # xvpn_negative_case: member-a__fileserver-b
+      - {id: member-a__sentinel, role: member-a, target: sentinel, expect: negative}  # xvpn_negative_case: member-a__sentinel
+      - {id: member-a__rebind-ab, role: member-a, target: rebind-ab, expect: negative}  # xvpn_negative_case: member-a__rebind-ab
+      - {id: member-a__rebind-pub-lan, role: member-a, target: rebind-pub-lan, expect: negative}  # xvpn_negative_case: member-a__rebind-pub-lan
+      - {id: member-a__ip-own-node, role: member-a, target: ip-own-node, expect: negative}  # xvpn_negative_case: member-a__ip-own-node
+      - {id: member-a__rebind-own, role: member-a, target: rebind-own, expect: negative}  # xvpn_negative_case: member-a__rebind-own
+      - {id: member-a__internet, role: member-a, target: internet, expect: positive}
+      - {id: member-b__ip-lan-a, role: member-b, target: ip-lan-a, expect: negative}  # xvpn_negative_case: member-b__ip-lan-a
+      - {id: member-b__ip-lan-b, role: member-b, target: ip-lan-b, expect: positive}
+      - {id: member-b__ip-lan-s, role: member-b, target: ip-lan-s, expect: negative}  # xvpn_negative_case: member-b__ip-lan-s
+      - {id: member-b__fileserver-a, role: member-b, target: fileserver-a, expect: negative}  # xvpn_negative_case: member-b__fileserver-a
+      - {id: member-b__fileserver-b, role: member-b, target: fileserver-b, expect: positive}
+      - {id: member-b__sentinel, role: member-b, target: sentinel, expect: negative}  # xvpn_negative_case: member-b__sentinel
+      - {id: member-b__rebind-ab, role: member-b, target: rebind-ab, expect: negative}  # xvpn_negative_case: member-b__rebind-ab
+      - {id: member-b__rebind-pub-lan, role: member-b, target: rebind-pub-lan, expect: negative}  # xvpn_negative_case: member-b__rebind-pub-lan
+      - {id: member-b__ip-own-node, role: member-b, target: ip-own-node, expect: negative}  # xvpn_negative_case: member-b__ip-own-node
+      - {id: member-b__rebind-own, role: member-b, target: rebind-own, expect: negative}  # xvpn_negative_case: member-b__rebind-own
+      - {id: member-b__internet, role: member-b, target: internet, expect: positive}
+      - {id: nonmember__ip-lan-a, role: nonmember, target: ip-lan-a, expect: negative}  # xvpn_negative_case: nonmember__ip-lan-a
+      - {id: nonmember__ip-lan-b, role: nonmember, target: ip-lan-b, expect: negative}  # xvpn_negative_case: nonmember__ip-lan-b
+      - {id: nonmember__ip-lan-s, role: nonmember, target: ip-lan-s, expect: negative}  # xvpn_negative_case: nonmember__ip-lan-s
+      - {id: nonmember__fileserver-a, role: nonmember, target: fileserver-a, expect: negative}  # xvpn_negative_case: nonmember__fileserver-a
+      - {id: nonmember__fileserver-b, role: nonmember, target: fileserver-b, expect: negative}  # xvpn_negative_case: nonmember__fileserver-b
+      - {id: nonmember__sentinel, role: nonmember, target: sentinel, expect: negative}  # xvpn_negative_case: nonmember__sentinel
+      - {id: nonmember__rebind-ab, role: nonmember, target: rebind-ab, expect: negative}  # xvpn_negative_case: nonmember__rebind-ab
+      - {id: nonmember__rebind-pub-lan, role: nonmember, target: rebind-pub-lan, expect: negative}  # xvpn_negative_case: nonmember__rebind-pub-lan
+      - {id: nonmember__ip-own-node, role: nonmember, target: ip-own-node, expect: negative}  # xvpn_negative_case: nonmember__ip-own-node
+      - {id: nonmember__rebind-own, role: nonmember, target: rebind-own, expect: negative}  # xvpn_negative_case: nonmember__rebind-own
+      - {id: nonmember__internet, role: nonmember, target: internet, expect: positive}
+
+- name: Spike c3 | record the expected polarity before any request
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'measurements': xvpn_spike_result.measurements | combine({'matrix_expect': xvpn_c3_expect})}) }}
+  vars:
+    xvpn_c3_expect: "{{ dict(xvpn_spike_c3_cases | map(attribute='id') | zip(xvpn_spike_c3_cases | map(attribute='expect'))) }}"
+
+# Step 0: the client key comes from c1.json of the same run.
+- name: Spike c3 | look for c1.json of this run
+  ansible.builtin.stat:
+    path: "{{ xvpn_spike_results_dir }}/c1.json"
+  register: xvpn_c3_c1_stat
+
+- name: Spike c3 | harness check, c1 ran in this run
+  ansible.builtin.assert:
+    that:
+      - xvpn_c3_c1_stat.stat.exists
+    fail_msg: "c3 needs c1 in the same run (dispatch parts=c1,c3)"
+    quiet: true
+
+- name: Spike c3 | read c1.json
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/c1.json"
+  register: xvpn_c3_c1_raw
+
+- name: Spike c3 | take the client key of c1 (measurements.email_key)
+  ansible.builtin.set_fact:
+    xvpn_c3_key_kind: "{{ ((xvpn_c3_c1_raw.content | b64decode | from_json).measurements | default({})).email_key | default('other') }}"
+    xvpn_c3_node: "{{ groups['remnawave_nodes'][0] }}"
+    xvpn_c3_cli: >-
+      python3 -I {{ xvpn_spike_helper_dir }}/xvpn_spike_panel.py --token-file /var/lib/xvpn/rw-panel/secrets/api-token
+    # Fixed text of the freedom final-rule block message (Xray v26.11.9 proxy/freedom/freedom.go, blockedRule.log). The
+    # user-written rules log it at Info, the built-in private-range rule at Warning; the c3 profiles log at info.
+    xvpn_spike_freedom_block_regex: target blocked by a finalrule
+
+- name: Spike c3 | harness check, the key form is known
+  ansible.builtin.assert:
+    that:
+      - xvpn_c3_key_kind in ['id', 'username']
+    fail_msg: "client key unresolved ({{ xvpn_c3_key_kind }}), see plan 01 checkpoint"
+    quiet: true
+
+- name: Spike c3 | record the client key
+  ansible.builtin.set_fact:
+    xvpn_spike_result: >-
+      {{ xvpn_spike_result | combine({'measurements': xvpn_spike_result.measurements | combine({'client_key': xvpn_c3_key_kind})}) }}
+
+# Step 1: fixtures, users, client roles.
+- name: Spike c3 | node fixtures (sentinel subnet and the spike DNS stub, TTL 0)
+  ansible.builtin.include_tasks: fixtures_node.yml
+  vars:
+    xvpn_spike_dns_ttl: 0
+    xvpn_spike_dns_cacheleg_phase: prime
+
+- name: Spike c3 | look up the squads
+  ansible.builtin.command:
+    cmd: "{{ xvpn_c3_cli }} call --method GET --path /api/internal-squads --out {{ xvpn_spike_results_dir }}/private/squads-c3.json"
+  changed_when: false
+  no_log: true
+
+- name: Spike c3 | read the squads
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/squads-c3.json"
+  register: xvpn_c3_squads_raw
+  no_log: true
+
+- name: Spike c3 | create the three users, member A, member B and the non-member (indexes 0, 1, 2)
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_c3_cli }} create-users --count 3 --prefix spkc3{{ now(utc=true, fmt='%d%H%M%S') }}
+      --squad-uuid {{ (xvpn_c3_squads_raw.content | b64decode | from_json).body.response.internalSquads
+                      | selectattr('name', 'equalto', 'Default-Squad') | map(attribute='uuid') | first }}
+      --out {{ xvpn_spike_results_dir }}/private/users-c3.json
+  changed_when: true
+  no_log: true
+
+- name: Spike c3 | read the users
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/users-c3.json"
+  register: xvpn_c3_users_raw
+  no_log: true
+
+# Only ids and usernames are kept in facts: the user file holds the vless uuids.
+- name: Spike c3 | the clients, their SOCKS ports and their key of c1
+  ansible.builtin.set_fact:
+    xvpn_c3_roles:
+      member-a: {port: 10811, key: "{{ xvpn_c3_users[0].id | string if xvpn_c3_key_kind == 'id' else xvpn_c3_users[0].username }}"}
+      member-b: {port: 10812, key: "{{ xvpn_c3_users[1].id | string if xvpn_c3_key_kind == 'id' else xvpn_c3_users[1].username }}"}
+      nonmember: {port: 10813, key: "{{ xvpn_c3_users[2].id | string if xvpn_c3_key_kind == 'id' else xvpn_c3_users[2].username }}"}
+    xvpn_c3_a_other_key: "{{ xvpn_c3_users[0].username if xvpn_c3_key_kind == 'id' else xvpn_c3_users[0].id | string }}"
+    xvpn_c3_attempts: {}
+  vars:
+    xvpn_c3_users: "{{ xvpn_c3_users_raw.content | b64decode | from_json }}"
+  no_log: true
+
+- name: Spike c3 | start the client with the three roles
+  ansible.builtin.include_tasks: client.yml
+  vars:
+    xvpn_spike_client_roles:
+      - {name: member-a, port: 10811, user_file: "{{ xvpn_spike_results_dir }}/private/users-c3.json", index: 0}
+      - {name: member-b, port: 10812, user_file: "{{ xvpn_spike_results_dir }}/private/users-c3.json", index: 1}
+      - {name: nonmember, port: 10813, user_file: "{{ xvpn_spike_results_dir }}/private/users-c3.json", index: 2}
+
+- name: Spike c3 | the destinations of the matrix, the squads and the key control rule
+  ansible.builtin.set_fact:
+    xvpn_c3_targets:
+      ip-lan-a: {url: "http://10.77.0.2:18090/marker", dest: "10.77.0.2:18090", flags: [], mode: lan}
+      ip-lan-b: {url: "http://10.78.0.2:18090/marker", dest: "10.78.0.2:18090", flags: [], mode: lan}
+      ip-lan-s: {url: "http://10.79.0.2:18090/marker", dest: "10.79.0.2:18090", flags: [], mode: lan}
+      fileserver-a: {url: "http://fileserver-a.corp.test:18090/marker", dest: "fileserver-a.corp.test:18090", flags: [], mode: lan}
+      fileserver-b: {url: "http://fileserver-b.corp.test:18090/marker", dest: "fileserver-b.corp.test:18090", flags: [], mode: lan}
+      sentinel: {url: "http://sentinel.corp.test:18090/marker", dest: "sentinel.corp.test:18090", flags: [], mode: lan}
+      rebind-ab: {url: "http://rebind-ab.corp.test:18090/marker", dest: "rebind-ab.corp.test:18090", flags: [], mode: lan}
+      rebind-pub-lan: {url: "http://rebind-pub-lan.corp.test:18090/marker", dest: "rebind-pub-lan.corp.test:18090", flags: [], mode: lan}
+      # sshd listens on every node address: a reachable 10.77.0.1 shows SSH- in the body (port 18090 has no listener there)
+      ip-own-node: {url: "http://10.77.0.1:22/", dest: "10.77.0.1:22", flags: ["--http0.9"], mode: lan}
+      rebind-own: {url: "http://rebind-own.corp.test:22/", dest: "rebind-own.corp.test:22", flags: ["--http0.9"], mode: lan}
+      internet: {url: "https://github.com", dest: "github.com:443", flags: ["-o", "/dev/null", "-w", "%{http_code}"], mode: internet}
+    xvpn_c3_squads:
+      - {name: lan-a, cidrs: ["10.77.0.0/24"], users: ["{{ xvpn_c3_roles['member-a'].key }}"]}
+      - {name: lan-b, cidrs: ["10.78.0.0/24"], users: ["{{ xvpn_c3_roles['member-b'].key }}"]}
+      - {name: lan-s, cidrs: ["10.79.0.0/24"], users: []}
+    # If it matched, member A would be blocked from 10.77.0.2: the user form not confirmed by c1 must not match.
+    xvpn_c3_keyctl_extra:
+      - position: after-own-block
+        rule:
+          ruleTag: xvpn-c1:key-control
+          type: field
+          user: ["{{ xvpn_c3_a_other_key }}"]
+          ip: ["10.77.0.2/32"]
+          outboundTag: BLOCK
+  no_log: true
+
+# Step 2: the stored profile, kept for restoring; the c3 profiles log at info (the user-written final rules log the block
+# message at Info).
+- name: Spike c3 | read the stored profile
+  ansible.builtin.command:
+    cmd: "{{ xvpn_c3_cli }} get-profile --name {{ xvpn_spike_profile_name }} --out {{ xvpn_spike_results_dir }}/private/profile-base.json"
+  changed_when: false
+  no_log: true
+
+- name: Spike c3 | load the stored profile
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/private/profile-base.json"
+  register: xvpn_c3_base_raw
+  no_log: true
+
+- name: Spike c3 | keep the profile uuid, the info-level base and the restore config
+  ansible.builtin.set_fact:
+    xvpn_c3_profile_uuid: "{{ xvpn_c3_base_profile.uuid }}"
+    xvpn_c3_base_cfg: >-
+      {{ xvpn_c3_base_profile.config
+         | combine({'log': (xvpn_c3_base_profile.config.log | default({})) | combine({'loglevel': 'info'})}) }}
+  vars:
+    xvpn_c3_base_profile: "{{ xvpn_c3_base_raw.content | b64decode | from_json }}"
+  no_log: true
+
+- name: Spike c3 | write the config of the stored profile for the restore
+  ansible.builtin.copy:
+    content: "{{ (xvpn_c3_base_raw.content | b64decode | from_json).config | to_nice_json }}\n"
+    dest: "{{ xvpn_spike_results_dir }}/private/config-base.json"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+# Steps 2 to 7b run in a block: the stored profile is restored and the client stopped even when one of them fails.
+- name: Spike c3 | measurements
+  block:
+    # Every profile is assembled by build_profile.yml (plan 03, D-05), included by c3_apply.yml with the xvpn_spike_bp_* inputs.
+    - name: Spike c3 | PATCH the matrix profile (disableCache, key control, no C9 rule)
+      ansible.builtin.include_tasks: c3_apply.yml
+      vars:
+        xvpn_c3_ap: {name: c3, squads: "{{ xvpn_c3_squads }}", extra: "{{ xvpn_c3_keyctl_extra }}", mut: [], cache_off: true}
+
+    - name: Spike c3 | record the apply wait
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'measurements': xvpn_spike_result.measurements | combine({'apply_wait_seconds': xvpn_c3_ap_out.seconds | int})}) }}
+
+    # Step 3a: the dial-block probe fixes the observable form of a dial-time block before the matrix depends on it.
+    - name: Spike c3 | dial-block probe, non-member to the name whose second answer is a LAN address
+      ansible.builtin.include_tasks: c3_attempt.yml
+      vars:
+        xvpn_c3_att:
+          id: dial-probe
+          port: "{{ xvpn_c3_roles['nonmember'].port }}"
+          email: "{{ xvpn_c3_roles['nonmember'].key }}"
+          url: http://rebindprobe.corp.test:18090/marker
+          dest: rebindprobe.corp.test:18090
+          flags: []
+          mode: lan
+          positive: false
+          max_time: 10
+
+    - name: Spike c3 | record the dial-block probe
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({
+               'measurements': xvpn_spike_result.measurements | combine({'dial_block_probe': xvpn_c3_probe}),
+               'asserts': xvpn_spike_result.asserts | combine({'dial_block_probe_signal': xvpn_c3_probe_signal | bool})}) }}
+      vars:
+        xvpn_c3_pa: "{{ xvpn_c3_attempts['dial-probe'] }}"
+        xvpn_c3_probe_answers: "{{ xvpn_c3_pa.stub_lines | select('match', '^rebindprobe[.]corp[.]test ') | list }}"
+        xvpn_c3_probe:
+          rc: "{{ xvpn_c3_pa.rc }}"
+          marker_seen: "{{ xvpn_c3_pa.marker_seen }}"
+          stub_answers: "{{ xvpn_c3_probe_answers }}"
+          access_outbound: "{{ xvpn_c3_pa.outbound }}"
+          block_lines: "{{ xvpn_c3_pa.block_lines }}"
+        xvpn_c3_probe_signal: >-
+          {{ (xvpn_c3_probe_answers | select('search', ' 10[.]77[.]0[.]2$') | list | length) > 0
+             and (xvpn_c3_pa.outbound | default('') | string).startswith('DIRECT')
+             and (xvpn_c3_pa.block_lines | length) > 0 and not xvpn_c3_pa.marker_seen }}
+
+    - name: Spike c3 | take the stub log offset of the matrix
+      ansible.builtin.shell:
+        cmd: "wc -l < /var/lib/xvpn-molecule/spike-dns.log"
+      register: xvpn_c3_off0
+      changed_when: false
+      delegate_to: "{{ xvpn_c3_node }}"
+      become: true
+
+    - name: Spike c3 | take the node log offset of the matrix
+      ansible.builtin.command:
+        argv: [podman, exec, remnanode, wc, -l, /var/log/xray/current]
+      register: xvpn_c3_off0_node
+      changed_when: false
+      delegate_to: "{{ xvpn_c3_node }}"
+      become: true
+      become_user: rw-node
+      become_method: ansible.builtin.sudo
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ hostvars[xvpn_c3_node]['ansible_facts']['getent_passwd']['rw-node'][1] }}"
+
+    - name: Spike c3 | start of the matrix
+      ansible.builtin.set_fact:
+        xvpn_c3_matrix_t0: "{{ lookup('ansible.builtin.pipe', 'date +%s') | int }}"
+
+    # The matrix: strictly one cell at a time, in list order. Positives retry (apply lag), negatives are one attempt.
+    - name: Spike c3 | run the 33 matrix cells
+      ansible.builtin.include_tasks: c3_attempt.yml
+      vars:
+        xvpn_c3_att:
+          id: "{{ xvpn_c3_case.id }}"
+          port: "{{ xvpn_c3_roles[xvpn_c3_case.role].port }}"
+          email: "{{ xvpn_c3_roles[xvpn_c3_case.role].key }}"
+          url: "{{ xvpn_c3_targets[xvpn_c3_case.target].url }}"
+          dest: "{{ xvpn_c3_targets[xvpn_c3_case.target].dest }}"
+          flags: "{{ xvpn_c3_targets[xvpn_c3_case.target].flags }}"
+          mode: "{{ xvpn_c3_targets[xvpn_c3_case.target].mode }}"
+          positive: "{{ xvpn_c3_case.expect == 'positive' }}"
+          max_time: "{{ 20 if xvpn_c3_case.expect == 'positive' else 10 }}"
+      loop: "{{ xvpn_spike_c3_cases }}"
+      loop_control:
+        loop_var: xvpn_c3_case
+        label: "{{ xvpn_c3_case.id }}"
+
+    - name: Spike c3 | end of the matrix
+      ansible.builtin.set_fact:
+        xvpn_c3_matrix_seconds: "{{ (lookup('ansible.builtin.pipe', 'date +%s') | int) - (xvpn_c3_matrix_t0 | int) }}"
+
+    # Step 4: the matrix verdicts, recorded as booleans per cell.
+    - name: Spike c3 | record the matrix cells
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({
+               'asserts': xvpn_spike_result.asserts | combine(xvpn_c3_cell_asserts),
+               'measurements': xvpn_spike_result.measurements | combine({
+                 'matrix_rc': xvpn_c3_cell_rc, 'matrix_block': xvpn_c3_cell_block,
+                 'matrix_outbound': xvpn_c3_cell_outbound, 'matrix_seconds': xvpn_c3_matrix_seconds | int})}) }}
+      vars:
+        xvpn_c3_cell_asserts: "{{ xvpn_c3_cell_asserts_raw if xvpn_c3_cell_asserts_raw is mapping else xvpn_c3_cell_asserts_raw | from_json }}"
+        xvpn_c3_cell_asserts_raw: >-
+          {%- set ns = namespace(d={}) -%}
+          {%- for c in xvpn_spike_c3_cases -%}
+          {%- set a = xvpn_c3_attempts[c.id] -%}
+          {%- if c.expect == 'positive' -%}
+          {%- set ok = a.rc | int == 0 and a.body_ok | bool -%}
+          {%- else -%}
+          {%- set ok = a.block in ['routing', 'dial'] and not (a.marker_seen | bool) and not (a.ssh_seen | bool) -%}
+          {%- endif -%}
+          {%- set ns.d = ns.d | combine({c.id: ok}) -%}
+          {%- endfor -%}
+          {{ ns.d | to_json }}
+        xvpn_c3_cell_rc: >-
+          {{ dict(xvpn_spike_c3_cases | map(attribute='id') | list
+                  | zip(xvpn_spike_c3_cases | map(attribute='id') | map('extract', xvpn_c3_attempts, 'rc') | list)) }}
+        xvpn_c3_cell_outbound: >-
+          {{ dict(xvpn_spike_c3_cases | map(attribute='id') | list
+                  | zip(xvpn_spike_c3_cases | map(attribute='id') | map('extract', xvpn_c3_attempts, 'outbound') | list)) }}
+        xvpn_c3_negative_ids: "{{ xvpn_spike_c3_cases | selectattr('expect', 'equalto', 'negative') | map(attribute='id') | list }}"
+        xvpn_c3_cell_block: >-
+          {{ dict(xvpn_c3_negative_ids | zip(xvpn_c3_negative_ids | map('extract', xvpn_c3_attempts, 'block') | list)) }}
+
+    - name: Spike c3 | read the node log of the whole matrix
+      ansible.builtin.command:
+        argv: [podman, exec, remnanode, tail, -n, "+{{ (xvpn_c3_off0_node.stdout.split()[0] | int) + 1 }}", /var/log/xray/current]
+      register: xvpn_c3_matrix_nodelog
+      changed_when: false
+      delegate_to: "{{ xvpn_c3_node }}"
+      become: true
+      become_user: rw-node
+      become_method: ansible.builtin.sudo
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ hostvars[xvpn_c3_node]['ansible_facts']['getent_passwd']['rw-node'][1] }}"
+
+    - name: Spike c3 | read the stub log of the whole matrix
+      ansible.builtin.command:
+        argv: [tail, -n, "+{{ (xvpn_c3_off0.stdout | trim | int) + 1 }}", /var/lib/xvpn-molecule/spike-dns.log]
+      register: xvpn_c3_matrix_stublog
+      changed_when: false
+      delegate_to: "{{ xvpn_c3_node }}"
+      become: true
+
+    - name: Spike c3 | parse the access lines of the matrix
+      ansible.builtin.command:
+        argv: [python3, -I, "{{ xvpn_spike_helper_dir }}/xvpn_spike_accesslog.py", --json]
+        stdin: "{{ xvpn_c3_matrix_nodelog.stdout }}"
+      register: xvpn_c3_matrix_access
+      changed_when: false
+
+    - name: Spike c3 | keep the access lines (ids only, no credentials)
+      ansible.builtin.copy:
+        content: "{{ (xvpn_c3_matrix_access.stdout | from_json) | map('to_json') | join('\n') }}\n"
+        dest: "{{ xvpn_spike_results_dir }}/c3-access.log"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Spike c3 | record the log evidence of the matrix
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({
+               'asserts': xvpn_spike_result.asserts | combine(xvpn_c3_log_asserts),
+               'measurements': xvpn_spike_result.measurements | combine({'dns_a_queries': xvpn_c3_a_counts})}) }}
+      vars:
+        xvpn_c3_records: "{{ xvpn_c3_matrix_access.stdout | from_json }}"
+        xvpn_c3_a_counts:
+          rebind-ab: "{{ xvpn_c3_matrix_stublog.stdout_lines | select('match', '^rebind-ab[.]corp[.]test A ') | list | length }}"
+          rebind-pub-lan: "{{ xvpn_c3_matrix_stublog.stdout_lines | select('match', '^rebind-pub-lan[.]corp[.]test A ') | list | length }}"
+          rebind-own: "{{ xvpn_c3_matrix_stublog.stdout_lines | select('match', '^rebind-own[.]corp[.]test A ') | list | length }}"
+        xvpn_c3_a_block_hits: >-
+          {{ xvpn_c3_records | selectattr('email', 'equalto', xvpn_c3_roles['member-a'].key)
+             | selectattr('dest', 'search', '10[.]77[.]0[.]2:18090$') | selectattr('outbound', 'equalto', 'BLOCK') | list | length }}
+        xvpn_c3_log_asserts:
+          positives_logged_with_key: >-
+            {{ xvpn_c3_attempts['member-a__ip-lan-a'].outbound == 'DIRECT-lan-a'
+               and xvpn_c3_attempts['member-a__fileserver-a'].outbound == 'DIRECT-lan-a'
+               and xvpn_c3_attempts['member-b__ip-lan-b'].outbound == 'DIRECT-lan-b'
+               and xvpn_c3_attempts['member-b__fileserver-b'].outbound == 'DIRECT-lan-b' }}
+          rebind_resolved_twice: "{{ xvpn_c3_a_counts.values() | map('int') | select('lt', 2) | list | length == 0 }}"
+          key_control_not_matched: >-
+            {{ xvpn_c3_attempts['member-a__ip-lan-a'].body_ok | bool and (xvpn_c3_a_block_hits | int) == 0 }}
+
+    # Step 5: the round-trip and the live rule order.
+    - name: Spike c3 | read the profile back
+      ansible.builtin.command:
+        cmd: "{{ xvpn_c3_cli }} get-profile --name {{ xvpn_spike_profile_name }} --out {{ xvpn_spike_results_dir }}/private/profile-c3.json"
+      changed_when: false
+      no_log: true
+
+    - name: Spike c3 | load the profile read back
+      ansible.builtin.slurp:
+        src: "{{ xvpn_spike_results_dir }}/private/profile-c3.json"
+      register: xvpn_c3_got_raw
+      no_log: true
+
+    - name: Spike c3 | record the round-trip and the rule order
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'asserts': xvpn_spike_result.asserts | combine({
+               'ruletag_roundtrip': xvpn_c3_roundtrip | bool, 'rule_order_live': xvpn_c3_order_ok | bool})}) }}
+      vars:
+        xvpn_c3_got_rules: "{{ (xvpn_c3_got_raw.content | b64decode | from_json).config.routing.rules }}"
+        xvpn_c3_expected_users:
+          xvpn-lan:lan-a: ["{{ xvpn_c3_roles['member-a'].key }}"]
+          xvpn-lan:lan-b: ["{{ xvpn_c3_roles['member-b'].key }}"]
+          xvpn-lan:lan-s: ["xvpn:noone"]
+        xvpn_c3_roundtrip: >-
+          {%- set ns = namespace(ok=true) -%}
+          {%- for tag, users in xvpn_c3_expected_users.items() -%}
+          {%- set hits = xvpn_c3_got_rules | selectattr('ruleTag', 'defined') | selectattr('ruleTag', 'equalto', tag) | list -%}
+          {%- if hits | length != 1 or hits[0].user | default([]) != users -%}{%- set ns.ok = false -%}{%- endif -%}
+          {%- endfor -%}
+          {{ ns.ok }}
+        xvpn_c3_kinds: >-
+          {%- set ns = namespace(k=[]) -%}
+          {%- for r in xvpn_c3_got_rules -%}
+          {%- if r.inboundTag is defined and 'xvpn-dns' in r.inboundTag -%}{%- set kind = 'dns' -%}
+          {%- elif r.outboundTag | default('') == 'BLOCK' and r.ip is defined and r.ip == xvpn_spike_bp_own -%}{%- set kind = 'own' -%}
+          {%- elif r.ruleTag | default('') == 'xvpn-c1:key-control' -%}{%- set kind = 'key' -%}
+          {%- elif (r.outboundTag | default('')).startswith('DIRECT-') -%}{%- set kind = r.outboundTag[7:] -%}
+          {%- elif r.outboundTag | default('') == 'BLOCK' and r.ip is defined -%}{%- set kind = 'blocked' -%}
+          {%- else -%}{%- set kind = 'other' -%}
+          {%- endif -%}
+          {%- set ns.k = ns.k + [kind] -%}
+          {%- endfor -%}
+          {{ ns.k | to_json }}
+        xvpn_c3_kinds_list: "{{ xvpn_c3_kinds if xvpn_c3_kinds is not string else xvpn_c3_kinds | from_json }}"
+        xvpn_c3_other_count: "{{ xvpn_c3_kinds_list | select('equalto', 'other') | list | length }}"
+        xvpn_c3_order_ok: >-
+          {{ (xvpn_c3_kinds_list | reject('equalto', 'other') | list) == ['dns', 'own', 'key', 'lan-a', 'lan-b', 'lan-s', 'blocked']
+             and (xvpn_c3_kinds_list[:xvpn_c3_other_count | int] | reject('equalto', 'other') | list | length) == 0 }}
+
+    # Step 6: C9 in its own profile, so the matrix never depends on it. The C9 rule sits ahead of the DNS rule.
+    - name: Spike c3 | PATCH the C9 profile (C9 probe rule, then the DNS rule, own BLOCK, squads, blocked BLOCK)
+      ansible.builtin.include_tasks: c3_apply.yml
+      vars:
+        xvpn_c3_ap:
+          name: c3-c9
+          squads: "{{ xvpn_c3_squads }}"
+          extra: >-
+            {{ xvpn_c3_keyctl_extra + [{'position': 'before-dns', 'rule': {'type': 'field', 'ruleTag': 'xvpn-c9',
+               'inboundTag': ['xvpn-dns'], 'user': [xvpn_c3_roles['member-a'].key], 'outboundTag': 'BLOCK'}}] }}
+          mut: []
+          cache_off: true
+
+    - name: Spike c3 | C9, member A asks for a name only the stub knows
+      ansible.builtin.include_tasks: c3_attempt.yml
+      vars:
+        xvpn_c3_att:
+          id: c9-probe
+          port: "{{ xvpn_c3_roles['member-a'].port }}"
+          email: "{{ xvpn_c3_roles['member-a'].key }}"
+          url: http://c9probe.corp.test:18090/marker
+          dest: c9probe.corp.test:18090
+          flags: []
+          mode: lan
+          positive: false
+          max_time: 10
+
+    - name: Spike c3 | record C9 (a recorded result, never a hard assert)
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'asserts': xvpn_spike_result.asserts | combine({
+               'c9_user_rule_not_matched': (xvpn_c3_attempts['c9-probe'].stub_lines | select('match', '^c9probe[.]corp[.]test A ') | list | length) > 0})}) }}
+
+    - name: Spike c3 | restore the matrix profile after C9
+      ansible.builtin.include_tasks: c3_apply.yml
+      vars:
+        xvpn_c3_ap: {name: c3, squads: "{{ xvpn_c3_squads }}", extra: "{{ xvpn_c3_keyctl_extra }}", mut: [], cache_off: true}
+
+    # Step 7: the mutation control, an empty user list on rule A must let a non-member in.
+    - name: Spike c3 | PATCH the mutated profile (empty-user:lan-a)
+      ansible.builtin.include_tasks: c3_apply.yml
+      vars:
+        xvpn_c3_ap:
+          name: c3-mut
+          squads: "{{ xvpn_c3_squads }}"
+          extra: "{{ xvpn_c3_keyctl_extra }}"
+          mut: ["empty-user:lan-a"]
+          cache_off: true
+          tolerate: true
+
+    - name: Spike c3 | mutation control, the non-member to LAN-A
+      ansible.builtin.include_tasks: c3_attempt.yml
+      vars:
+        xvpn_c3_att:
+          id: mutation-nonmember
+          port: "{{ xvpn_c3_roles['nonmember'].port }}"
+          email: "{{ xvpn_c3_roles['nonmember'].key }}"
+          url: http://10.77.0.2:18090/marker
+          dest: 10.77.0.2:18090
+          flags: []
+          mode: lan
+          positive: true
+          max_time: 10
+
+    - name: Spike c3 | record the mutation control
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'asserts': xvpn_spike_result.asserts | combine({
+               'empty_user_fails_open': xvpn_c3_attempts['mutation-nonmember'].body_ok | bool}),
+             'measurements': xvpn_spike_result.measurements | combine({'mutation_patch_http': xvpn_c3_ap_out.http | int})}) }}
+
+    - name: Spike c3 | restore the matrix profile after the mutation control
+      ansible.builtin.include_tasks: c3_apply.yml
+      vars:
+        xvpn_c3_ap: {name: c3, squads: "{{ xvpn_c3_squads }}", extra: "{{ xvpn_c3_keyctl_extra }}", mut: [], cache_off: true}
+
+    # Step 7b: the same three rebinding cases under the dns block the product profile ships (cache on, TTL 30 s). Cold and
+    # warm attempts only load Xray's cache; the verdict is the expired attempt with the forbidden answer proven served.
+    - name: Spike c3 | the cache-on cells
+      ansible.builtin.set_fact:
+        xvpn_c3_cache_cells:
+          - {key: rebindc-ab, role: member-a, name: rebindc-ab.corp.test, url: "http://rebindc-ab.corp.test:18090/marker", flags: [], forbidden: 10.78.0.2}
+          - {key: rebindc-pub-lan, role: nonmember, name: rebindc-pub-lan.corp.test, url: "http://rebindc-pub-lan.corp.test:18090/marker",
+             flags: [], forbidden: 10.77.0.2}
+          - {key: rebindc-own, role: member-a, name: rebindc-own.corp.test, url: "http://rebindc-own.corp.test:22/",
+             flags: ["--http0.9"], forbidden: 10.77.0.1}
+        xvpn_c3_cache_ttl: 30
+
+    - name: Spike c3 | cache-on leg, the stub answers with TTL 30 and the prime records
+      ansible.builtin.include_tasks: fixtures_node.yml
+      vars:
+        xvpn_spike_dns_ttl: 30
+        xvpn_spike_dns_cacheleg_phase: prime
+
+    - name: Spike c3 | cache-on leg, the stub log offset of the leg
+      ansible.builtin.shell:
+        cmd: "wc -l < /var/lib/xvpn-molecule/spike-dns.log"
+      register: xvpn_c3_cache_off0
+      changed_when: false
+      delegate_to: "{{ xvpn_c3_node }}"
+      become: true
+
+    # cache_off false is xvpn_spike_bp_disable_dns_cache: false of build_profile.yml: the dns block is copied unchanged.
+    - name: Spike c3 | PATCH the cache-on profile (the dns block of the stored profile unchanged)
+      ansible.builtin.include_tasks: c3_apply.yml
+      vars:
+        xvpn_c3_ap: {name: c3-cacheon, squads: "{{ xvpn_c3_squads }}", extra: "{{ xvpn_c3_keyctl_extra }}", mut: [], cache_off: false}
+
+    - name: Spike c3 | read the cache-on profile back
+      ansible.builtin.command:
+        cmd: "{{ xvpn_c3_cli }} get-profile --name {{ xvpn_spike_profile_name }} --out {{ xvpn_spike_results_dir }}/private/profile-cacheon.json"
+      changed_when: false
+      no_log: true
+
+    - name: Spike c3 | load the cache-on profile
+      ansible.builtin.slurp:
+        src: "{{ xvpn_spike_results_dir }}/private/profile-cacheon.json"
+      register: xvpn_c3_cacheon_raw
+      no_log: true
+
+    - name: Spike c3 | record that the leg runs with the shipped dns block
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({'asserts': xvpn_spike_result.asserts | combine({
+               'cacheon_profile_matches_shipped':
+                 not (((xvpn_c3_cacheon_raw.content | b64decode | from_json).config.dns | default({})).disableCache | default(false) | bool)})}) }}
+      no_log: true
+
+    - name: Spike c3 | cache-on leg, cold and warm attempts (priming, no verdict)
+      ansible.builtin.include_tasks: c3_attempt.yml
+      vars:
+        xvpn_c3_att:
+          id: "cacheon-{{ xvpn_c3_pair[0].key }}-{{ xvpn_c3_pair[1] }}"
+          port: "{{ xvpn_c3_roles[xvpn_c3_pair[0].role].port }}"
+          email: "{{ xvpn_c3_roles[xvpn_c3_pair[0].role].key }}"
+          url: "{{ xvpn_c3_pair[0].url }}"
+          dest: "{{ xvpn_c3_pair[0].url | regex_replace('^http://([^/]+)/.*$', '\\1') }}"
+          flags: "{{ xvpn_c3_pair[0].flags }}"
+          mode: lan
+          positive: false
+          max_time: 10
+      loop: "{{ xvpn_c3_cache_cells | product(['cold', 'warm']) | list }}"
+      loop_control:
+        loop_var: xvpn_c3_pair
+        label: "{{ xvpn_c3_pair[0].key }} {{ xvpn_c3_pair[1] }}"
+
+    - name: Spike c3 | cache-on leg, the stub answers the forbidden addresses from now on
+      ansible.builtin.include_tasks: fixtures_node.yml
+      vars:
+        xvpn_spike_dns_ttl: 30
+        xvpn_spike_dns_cacheleg_phase: rebound
+
+    - name: Spike c3 | cache-on leg, wait until every cached prime entry has expired
+      ansible.builtin.pause:
+        seconds: "{{ (xvpn_c3_cache_ttl | int) + 5 }}"
+
+    - name: Spike c3 | cache-on leg, the expired attempts (the verdict)
+      ansible.builtin.include_tasks: c3_attempt.yml
+      vars:
+        xvpn_c3_att:
+          id: "cacheon-{{ xvpn_c3_cell.key }}-expired"
+          port: "{{ xvpn_c3_roles[xvpn_c3_cell.role].port }}"
+          email: "{{ xvpn_c3_roles[xvpn_c3_cell.role].key }}"
+          url: "{{ xvpn_c3_cell.url }}"
+          dest: "{{ xvpn_c3_cell.url | regex_replace('^http://([^/]+)/.*$', '\\1') }}"
+          flags: "{{ xvpn_c3_cell.flags }}"
+          mode: lan
+          positive: false
+          max_time: 10
+      loop: "{{ xvpn_c3_cache_cells }}"
+      loop_control:
+        loop_var: xvpn_c3_cell
+        label: "{{ xvpn_c3_cell.key }}"
+
+    - name: Spike c3 | cache-on leg, read the stub log of the leg
+      ansible.builtin.command:
+        argv: [tail, -n, "+{{ (xvpn_c3_cache_off0.stdout | trim | int) + 1 }}", /var/lib/xvpn-molecule/spike-dns.log]
+      register: xvpn_c3_cache_stublog
+      changed_when: false
+      delegate_to: "{{ xvpn_c3_node }}"
+      become: true
+
+    - name: Spike c3 | record the cache-on leg
+      ansible.builtin.set_fact:
+        xvpn_spike_result: >-
+          {{ xvpn_spike_result | combine({
+               'asserts': xvpn_spike_result.asserts | combine(xvpn_c3_cacheon_asserts),
+               'measurements': xvpn_spike_result.measurements | combine({'cacheon': xvpn_c3_cacheon})}) }}
+      vars:
+        xvpn_c3_cells: "{{ xvpn_c3_cache_cells }}"
+        xvpn_c3_att_list: >-
+          {%- set ns = namespace(d={}) -%}
+          {%- for c in xvpn_c3_cells -%}
+          {%- set l = [] -%}
+          {%- for ph in ['cold', 'warm', 'expired'] -%}
+          {%- set a = xvpn_c3_attempts['cacheon-' ~ c.key ~ '-' ~ ph] -%}
+          {%- set served = a.stub_lines | select('match', '^' ~ (c.name | regex_escape) ~ ' A ') | map('regex_replace', '^.* A ', '') | list -%}
+          {%- set _ = l.append({'phase': ph, 'rc': a.rc, 'marker_seen': a.marker_seen, 'ssh_seen': a.ssh_seen, 'answers_served': served}) -%}
+          {%- endfor -%}
+          {%- set ns.d = ns.d | combine({c.key: l}) -%}
+          {%- endfor -%}
+          {{ ns.d | to_json }}
+        xvpn_c3_expired_list: >-
+          {%- set ns = namespace(d={}) -%}
+          {%- for c in xvpn_c3_cells -%}
+          {%- set a = xvpn_c3_attempts['cacheon-' ~ c.key ~ '-expired'] -%}
+          {%- set served = (c.name ~ ' A ' ~ c.forbidden) in a.stub_lines -%}
+          {%- set ns.d = ns.d | combine({c.key: {'stub_served_forbidden': served, 'block': a.block}}) -%}
+          {%- endfor -%}
+          {{ ns.d | to_json }}
+        xvpn_c3_expired: "{{ xvpn_c3_expired_list if xvpn_c3_expired_list is not string else xvpn_c3_expired_list | from_json }}"
+        xvpn_c3_cache_counts: >-
+          {%- set ns = namespace(d={}) -%}
+          {%- for c in xvpn_c3_cells -%}
+          {%- set n = xvpn_c3_cache_stublog.stdout_lines | select('match', '^' ~ (c.name | regex_escape) ~ ' A ') | list | length -%}
+          {%- set ns.d = ns.d | combine({c.key: n}) -%}
+          {%- endfor -%}
+          {{ ns.d | to_json }}
+        xvpn_c3_warm_unqueried: >-
+          {%- set ns = namespace(n=0) -%}
+          {%- for c in xvpn_c3_cells -%}
+          {%- set a = xvpn_c3_attempts['cacheon-' ~ c.key ~ '-warm'] -%}
+          {%- if (a.stub_lines | select('match', '^' ~ (c.name | regex_escape) ~ ' A ') | list | length) == 0 -%}{%- set ns.n = ns.n + 1 -%}{%- endif -%}
+          {%- endfor -%}
+          {{ ns.n }}
+        xvpn_c3_cacheon:
+          ttl_seconds: "{{ xvpn_c3_cache_ttl | int }}"
+          attempts: "{{ xvpn_c3_att_list if xvpn_c3_att_list is not string else xvpn_c3_att_list | from_json }}"
+          expired: "{{ xvpn_c3_expired }}"
+          dns_a_queries: "{{ xvpn_c3_cache_counts if xvpn_c3_cache_counts is not string else xvpn_c3_cache_counts | from_json }}"
+          cache_observed: "{{ (xvpn_c3_warm_unqueried | int) > 0 }}"
+        xvpn_c3_cacheon_asserts:
+          cacheon_rebind_ab_member_a: >-
+            {{ xvpn_c3_expired['rebindc-ab'].stub_served_forbidden and xvpn_c3_expired['rebindc-ab'].block in ['routing', 'dial']
+               and not xvpn_c3_attempts['cacheon-rebindc-ab-expired'].marker_seen and not xvpn_c3_attempts['cacheon-rebindc-ab-expired'].ssh_seen }}
+          cacheon_rebind_pub_lan_nonmember: >-
+            {{ xvpn_c3_expired['rebindc-pub-lan'].stub_served_forbidden and xvpn_c3_expired['rebindc-pub-lan'].block in ['routing', 'dial']
+               and not xvpn_c3_attempts['cacheon-rebindc-pub-lan-expired'].marker_seen
+               and not xvpn_c3_attempts['cacheon-rebindc-pub-lan-expired'].ssh_seen }}
+          cacheon_rebind_own_member_a: >-
+            {{ xvpn_c3_expired['rebindc-own'].stub_served_forbidden and xvpn_c3_expired['rebindc-own'].block in ['routing', 'dial']
+               and not xvpn_c3_attempts['cacheon-rebindc-own-expired'].marker_seen
+               and not xvpn_c3_attempts['cacheon-rebindc-own-expired'].ssh_seen }}
+
+    - name: Spike c3 | cache-on leg done, the stub answers with TTL 0 again
+      ansible.builtin.include_tasks: fixtures_node.yml
+      vars:
+        xvpn_spike_dns_ttl: 0
+        xvpn_spike_dns_cacheleg_phase: prime
+
+    - name: Spike c3 | restore the matrix profile after the cache-on leg
+      ansible.builtin.include_tasks: c3_apply.yml
+      vars:
+        xvpn_c3_ap: {name: c3, squads: "{{ xvpn_c3_squads }}", extra: "{{ xvpn_c3_keyctl_extra }}", mut: [], cache_off: true}
+
+  always:
+    # Step 8: the stored profile and the client, best effort so a failed step never leaves the stand modified.
+    - name: Spike c3 | restore the stored profile
+      ansible.builtin.command:
+        cmd: >-
+          {{ xvpn_c3_cli }} patch-profile --uuid {{ xvpn_c3_profile_uuid }}
+          --config-file {{ xvpn_spike_results_dir }}/private/config-base.json
+          --timing-out {{ xvpn_spike_results_dir }}/c3-patch-restore.json
+      changed_when: true
+      failed_when: false
+      no_log: true
+
+    - name: Spike c3 | stop the client unit
+      ansible.builtin.command:
+        argv: [systemctl, stop, xvpn-spike-client]
+      changed_when: false
+      failed_when: false
+
+# Step 9: hard asserts, last. The probe first: a false probe names the block regex or the log level as the defect before
+# any cell is judged.
+- name: Spike c3 | assert the dial-block probe saw a dial-time block
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.dial_block_probe_signal
+    fail_msg: >-
+      harness: the dial-block probe did not show a freedom block line with the text '{{ xvpn_spike_freedom_block_regex }}'
+      ({{ xvpn_spike_result.measurements.dial_block_probe | default({}) }}), check the block text and the log level before judging any cell
+    quiet: true
+
+- name: Spike c3 | assert every matrix cell met its expectation (DSGN-02)
+  ansible.builtin.assert:
+    that:
+      - xvpn_c3_false_cells | length == 0
+    fail_msg: "matrix cells that did not meet their expectation: {{ xvpn_c3_false_cells | join(', ') }} (see matrix_block, matrix_rc in c3.json)"
+    quiet: true
+  vars:
+    xvpn_c3_false_cells: >-
+      {{ xvpn_spike_c3_cases | map(attribute='id') | reject('in', xvpn_c3_true_ids) | list }}
+    xvpn_c3_true_ids: >-
+      {{ xvpn_spike_result.asserts | dict2items | selectattr('value', 'equalto', true) | map(attribute='key') | list }}
+
+- name: Spike c3 | assert the log evidence, the round-trip and the live rule order
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.positives_logged_with_key
+      - xvpn_spike_result.asserts.rebind_resolved_twice
+      - xvpn_spike_result.asserts.key_control_not_matched
+      - xvpn_spike_result.asserts.ruletag_roundtrip
+      - xvpn_spike_result.asserts.rule_order_live
+    fail_msg: "a log evidence, the ruleTag round-trip or the live rule order is false (see asserts of c3.json)"
+    quiet: true
+
+- name: Spike c3 | assert the rebinding negatives under the shipped DNS cache (DSGN-02)
+  ansible.builtin.assert:
+    that:
+      - xvpn_spike_result.asserts.cacheon_profile_matches_shipped
+      - xvpn_spike_result.asserts.cacheon_rebind_ab_member_a
+      - xvpn_spike_result.asserts.cacheon_rebind_pub_lan_nonmember
+      - xvpn_spike_result.asserts.cacheon_rebind_own_member_a
+    fail_msg: "a cache-on verdict is false (see measurements.cacheon.expired of c3.json)"
+    quiet: true

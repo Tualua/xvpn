@@ -1,0 +1,82 @@
+---
+# Build one C3 profile with build_profile.yml (plan 03, D-05: assembled in tasks), send it as a raw PATCH and wait until the
+# node serves it (plan 06-04). Input xvpn_c3_ap: {name, squads, extra, mut, cache_off, tolerate}. Reads the facts
+# xvpn_c3_base_cfg (the stored config with only log.loglevel replaced), xvpn_c3_profile_uuid, xvpn_c3_cli, xvpn_c3_roles.
+# Output: fact xvpn_c3_ap_out {http, reached, seconds}. tolerate true records a refused PATCH or an Xray that does not
+# come back instead of failing (the mutation control); every other caller fails on both.
+# The config holds the Reality key, so every task that touches it has no_log.
+- name: Spike c3 apply | take the start time
+  ansible.builtin.set_fact:
+    xvpn_c3_ap_t0: "{{ lookup('ansible.builtin.pipe', 'date +%s') | int }}"
+
+- name: Spike c3 apply | assemble the config
+  ansible.builtin.include_tasks: build_profile.yml
+  vars:
+    xvpn_spike_bp_base: "{{ xvpn_c3_base_cfg }}"
+    xvpn_spike_bp_uuid: "{{ xvpn_c3_profile_uuid }}"
+    xvpn_spike_bp_squads: "{{ xvpn_c3_ap.squads }}"
+    xvpn_spike_bp_extra_rules: "{{ xvpn_c3_ap.extra | default([]) }}"
+    xvpn_spike_bp_mutations: "{{ xvpn_c3_ap.mut | default([]) }}"
+    xvpn_spike_bp_disable_dns_cache: "{{ xvpn_c3_ap.cache_off }}"
+    xvpn_spike_bp_out: "{{ xvpn_spike_results_dir }}/private/{{ xvpn_c3_ap.name }}-config.json"
+  no_log: true
+
+- name: Spike c3 apply | send the PATCH
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_c3_cli }} patch-profile --uuid {{ xvpn_c3_profile_uuid }}
+      --config-file {{ xvpn_spike_results_dir }}/private/{{ xvpn_c3_ap.name }}-config.json
+      --timing-out {{ xvpn_spike_results_dir }}/c3-patch-{{ xvpn_c3_ap.name }}.json
+  changed_when: true
+  no_log: true
+
+- name: Spike c3 apply | read the PATCH timing
+  ansible.builtin.slurp:
+    src: "{{ xvpn_spike_results_dir }}/c3-patch-{{ xvpn_c3_ap.name }}.json"
+  register: xvpn_c3_ap_timing
+
+- name: Spike c3 apply | harness check, the Panel accepted the PATCH
+  ansible.builtin.assert:
+    that:
+      - (xvpn_c3_ap_timing.content | b64decode | from_json).http_status in [200, 201]
+    fail_msg: "harness: PATCH /api/config-profiles ({{ xvpn_c3_ap.name }}) answered {{ (xvpn_c3_ap_timing.content | b64decode | from_json).http_status }}"
+    quiet: true
+  when: not (xvpn_c3_ap.tolerate | default(false))
+
+# The PATCH restarts Xray on the node; the pause keeps the next request from passing through the old process.
+- name: Spike c3 apply | let the node restart Xray
+  ansible.builtin.pause:
+    seconds: 10
+
+- name: Spike c3 apply | wait until member A reaches the LAN host
+  ansible.builtin.command:
+    argv:
+      - curl
+      - -sS
+      - --max-time
+      - "10"
+      - --socks5-hostname
+      - "127.0.0.1:{{ xvpn_c3_roles['member-a'].port }}"
+      - http://10.77.0.2:18090/marker
+  register: xvpn_c3_ap_wait
+  until: xvpn_c3_ap_wait.rc == 0 and (xvpn_c3_ap_wait.stdout | trim) == 'xvpn-lan-host-ok'
+  retries: 18
+  delay: 5
+  changed_when: false
+  failed_when: false
+
+- name: Spike c3 apply | harness check, the profile is served
+  ansible.builtin.assert:
+    that:
+      - xvpn_c3_ap_wait.rc == 0
+      - (xvpn_c3_ap_wait.stdout | trim) == 'xvpn-lan-host-ok'
+    fail_msg: "harness: member A does not reach the LAN host after the PATCH {{ xvpn_c3_ap.name }} (rc {{ xvpn_c3_ap_wait.rc }})"
+    quiet: true
+  when: not (xvpn_c3_ap.tolerate | default(false))
+
+- name: Spike c3 apply | record the result
+  ansible.builtin.set_fact:
+    xvpn_c3_ap_out:
+      http: "{{ (xvpn_c3_ap_timing.content | b64decode | from_json).http_status | int }}"
+      reached: "{{ xvpn_c3_ap_wait.rc == 0 and (xvpn_c3_ap_wait.stdout | trim) == 'xvpn-lan-host-ok' }}"
+      seconds: "{{ (lookup('ansible.builtin.pipe', 'date +%s') | int) - (xvpn_c3_ap_t0 | int) }}"
