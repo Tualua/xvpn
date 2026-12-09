@@ -5,16 +5,16 @@ milestone_name: LAN-доступ по группам и синхронизаци
 current_phase: 06
 current_phase_name: Спайк и фиксация дизайна (гейт)
 status: executing
-stopped_at: Completed 06-05-PLAN.md
-last_updated: "2026-12-09T02:42:43.430Z"
+stopped_at: Completed 06-06-PLAN.md
+last_updated: "2026-12-09T03:16:13.407Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 06 execution started
-state_head: b4ec46e26dd96070adee61322f465b8594d81a75
+state_head: 35da40699ec80f74656b6f2ab5dba5587643e89d
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 11
-  completed_plans: 7
+  completed_plans: 8
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-06)
 ## Current Position
 
 Phase: 06 (Спайк и фиксация дизайна (гейт)) — EXECUTING
-Plan: 8 of 11
+Plan: 9 of 11
 Status: Ready to execute
 Last activity: 2026-12-08 — Phase 06 execution started
 
@@ -131,6 +131,7 @@ Progress: [░░░░░░░░░░] 0% (v1.1)
 | Phase 06 P04 | ~100min | 2 tasks | 6 files |
 | Phase 06 P07 | 50min | 3 tasks | 2 files |
 | Phase 06 P05 | 2h | 3 tasks | 6 files |
+| Phase 06 P06 | 70min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -218,6 +219,7 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-04: per-squad DIRECT-{squad} (finalRules block own then allow squad CIDRs, UseIP) confirmed by c3 run 48204050141: 33 cells, rebinding blocked with cache off and as shipped, sentinel admits nobody
 - [Phase 06]: C10: sync token scope set users:*, internal-squads:read, config-profiles:read, config-profiles:write suffices on Panel 3.4.11; system/metadata needs system:read (403 with sync token)
 - [Phase 06]: C7: identical PATCH no restart, user-only and permutation restart Xray (log to ready 0.106 s), tear 1573 ms at 3 users (plan 06-05)
+- [Phase 06]: Plan 06: a Panel disable does not tear an open stream (79.5 s survived, both capability variants); new connects refused; item disable-live-session goes to plans 09/10
 
 ### Pending Todos
 
@@ -274,8 +276,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-09T02:42:43.289Z
-Stopped at: Completed 06-05-PLAN.md
+Last session: 2026-12-09T03:16:13.308Z
+Stopped at: Completed 06-06-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
