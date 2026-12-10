@@ -7,3 +7,4 @@ action_groups:
     - remnawave_host
     - remnawave_internal_squad
     - remnawave_node_secret
+    - remnawave_lan_squad_members
