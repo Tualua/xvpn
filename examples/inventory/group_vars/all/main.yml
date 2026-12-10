@@ -16,3 +16,12 @@ xvpn_notify_webhook_url: "{{ vault_xvpn_notify_webhook_url | default('') }}"
 # xvpn_hardening_dnf_automatic_enabled: false
 # Addresses fail2ban never bans: put the operator and controller addresses here.
 # xvpn_hardening_fail2ban_ignoreip: ["198.51.100.5"]
+
+# LAN access per Panel squad (alternative to xvpn_node_lan_cidrs on a node). Every squad must already exist in the
+# Panel; its members reach the listed subnets through the node.
+# xvpn_lan_squads:
+#   lan-hq: [10.1.0.0/16]
+#   lan-dev: [10.2.0.0/16]
+#   lan-ops:
+#     - cidr: 10.3.0.0/24
+#       ports: [22, 443]

@@ -14,3 +14,8 @@ xvpn_node_lan_cidrs:
 xvpn_node_lan_dns:
   - domains: [corp.example]
     servers: [192.168.10.53]
+
+# Squads mode: LAN access by the membership of the Panel squads of xvpn_lan_squads (group_vars). It excludes
+# xvpn_node_lan_cidrs above: clear that list first. Put the users into the squads in the Panel, then enable the flag
+# and run with --check first; the access report is written on the controller.
+# xvpn_node_lan_squads_enabled: true
