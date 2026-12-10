@@ -26,3 +26,10 @@ fi
 
 cases="$(find "$WORK" -maxdepth 1 -name '*.ok' | wc -l)"
 echo "lan_squads: OK (${cases} cases)"
+
+if ! ANSIBLE_NOCOLOR=1 ansible-playbook -i localhost, scripts/lan_squads/validate_smoke.yml >"$WORK/validate.log" 2>&1; then
+  tail -n 40 "$WORK/validate.log" >&2
+  echo "FAIL validate_smoke"
+  exit 1
+fi
+grep -h 'validate_smoke: OK' "$WORK/validate.log" | sed 's/^[^v]*//; s/"$//'
