@@ -189,13 +189,13 @@
     label: "{{ item.name }}"
   no_log: true
 
-# One JSON list of one user per file: the format tasks/client.yml of the spike reads.
+# One JSON list of one user per file: the format tasks/client.yml of the spike reads. Only the listed keys that the
+# Panel answer carries are kept (the numeric id and the vless uuid are required by the client, the rest is optional).
 - name: Squads fixtures | write the per-user files
   ansible.builtin.copy:
     content: >-
-      {{ [dict(['id', 'username', 'uuid', 'vlessUuid', 'shortUuid']
-               | zip(['id', 'username', 'uuid', 'vlessUuid', 'shortUuid'] | map('extract', (item.content | b64decode | from_json).body.response)))]
-         | to_json }}
+      {{ [(item.content | b64decode | from_json).body.response | dict2items
+          | selectattr('key', 'in', ['id', 'username', 'uuid', 'vlessUuid', 'shortUuid']) | items2dict] | to_json }}
     dest: "{{ xvpn_fx_private }}/user-{{ item.item.name }}.json"
     owner: root
     group: root

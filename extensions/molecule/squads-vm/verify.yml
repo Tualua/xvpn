@@ -73,7 +73,7 @@
             xvpn_sq_user_uuid: >-
               {{ dict(xvpn_squads_users | map(attribute='name')
                       | zip(xvpn_sq_user_files.results | map(attribute='content') | map('b64decode') | map('from_json')
-                            | map('first') | map(attribute='uuid'))) }}
+                            | map('first') | map(attribute='uuid', default=''))) }}
           no_log: true
 
         - name: Squads verify | start the client Xray with the roles u-a and u-none
