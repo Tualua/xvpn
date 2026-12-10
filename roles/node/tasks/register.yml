@@ -12,6 +12,15 @@
       api_url: "{{ xvpn_node_panel_api_url }}"
       api_token_file: "{{ xvpn_node_panel_api_token_file }}"
   block:
+    - name: Node register | require the LAN squad membership of this run
+      ansible.builtin.assert:
+        that: xvpn_node_lan_squad_users is mapping
+        fail_msg: >-
+          the LAN squad membership of xvpn_lan_squads was not read; run the role through tasks/main.yml
+          or tasks/register.yml
+        quiet: true
+      when: xvpn_node_lan_squads_enabled | bool
+
     # The template always renders the own BLOCK rule first (LAN-03, roles/node/tasks/lan.yml).
     # The recursive combine replaces lists: an override of routing.rules must carry the BLOCK rule, which the module
     # enforces through required_block_cidrs; the managed Reality target and serverNames are enforced the same way.
@@ -32,6 +41,12 @@
         # finalRules and the dns guards (D-05); all four are empty for a node without LAN.
         required_own_cidrs: "{{ xvpn_node_own_cidrs }}"
         required_lan_cidrs: "{{ xvpn_node_lan_cidrs }}"
+        # Squads mode: the map and the member lists come from the single Panel read of this run (lan_squads.yml, once
+        # per node per run, normally in the first play; the lan.yml include at the top of this file re-runs only the
+        # local asserts) and are the same lists the access report is written from (D-11). The module injects them
+        # with lan_rules.apply_user_lists before its normalized compare (LSQ-06). Other modes pass empty values.
+        lan_squads: "{{ xvpn_lan_squads if (xvpn_node_lan_squads_enabled | bool) else {} }}"
+        lan_squad_users: "{{ xvpn_node_lan_squad_users | default({}) if (xvpn_node_lan_squads_enabled | bool) else {} }}"
         required_dns: "{{ xvpn_node_lan_dns }}"
         required_dns_upstreams: "{{ xvpn_node_dns_upstreams_resolved }}"
         # Written on the Panel host before the PATCH, removed by the node task below after a confirmed re-sync.
