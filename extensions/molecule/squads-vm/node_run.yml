@@ -1,0 +1,8 @@
+---
+# One run of the product node playbook with the squads stand values. converge.yml imports it once; nested runs of later
+# plans (07-11, 07-13) start it with ansible-playbook from the controller.
+- name: Load the stand values
+  ansible.builtin.import_playbook: load_vars.yml
+
+- name: Node plays of the product
+  ansible.builtin.import_playbook: ../../../playbooks/node.yml

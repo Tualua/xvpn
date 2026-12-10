@@ -1,0 +1,46 @@
+---
+# The product playbooks on two enforcing VMs: Panel plays, the squads and users created through the Panel API (the role
+# never creates LAN squads or users), then the node plays with squads mode on. No node play is copied here.
+- name: Load the stand values
+  ansible.builtin.import_playbook: load_vars.yml
+
+- name: Panel plays of the product
+  ansible.builtin.import_playbook: ../../../playbooks/panel.yml
+  vars:
+    ansible_pipelining: true
+
+- name: Squads fixtures on the Panel VM
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Squads converge | fixtures with a recorded failure
+      block:
+        - name: Squads converge | create the squads and the users
+          ansible.builtin.include_tasks: tasks/panel_fixtures.yml
+      rescue:
+        # Record first, then re-raise: the results file names the failing stage and task (no secrets, message truncated).
+        - name: Squads converge | create the results directory
+          ansible.builtin.file:
+            path: "{{ xvpn_squads_results_dir }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0700"
+
+        - name: Squads converge | record the failed stage
+          ansible.builtin.copy:
+            content: >-
+              {{ {'stage': 'converge-fixtures', 'failed_task': ansible_failed_task.name | default(''),
+                  'message': ansible_failed_result.msg | default('') | string | truncate(200)} | to_nice_json }}
+            dest: "{{ xvpn_squads_results_dir }}/results.json"
+            owner: root
+            group: root
+            mode: "0600"
+
+        - name: Squads converge | re-raise the failure
+          ansible.builtin.fail:
+            msg: "Squads fixtures failed at '{{ ansible_failed_task.name | default('') }}'"
+
+- name: Node plays of the product
+  ansible.builtin.import_playbook: node_run.yml

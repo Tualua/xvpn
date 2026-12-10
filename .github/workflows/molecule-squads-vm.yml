@@ -1,0 +1,229 @@
+---
+# Phase 7 squads mode (LSQ-02, D-14): extensions/molecule/squads-vm runs the product playbooks on the two-VM stand
+# (Panel VM + node VM, SELinux enforcing). alma10 on every push to main that touches the squads code paths;
+# alma10 + rocky10 + oracle10 nightly and by workflow_dispatch (platforms: all, the default, or alma10 only).
+# Evidence of a run is its conclusion success at the exact pushed headSha: a cancelled or timed-out run is no evidence.
+name: molecule-squads-vm
+
+"on":
+  push:
+    branches: [main]
+    paths:
+      - roles/node/**
+      - plugins/**
+      - playbooks/node.yml
+      - roles/panel/defaults/main.yml
+      - extensions/molecule/squads-vm/**
+      - extensions/molecule/spike-v11/tasks/**
+      - extensions/molecule/shared/**
+      - .github/workflows/molecule-squads-vm.yml
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Platforms to run (all = alma10, rocky10 and oracle10)
+        type: choice
+        options: [all, alma10]
+        default: all
+
+permissions:
+  contents: read
+
+env:
+  # VM sizes in MiB, read by extensions/molecule/squads-vm/molecule.yml and by the Memory budget step.
+  XVPN_SQUADS_PANEL_MEMORY: "4096"
+  XVPN_SQUADS_NODE_MEMORY: "2048"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - name: Pick the platforms
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          if [ "$EVENT" = "push" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ "$PLATFORMS" = "alma10" ]; }; then
+            echo 'matrix={"platform":["alma10"]}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix={"platform":["alma10","rocky10","oracle10"]}' >> "$GITHUB_OUTPUT"
+          fi
+
+  squads-vm:
+    needs: plan
+    # ubuntu-24.04 standard runner of this public repository: 4 vCPU / 16 GiB RAM.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    # Only a newer push supersedes an older push run of the same ref and platform (it tests a superset of the code);
+    # nightly and dispatched runs are never cancelled.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.platform }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      MOLECULE_EPHEMERAL_DIRECTORY: /tmp/molecule-squads-vm
+      XVPN_DIAG_DIR: /tmp/xvpn-diag
+      XVPN_SQUADS_PLATFORM: ${{ matrix.platform }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Select the box of the platform
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          case "$PLATFORM" in
+            alma10)
+              box=almalinux/10; version=10.2.20260914; url=""; sha=""; sha_type="" ;;
+            rocky10)
+              box=rocky10-libvirt-10.3-20261112.0; version=""
+              url=https://dl.rockylinux.org/pub/rocky/10/images/x86_64/Rocky-10-Vagrant-Libvirt-10.3-20261112.0.x86_64.vagrant.libvirt.box
+              sha=491cf68af9e485bdd9317051ccfeb68301e86d04476a15b5cfd065d0bd7159ea; sha_type=sha256 ;;
+            oracle10)
+              box=oraclelinux10-libvirt-10.1.710; version=""
+              url=https://yum.oracle.com/boxes/oraclelinux/ol10/OL10U1_x86_64-vagrant-libvirt-b710.box
+              sha=66b15e98537906b1d0f60bcba12a2c47fad25d421760ed1ec8eafd0fbe59a25a; sha_type=sha256 ;;
+            *) echo "::error::unknown platform $PLATFORM"; exit 1 ;;
+          esac
+          {
+            echo "XVPN_SQUADS_BOX=$box"
+            echo "XVPN_SQUADS_BOX_VERSION=$version"
+            echo "XVPN_SQUADS_BOX_URL=$url"
+            echo "XVPN_SQUADS_BOX_SHA256=$sha"
+            echo "XVPN_SQUADS_BOX_SHA256_TYPE=$sha_type"
+          } >> "$GITHUB_ENV"
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: KVM gate
+        # World-writable /dev/kvm: acceptable only on ephemeral GitHub-hosted runners (T-01-21).
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -c /dev/kvm || { echo "::error::KVM is not available on this runner"; exit 1; }
+      - name: Memory budget
+        run: |
+          mem_total_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+          mem_avail_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+          mem_total=$((mem_total_kb / 1024))
+          mem_avail=$((mem_avail_kb / 1024))
+          echo "MemTotal: ${mem_total} MiB, MemAvailable: ${mem_avail} MiB, nproc: $(nproc)"
+          if [ "$XVPN_SQUADS_PANEL_MEMORY" -lt 3072 ]; then
+            echo "::error::XVPN_SQUADS_PANEL_MEMORY below the 3072 MiB floor"; exit 1
+          fi
+          if [ "$XVPN_SQUADS_NODE_MEMORY" -lt 1536 ]; then
+            echo "::error::XVPN_SQUADS_NODE_MEMORY below the 1536 MiB floor"; exit 1
+          fi
+          required=$((XVPN_SQUADS_PANEL_MEMORY + XVPN_SQUADS_NODE_MEMORY + 1024))
+          if [ "$mem_avail" -lt "$required" ]; then
+            echo "::error::molecule-squads-vm needs ${required} MiB for two VMs, the runner has ${mem_avail} MiB available"
+            exit 1
+          fi
+      - name: Install libvirt and Vagrant
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils libvirt-daemon-system libvirt-daemon-driver-qemu \
+            libvirt-clients libvirt-dev dnsmasq-base ebtables
+          if apt-cache policy vagrant-libvirt | grep -q 'Candidate: [^(]'; then
+            sudo apt-get install -y --no-install-recommends vagrant vagrant-libvirt libarchive-tools
+          else
+            curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
+            echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg]" \
+              "https://apt.releases.hashicorp.com $(lsb_release -cs) main" \
+              | sudo tee /etc/apt/sources.list.d/hashicorp.list
+            sudo apt-get update
+            sudo apt-get install -y vagrant build-essential ruby-dev libxml2-dev libxslt-dev zlib1g-dev
+            vagrant plugin install vagrant-libvirt --plugin-version 0.12.2
+          fi
+          vagrant --version
+          vagrant plugin list
+          sudo systemctl start libvirtd
+          sudo setfacl -m user:$USER:rw /var/run/libvirt/libvirt-sock
+      - name: Cache test binaries
+        # The pinned Xray client zip; get_url re-verifies its sha256 on every run (T-03-27, T-03-41).
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/xvpn-molecule
+          key: xvpn-molecule-xray-v26.11.9-b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
+      - name: Install tooling
+        run: python -m pip install -r requirements-dev.txt "ansible-core==2.21.*"
+      - name: Link collection and install deps
+        run: |
+          mkdir -p .ansible/collections/ansible_collections/xvpn
+          ln -sfn "$GITHUB_WORKSPACE" .ansible/collections/ansible_collections/xvpn/remnawave
+          ansible-galaxy collection install -r requirements.yml -p .ansible/collections
+          echo "ANSIBLE_COLLECTIONS_PATH=$GITHUB_WORKSPACE/.ansible/collections" >> "$GITHUB_ENV"
+      - name: Drop the box version constraint for direct box files
+        # Vagrant rejects a version constraint together with a direct box_url path (an empty value still counts).
+        if: matrix.platform != 'alma10'
+        run: sed -i '/box_version:/d' extensions/molecule/squads-vm/molecule.yml
+      - name: Molecule
+        id: molecule
+        timeout-minutes: 105
+        env:
+          ANSIBLE_FORCE_COLOR: "1"
+          PY_COLORS: "1"
+        run: molecule test -s squads-vm --destroy=never
+      - name: Collect the squads results
+        # Runs after a red scenario too: results.json names the failing stage and task (no secrets).
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          ANSIBLE_HOST_KEY_CHECKING: "False"
+        run: |
+          mkdir -p "$MOLECULE_EPHEMERAL_DIRECTORY/squads-results"
+          if [ ! -e "$MOLECULE_EPHEMERAL_DIRECTORY/inventory" ]; then
+            echo "::notice::no Molecule inventory, the scenario failed before the VMs were created"
+            exit 0
+          fi
+          ansible -i "$MOLECULE_EPHEMERAL_DIRECTORY/inventory" remnawave_panel -b -m ansible.builtin.fetch \
+            -a "src=/var/lib/xvpn-squads/results.json dest=$MOLECULE_EPHEMERAL_DIRECTORY/squads-results/results.json flat=true" \
+            || echo "::warning::squads results are incomplete"
+      - name: Upload the squads results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: squads-vm-results-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.platform }}
+          path: ${{ env.MOLECULE_EPHEMERAL_DIRECTORY }}/squads-results
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Collect failure diagnostics
+        if: failure() && steps.molecule.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          ANSIBLE_HOST_KEY_CHECKING: "False"
+        run: |
+          mkdir -p "$XVPN_DIAG_DIR"
+          if [ ! -e "$MOLECULE_EPHEMERAL_DIRECTORY/inventory" ]; then
+            echo "::notice::no Molecule inventory, the scenario failed before the VMs were created"
+            exit 0
+          fi
+          ansible-playbook -i "$MOLECULE_EPHEMERAL_DIRECTORY/inventory" extensions/molecule/diagnostics/collect.yml \
+            -e "xvpn_diag_dest=$XVPN_DIAG_DIR" || echo "::warning::failure diagnostics are incomplete"
+      - name: Upload failure diagnostics
+        # May contain redacted container stdout (T-fbp-01), hence the short retention.
+        if: failure() && steps.molecule.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: molecule-squads-vm-${{ matrix.platform }}-diagnostics-${{ github.run_attempt }}
+          path: ${{ env.XVPN_DIAG_DIR }}
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Destroy VMs
+        # The test runs with --destroy=never so results and diagnostics can reach the VMs; this must stay always().
+        if: always()
+        timeout-minutes: 20
+        run: molecule destroy -s squads-vm

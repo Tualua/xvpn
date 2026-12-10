@@ -1,0 +1,206 @@
+---
+# Squads and users of the stand, created through the Panel API on the Panel VM (the role never creates them). Idempotent:
+# an existing squad or user is left as is. Secrets never reach argv: the helper reads the API token from its file; the
+# user files with the vless uuids stay 0600 under private/ and every task that reads them has no_log.
+- name: Squads fixtures | create the results and private directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - "{{ xvpn_squads_results_dir }}"
+    - "{{ xvpn_squads_results_dir }}/private"
+
+- name: Squads fixtures | create the helper directory
+  ansible.builtin.file:
+    path: "{{ xvpn_spike_helper_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Squads fixtures | install the spike helpers
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ xvpn_spike_helper_dir }}/{{ item | basename }}"
+    owner: root
+    group: root
+    mode: "0755"
+  with_fileglob:
+    - "{{ playbook_dir }}/../shared/files/xvpn_spike_*.py"
+
+- name: Squads fixtures | label the helper directory
+  ansible.builtin.command:
+    argv: [restorecon, -R, "{{ xvpn_spike_helper_dir }}"]
+  changed_when: false
+
+- name: Squads fixtures | resolve the helper command
+  ansible.builtin.set_fact:
+    xvpn_fx_cli: >-
+      python3 -I {{ xvpn_spike_helper_dir }}/xvpn_spike_panel.py --token-file {{ xvpn_squads_panel_token_file }}
+    xvpn_fx_private: "{{ xvpn_squads_results_dir }}/private"
+
+# Bounded readiness wait: a slow Panel start is diagnosed as such instead of failing the first fixture call.
+- name: Squads fixtures | wait for the Panel API
+  ansible.builtin.command:
+    cmd: "{{ xvpn_fx_cli }} call --method GET --path /api/internal-squads --status-only"
+  register: xvpn_fx_ready
+  until: xvpn_fx_ready.rc == 0 and (xvpn_fx_ready.stdout | from_json).status | default(0) == 200
+  retries: 30
+  delay: 10
+  changed_when: false
+  failed_when: false
+
+- name: Squads fixtures | assert the Panel API answered
+  ansible.builtin.assert:
+    that:
+      - xvpn_fx_ready.rc == 0
+      - (xvpn_fx_ready.stdout | from_json).status | default(0) == 200
+    fail_msg: "Panel API not ready after 300 s"
+    quiet: true
+
+- name: Squads fixtures | read the squads
+  ansible.builtin.command:
+    cmd: "{{ xvpn_fx_cli }} call --method GET --path /api/internal-squads --out {{ xvpn_fx_private }}/squads.json"
+  changed_when: false
+
+- name: Squads fixtures | slurp the squads
+  ansible.builtin.slurp:
+    src: "{{ xvpn_fx_private }}/squads.json"
+  register: xvpn_fx_squads_raw
+
+- name: Squads fixtures | name the squads to create
+  ansible.builtin.set_fact:
+    xvpn_fx_squad_names: "{{ (xvpn_fx_squads_raw.content | b64decode | from_json).body.response.internalSquads | map(attribute='name') | list }}"
+    xvpn_fx_squads_wanted: "{{ xvpn_squads_users | map(attribute='squads') | flatten | unique | list }}"
+
+- name: Squads fixtures | assert the squads of the users are the declared ones or the seeded one
+  ansible.builtin.assert:
+    that:
+      - xvpn_fx_squads_wanted | difference(xvpn_lan_squads.keys() | list + ['Default-Squad']) | length == 0
+      - "'Default-Squad' in xvpn_fx_squad_names"
+    fail_msg: "a fixture user names an unknown squad, or the Default-Squad is missing in the Panel"
+    quiet: true
+
+- name: Squads fixtures | write the squad bodies
+  ansible.builtin.copy:
+    content: "{{ {'name': item, 'inbounds': []} | to_json }}"
+    dest: "{{ xvpn_fx_private }}/squad-{{ item }}.json"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ xvpn_lan_squads.keys() | list | difference(xvpn_fx_squad_names) }}"
+
+- name: Squads fixtures | create the missing squads
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_fx_cli }} call --method POST --path /api/internal-squads
+      --body-file {{ xvpn_fx_private }}/squad-{{ item }}.json --status-only
+  register: xvpn_fx_squad_created
+  changed_when: true
+  failed_when: xvpn_fx_squad_created.rc != 0 or (xvpn_fx_squad_created.stdout | from_json).status not in [200, 201]
+  loop: "{{ xvpn_lan_squads.keys() | list | difference(xvpn_fx_squad_names) }}"
+
+- name: Squads fixtures | read the squads again
+  ansible.builtin.command:
+    cmd: "{{ xvpn_fx_cli }} call --method GET --path /api/internal-squads --out {{ xvpn_fx_private }}/squads.json"
+  changed_when: false
+
+- name: Squads fixtures | slurp the squads again
+  ansible.builtin.slurp:
+    src: "{{ xvpn_fx_private }}/squads.json"
+  register: xvpn_fx_squads_raw
+
+- name: Squads fixtures | map the squad names to uuids
+  ansible.builtin.set_fact:
+    xvpn_fx_squad_uuid: >-
+      {{ dict((xvpn_fx_squads_raw.content | b64decode | from_json).body.response.internalSquads
+              | map(attribute='name') | zip((xvpn_fx_squads_raw.content | b64decode | from_json).body.response.internalSquads
+              | map(attribute='uuid'))) }}
+  no_log: true
+
+- name: Squads fixtures | assert every wanted squad exists
+  ansible.builtin.assert:
+    that:
+      - xvpn_fx_squads_wanted | difference(xvpn_fx_squad_uuid.keys() | list) | length == 0
+    fail_msg: "a wanted squad is still missing in the Panel after the creation step"
+    quiet: true
+  no_log: true
+
+- name: Squads fixtures | probe the users
+  ansible.builtin.command:
+    cmd: "{{ xvpn_fx_cli }} call --method GET --path /api/users/by-username/{{ item.name }} --status-only"
+  register: xvpn_fx_probe
+  changed_when: false
+  failed_when: false
+  loop: "{{ xvpn_squads_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Squads fixtures | name the users to create
+  ansible.builtin.set_fact:
+    xvpn_fx_missing: >-
+      {{ xvpn_fx_probe.results | rejectattr('stdout', 'search', '"status": 200') | map(attribute='item') | list }}
+
+- name: Squads fixtures | write the user bodies
+  ansible.builtin.copy:
+    content: >-
+      {{ {'username': item.name, 'expireAt': '2099-12-31T00:00:00.000Z',
+          'activeInternalSquads': item.squads | map('extract', xvpn_fx_squad_uuid) | list} | to_json }}
+    dest: "{{ xvpn_fx_private }}/body-{{ item.name }}.json"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ xvpn_fx_missing }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Squads fixtures | create the missing users
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_fx_cli }} call --method POST --path /api/users
+      --body-file {{ xvpn_fx_private }}/body-{{ item.name }}.json --status-only
+  register: xvpn_fx_user_created
+  changed_when: true
+  failed_when: xvpn_fx_user_created.rc != 0 or (xvpn_fx_user_created.stdout | from_json).status not in [200, 201]
+  loop: "{{ xvpn_fx_missing }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Squads fixtures | read every user
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_fx_cli }} call --method GET --path /api/users/by-username/{{ item.name }}
+      --out {{ xvpn_fx_private }}/read-{{ item.name }}.json
+  changed_when: false
+  loop: "{{ xvpn_squads_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Squads fixtures | slurp every user
+  ansible.builtin.slurp:
+    src: "{{ xvpn_fx_private }}/read-{{ item.name }}.json"
+  register: xvpn_fx_read
+  loop: "{{ xvpn_squads_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+# One JSON list of one user per file: the format tasks/client.yml of the spike reads.
+- name: Squads fixtures | write the per-user files
+  ansible.builtin.copy:
+    content: >-
+      {{ [dict(['id', 'username', 'uuid', 'vlessUuid', 'shortUuid']
+               | zip(['id', 'username', 'uuid', 'vlessUuid', 'shortUuid'] | map('extract', (item.content | b64decode | from_json).body.response)))]
+         | to_json }}
+    dest: "{{ xvpn_fx_private }}/user-{{ item.item.name }}.json"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ xvpn_fx_read.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  no_log: true

@@ -1,0 +1,55 @@
+---
+# Squads-mode stand values, loaded last (include_vars) after the example inventory values. Values of the node-vm stand
+# are kept; the additions are the squads mode flag, the squad map and the fixture users.
+xvpn_panel_domain: panel.xvpn.test
+xvpn_subscription_domain: sub.xvpn.test
+xvpn_panel_subscription_enabled: false
+xvpn_node_domain: node.xvpn.test
+xvpn_node_address: "{{ hostvars[groups['remnawave_nodes'][0]]['ansible_facts']['default_ipv4']['address'] }}"
+xvpn_edge_acme_email: ""
+xvpn_panel_admin_password: ""
+# CI never talks to production Let's Encrypt (QA-05): Pebble runs on each VM itself.
+xvpn_edge_acme_ca: custom
+xvpn_edge_acme_ca_server: https://127.0.0.1:14000/dir
+xvpn_edge_acme_trusted_ca_file: /etc/pebble/certs/pebble.minica.pem
+xvpn_node_cert_gate_ca_file: /var/lib/xvpn-molecule/pebble-issuer-root.pem
+xvpn_notify_webhook_url: http://127.0.0.1:18099/hook  # xvpn-test-fixture: non-secret
+xvpn_notify_webhook_allow_http: true
+# TEST STAND ONLY (T-05-22, CI self-ban): the controller connects from the vagrant-libvirt management network.
+xvpn_hardening_fail2ban_ignoreip: ['192.168.121.0/24']
+ansible_pipelining: true
+
+# Squads mode (LSQ-01): the per-node list of CIDRs is empty (the two modes are mutually exclusive), the flag is on.
+xvpn_node_lan_cidrs: []
+xvpn_node_lan_squads_enabled: true
+# The stub DNS group of the namespace stand; its server lies inside the declared subnet of lan-a.
+xvpn_node_lan_dns:
+  - domains: [corp.test]
+    servers: [10.77.0.2]
+# Layout fixed for every squads-vm plan (07-07, 07-11, 07-08, 07-14, 07-12, 07-13, 07-09). The node VM own address
+# 10.77.0.1 lies inside the subnet of lan-a (allowed: own addresses stay blocked first).
+xvpn_lan_squads:
+  lan-a:
+    - {cidr: 10.77.0.0/24, ports: "18090"}
+  lan-b:
+    - 10.80.0.0/24
+    - {cidr: 10.78.0.0/24, ports: "18090-18095"}
+  lan-s:
+    - 10.79.0.0/24
+  lan-void:
+    - 10.98.0.0/24
+  lan-ov:
+    - 10.98.0.128/25
+
+# Stand constants read by the fixture and verify plays on the Panel host, where the role defaults are not loaded.
+xvpn_squads_results_dir: /var/lib/xvpn-squads
+xvpn_squads_panel_token_file: /var/lib/xvpn/rw-panel/secrets/api-token
+# The helpers of the phase 6 spike (Panel API client, node log classifier) are reused as they are.
+xvpn_spike_helper_dir: /usr/local/libexec/xvpn-molecule
+# Fixture users: each one is in the squad that holds the node inbound plus its LAN squads. u-orphan has no node access.
+xvpn_squads_users:
+  - {name: u-a, squads: [Default-Squad, lan-a]}
+  - {name: u-b, squads: [Default-Squad, lan-b]}
+  - {name: u-ab, squads: [Default-Squad, lan-a, lan-b]}
+  - {name: u-none, squads: [Default-Squad]}
+  - {name: u-orphan, squads: [lan-a]}
