@@ -5,16 +5,16 @@ milestone_name: LAN-доступ по группам и синхронизаци
 current_phase: 07
 current_phase_name: LAN-доступ по squad'ам на ноде
 status: executing
-stopped_at: Completed 07-02-PLAN.md
-last_updated: "2026-12-10T13:13:49.943Z"
+stopped_at: Completed-07-03-PLAN.md
+last_updated: "2026-12-10T13:22:39.083Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 07 execution started
-state_head: c3de83d5aa1f8dd5e9f4c7dd62eabd69abf03528
+state_head: 68b070b92ec7adee6e847da8f169efe94907b7cb
 progress:
   total_phases: 4
   completed_phases: 1
   total_plans: 25
-  completed_plans: 13
+  completed_plans: 14
   percent: 25
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-09)
 ## Current Position
 
 Phase: 07 (LAN-доступ по squad'ам на ноде) — EXECUTING
-Plan: 3 of 14
+Plan: 4 of 14
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 07 execution started
 
@@ -138,6 +138,7 @@ Progress: [███░░░░░░░] 25% (v1.1)
 | Phase 06 P10 | 40min | 2 tasks | 6 files |
 | Phase 07 P01 | 28 min | 3 tasks | 8 files |
 | Phase 07 P02 | 25 min | 2 tasks | 3 files |
+| Phase 07 P03 | 20min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -235,6 +236,7 @@ Recent decisions affecting current work:
 - [Phase 07]: ruleTag scheme xvpn-lan:{tag} for the first port group, xvpn-lan:{tag}#k for the next; lan_rules.py is stdlib-only and shared with Phase 8
 - [Phase 07]: D-07: a squad CIDR is a problem only when wholly covered by own addresses; a subnet containing an own address is allowed
 - [Phase 07]: users/stream cursor query key is 'cursor' (3.4.11 contract), pinned as USERS_STREAM_CURSOR_PARAM
+- [Phase 07]: 07-03: lan_squad_users ids converted to decimal strings in the module; enforce_lan_squads runs after enforce_declared(lan=()) and adds the LAN-DNS union check without changing enforce_dns
 
 ### Pending Todos
 
@@ -292,8 +294,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T13:13:49.454Z
-Stopped at: Completed 07-02-PLAN.md
+Last session: 2026-12-10T13:22:37.816Z
+Stopped at: Completed-07-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
