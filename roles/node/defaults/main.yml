@@ -84,6 +84,17 @@ xvpn_node_lan_cidrs: []
 # (D-06); all other client names are resolved by the nameservers of the node's /etc/resolv.conf.
 xvpn_node_lan_dns: []
 
+# LAN access per squad (squads mode, LSQ-01..LSQ-05). xvpn_lan_squads is a global map in group_vars:
+# {<squad name>: <CIDR | [CIDR, ...] | {cidr, ports}>}, IPv4 only, inside xvpn_node_blocked_cidrs. A CIDR that consists only
+# of own addresses of the node is refused; a subnet that merely contains an own address is allowed (own addresses stay
+# blocked first). The map changes nothing on a node until the explicit per-node flag below is true; the flag is
+# mutually exclusive with xvpn_node_lan_cidrs and needs xvpn_node_register: true.
+xvpn_lan_squads: {}
+xvpn_node_lan_squads_enabled: false
+# Controller directory of the per-node JSON report of the squads mode. The report holds usernames: the directory is
+# written 0700 and the files 0600; keep it outside any git checkout.
+xvpn_node_lan_report_dir: "~/.cache/xvpn/lan-report"
+
 # Exact set of internal squads that hold the node inbound. Every run adds the inbound to each listed squad
 # (Default-Squad is seeded by the Panel, another listed squad is created when missing) and removes the inbound of this
 # node from every squad not listed; inbounds of other profiles stay, squads are never deleted. An empty list removes

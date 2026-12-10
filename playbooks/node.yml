@@ -1,4 +1,22 @@
 ---
+- name: Node LAN squads check (read-only)
+  hosts: "{{ xvpn_node_hosts_group | default('remnawave_nodes') }}"
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  tags: [always]
+  pre_tasks:
+    - name: Skip the LAN squads check when the node is decommissioned
+      ansible.builtin.meta: end_host
+      when: xvpn_node_state | default('present') == 'absent'
+  tasks:
+    # LSQ-01: the declaration is validated here, before any role changes a host. A node without the flag is untouched.
+    - name: Check the LAN squads declaration
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.node
+        tasks_from: lan
+      when: xvpn_node_lan_squads_enabled | default(false) | bool
+
 - name: Node preflight (read-only)
   hosts: "{{ xvpn_node_hosts_group | default('remnawave_nodes') }}"
   become: true

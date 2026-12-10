@@ -1,0 +1,75 @@
+---
+# Negative smoke of the before-changes validation (LSQ-01, LSQ-05): runs the role entry tasks_from: lan on localhost
+# for every refusal case and asserts the failure text, plus typing cases and the D-09 positive case. Read-only: the
+# entry makes no Panel call. Run by scripts/lan_squads/run.sh.
+- name: Squad LAN validation smoke
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars:
+    smoke_ok_vars:
+      xvpn_node_lan_squads_enabled: true
+      xvpn_node_register: true
+      xvpn_node_lan_cidrs: []
+      xvpn_lan_squads:
+        lan-a: ["10.77.0.0/24"]
+    smoke_cases:
+      - id: both-modes
+        expect: "xvpn_node_lan_cidrs and xvpn_node_lan_squads_enabled"
+        vars:
+          xvpn_node_lan_cidrs: ["10.77.0.0/24"]
+      - id: empty-map
+        expect: "xvpn_lan_squads is empty"
+        vars:
+          xvpn_lan_squads: {}
+      - id: register-off
+        expect: "needs xvpn_node_register: true"
+        vars:
+          xvpn_node_register: false
+      - id: bad-ports
+        expect: "xvpn_lan_squads.lan-a:"
+        vars:
+          xvpn_lan_squads:
+            lan-a: {cidr: "10.77.0.0/24", ports: "0"}
+      - id: public-cidr
+        expect: "xvpn_lan_squads.lan-a:"
+        vars:
+          xvpn_lan_squads:
+            lan-a: ["8.8.8.0/24"]
+      - id: own-address-only
+        expect: "xvpn_lan_squads.lan-a:"
+        vars:
+          xvpn_public_ip: "10.77.0.1"
+          xvpn_lan_squads:
+            lan-a: ["10.77.0.1/32"]
+      - id: flag-yes
+        expect: "must be a boolean"
+        vars:
+          xvpn_node_lan_squads_enabled: "yes"
+      - id: non-map
+        expect: "xvpn_lan_squads must be a map"
+        vars:
+          xvpn_lan_squads: ["10.77.0.0/24"]
+    smoke_positive:
+      - id: both-maps-d09
+        vars:
+          xvpn_node_squads: [Default-Squad, lan-a]
+      - id: flag-string-true
+        vars:
+          xvpn_node_lan_squads_enabled: "true"
+  tasks:
+    - name: Smoke | refusal cases
+      ansible.builtin.include_tasks: validate_case.yml
+      loop: "{{ smoke_cases }}"
+      loop_control:
+        loop_var: smoke_case
+
+    - name: Smoke | positive cases
+      ansible.builtin.include_tasks: validate_positive.yml
+      loop: "{{ smoke_positive }}"
+      loop_control:
+        loop_var: smoke_case
+
+    - name: Smoke | report
+      ansible.builtin.debug:
+        msg: "validate_smoke: OK ({{ smoke_cases | length + smoke_positive | length }} cases)"

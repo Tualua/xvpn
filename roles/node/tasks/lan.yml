@@ -20,11 +20,17 @@
     that: xvpn_node_lan_problems | length == 0
     fail_msg: "{{ xvpn_node_lan_problems | join('; ') }}"
     quiet: true
+  when: not (xvpn_node_lan_squads_enabled | default(false) | bool)
   vars:
     xvpn_node_lan_problems: >-
       {{ xvpn_node_lan_cidrs
          | xvpn.remnawave.node_lan_errors(xvpn_node_lan_dns, xvpn_node_blocked_cidrs, xvpn_node_own_cidrs,
                                           xvpn_node_dns_upstreams_resolved) }}
+
+# Squads mode (LSQ-01, LSQ-05): type, mode exclusion, register gate and declaration checks.
+- name: Node LAN | check the LAN squads declaration
+  ansible.builtin.include_tasks: lan_squads.yml
+  when: xvpn_node_lan_squads_enabled | default(false) | bool
 
 # Internal marker, not an option: the template LAN branch renders only after the assert above passed.
 - name: Node LAN | mark the LAN inputs validated

@@ -1,0 +1,29 @@
+---
+# One refusal case of validate_smoke.yml: the role entry must fail with the expected text.
+- name: "Smoke | run the role entry | {{ smoke_case.id }}"
+  block:
+    - name: "Smoke | include tasks_from lan | {{ smoke_case.id }}"
+      ansible.builtin.include_role:
+        name: xvpn.remnawave.node
+        tasks_from: lan
+      vars:
+        smoke_v: "{{ smoke_ok_vars | combine(smoke_case.vars) }}"
+        xvpn_node_lan_squads_enabled: "{{ smoke_v.xvpn_node_lan_squads_enabled }}"
+        xvpn_node_register: "{{ smoke_v.xvpn_node_register }}"
+        xvpn_node_lan_cidrs: "{{ smoke_v.xvpn_node_lan_cidrs }}"
+        xvpn_lan_squads: "{{ smoke_v.xvpn_lan_squads }}"
+        xvpn_public_ip: "{{ smoke_v.xvpn_public_ip | default('') }}"
+        xvpn_node_squads: "{{ smoke_v.xvpn_node_squads | default(['Default-Squad']) }}"
+        xvpn_node_lan_squad_users: {}
+
+    - name: "Smoke | the block must not succeed | {{ smoke_case.id }}"
+      ansible.builtin.set_fact:
+        smoke_unexpected_success: true
+  rescue:
+    - name: "Smoke | the failure text matches | {{ smoke_case.id }}"
+      ansible.builtin.assert:
+        that:
+          - smoke_unexpected_success is not defined
+          - smoke_case.expect in ansible_failed_result.msg
+        fail_msg: "FAIL {{ smoke_case.id }}: got {{ ansible_failed_result.msg | default('?') }}"
+        quiet: true

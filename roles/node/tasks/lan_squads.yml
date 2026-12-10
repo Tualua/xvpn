@@ -1,0 +1,52 @@
+---
+# Squads-mode checks, read-only: no Panel call, no network (LSQ-01, LSQ-05). Included by lan.yml when the flag is on,
+# from the first play of playbooks/node.yml (before any host change) and again by main.yml and register.yml.
+- name: Node LAN squads | check the types
+  ansible.builtin.assert:
+    that:
+      - >-
+        xvpn_node_lan_squads_enabled is boolean
+        or (xvpn_node_lan_squads_enabled is string and (xvpn_node_lan_squads_enabled | lower) in ['true', 'false'])
+    fail_msg: >-
+      xvpn_node_lan_squads_enabled must be a boolean (true/false; on the command line -e xvpn_node_lan_squads_enabled=true)
+    quiet: true
+
+- name: Node LAN squads | check that xvpn_lan_squads is a map
+  ansible.builtin.assert:
+    that: xvpn_lan_squads is mapping
+    fail_msg: "xvpn_lan_squads must be a map {squad name: CIDR | list of CIDRs | {cidr, ports}}"
+    quiet: true
+
+- name: Node LAN squads | refuse both LAN modes on one node
+  ansible.builtin.assert:
+    that: xvpn_node_lan_cidrs | length == 0
+    fail_msg: >-
+      xvpn_node_lan_cidrs and xvpn_node_lan_squads_enabled are mutually exclusive on one node: clear xvpn_node_lan_cidrs
+      in the host_vars of {{ inventory_hostname }} or turn the flag off
+    quiet: true
+
+- name: Node LAN squads | require a non-empty squad map
+  ansible.builtin.assert:
+    that: xvpn_lan_squads | length > 0
+    fail_msg: >-
+      xvpn_node_lan_squads_enabled is true but xvpn_lan_squads is empty: declare the squad map in group_vars
+    quiet: true
+
+- name: Node LAN squads | require registration (the lists come from the Panel)
+  ansible.builtin.assert:
+    that: xvpn_node_register | bool
+    fail_msg: >-
+      xvpn_node_lan_squads_enabled needs xvpn_node_register: true: the LAN squad lists are read from the Panel;
+      set xvpn_node_register: true or turn the flag off
+    quiet: true
+
+- name: Node LAN squads | validate the declaration
+  ansible.builtin.assert:
+    that: xvpn_node_lan_squads_problems | length == 0
+    fail_msg: "{{ xvpn_node_lan_squads_problems | join('; ') }}"
+    quiet: true
+  vars:
+    xvpn_node_lan_squads_problems: >-
+      {{ xvpn_lan_squads
+         | xvpn.remnawave.node_lan_squads_errors(xvpn_node_lan_dns, xvpn_node_blocked_cidrs, xvpn_node_own_cidrs,
+                                                 xvpn_node_dns_upstreams_resolved) }}
