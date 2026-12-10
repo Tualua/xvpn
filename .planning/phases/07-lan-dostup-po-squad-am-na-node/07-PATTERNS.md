@@ -25,7 +25,7 @@
 | `roles/node/tasks/register.yml` (MOD) | task | CRUD | он сам | exact |
 | `roles/node/templates/config-profile.json.j2` (MOD) | template | transform | он сам (ветки `lan`/`dnson`) | exact |
 | `playbooks/node.yml` (MOD) | playbook | request-response | он сам (play «Node preflight (read-only)») | exact |
-| `scripts/selfsteal/profile-cidrs.golden.json` (NEW, Wave 0) | test fixture | transform | `scripts/selfsteal/profile-nolan.golden.json` | exact |
+| `scripts/lan_squads/golden/nolan.raw.json`, `scripts/lan_squads/golden/cidrs.raw.json` (NEW, Wave 0; location per 07-01 decision: all phase-7 render goldens in `scripts/lan_squads/golden/`, not `scripts/selfsteal/`) | test fixture | transform | `scripts/selfsteal/profile-nolan.golden.json` | exact |
 | `scripts/lan_squads/render.yml` (NEW) | script (render-golden) | transform | `scripts/selfsteal/render.yml` | exact |
 | `scripts/lan_squads/run.sh` (NEW) | script | batch | `scripts/selfsteal/run.sh` (только каркас) | role-match |
 | `scripts/check.sh` (MOD) | script | batch | он сам (строки 81, 122, 282) | exact |
@@ -165,7 +165,7 @@ enforce_declared(module, desired, p["reality_inbounds"], p["required_block_cidrs
 
 **Analog:** он сам.
 
-**Ограничение LSQ-05:** вывод веток no-LAN и cidrs должен остаться байт в байт. Новые ветки оборачивать `{%- if squads -%}`; не менять пробелы в старых путях. Перед правкой снять golden cidrs-профиля (Wave 0).
+**Ограничение LSQ-05:** вывод веток no-LAN и cidrs должен остаться байт в байт. Новые ветки оборачивать `{%- if squads -%}`; не менять пробелы в старых путях. Перед правкой снять golden cidrs-профиля в `scripts/lan_squads/golden/` (Wave 0, 07-01).
 
 **Существующие переменные ветвления** (строки 22-25):
 ```jinja
@@ -317,7 +317,7 @@ def run_module(args, check_mode=False):
 
 ---
 
-### Render-golden: `scripts/lan_squads/render.yml`, `run.sh`, `scripts/selfsteal/profile-cidrs.golden.json` (script, transform)
+### Render-golden: `scripts/lan_squads/render.yml`, `run.sh`, `scripts/lan_squads/golden/` (script, transform)
 
 **Analog:** `scripts/selfsteal/render.yml` и `profile-nolan.golden.json`.
 
@@ -342,7 +342,7 @@ def run_module(args, check_mode=False):
             (lookup('ansible.builtin.file', xvpn_selfsteal_work ~ '/profile-nolan.json') | from_json)
             == (lookup('ansible.builtin.file', playbook_dir ~ '/profile-nolan.golden.json') | from_json)
 ```
-Для LSQ-05 дополнить сравнением по ТЕКСТУ до `from_json` (JSON-сравнение скрывает смену пробелов). `profile-cidrs.golden.json` снимать с неизменённого шаблона до правок (Wave 0). Фикстурные переменные (`xvpn_node_inbound_tag`, `xvpn_edge_https_address`, `xvpn_node_domain`, `xvpn_node_blocked_cidrs`...) брать из `render.yml:1-40`. `run.sh` без podman/Xray (нужен только `ansible-playbook`): каркас `set -euo pipefail; ROOT=...; cd "$ROOT"` из `scripts/selfsteal/run.sh:11-13`, вывод `lan_squads: OK (<n> cases)` / `FAIL <case id>` по конвенции селфстил-гейта. Подключить в `scripts/check.sh` рядом с `scripts/selfsteal/*.yml` (строки 81 и 282) и в список lint.
+Для LSQ-05 дополнить сравнением по ТЕКСТУ до `from_json` (JSON-сравнение скрывает смену пробелов). Golden'ы старых веток (`scripts/lan_squads/golden/nolan.raw.json`, `scripts/lan_squads/golden/cidrs.raw.json`, сырой текст) снимать с неизменённого шаблона до правок (Wave 0, 07-01); golden'ы новых squad-кейсов (07-04) лежат там же как разобранный JSON. Фикстурные переменные (`xvpn_node_inbound_tag`, `xvpn_edge_https_address`, `xvpn_node_domain`, `xvpn_node_blocked_cidrs`...) брать из `render.yml:1-40`. `run.sh` без podman/Xray (нужен только `ansible-playbook`): каркас `set -euo pipefail; ROOT=...; cd "$ROOT"` из `scripts/selfsteal/run.sh:11-13`, вывод `lan_squads: OK (<n> cases)` / `FAIL <case id>` по конвенции селфстил-гейта. Подключить в `scripts/check.sh` рядом с `scripts/selfsteal/*.yml` (строки 81 и 282) и в список lint.
 
 ---
 

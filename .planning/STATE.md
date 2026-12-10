@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: LAN-доступ по группам и синхронизация с AD
-current_phase: 07
+current_phase: 7
 current_phase_name: LAN-доступ по squad'ам на ноде
 status: executing
 stopped_at: Phase 7 context gathered
-last_updated: "2026-12-10T03:55:09.204Z"
+last_updated: "2026-12-10T06:43:06.397Z"
 last_activity: 2026-12-09
 last_activity_desc: Phase 06 complete, transitioned to Phase 7
-state_head: e94d807bbeffa2a6c6c66a5ef8a8a77e91b41a68
+state_head: a0af7ae0d855264353be830e60b74ee39bdb4255
 progress:
   total_phases: 4
   completed_phases: 1
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-09)
 
 ## Current Position
 
-Phase: 07 (LAN-доступ по squad'ам на ноде) — READY TO EXECUTE
+Phase: 7 (LAN-доступ по squad'ам на ноде) — READY TO EXECUTE
 Plan: Not started
 Status: Ready to execute
 Last activity: 2026-12-09 — Phase 06 complete, transitioned to Phase 7
