@@ -1,0 +1,49 @@
+---
+# Renders the PRODUCTION node profile template for the squad LAN gate (scripts/lan_squads/run.sh, LSQ-05).
+# Nothing is copied or re-typed: the template is read from the role. Every case renders the template with the
+# vars of one inventory shape and compares the RAW text byte for byte with scripts/lan_squads/golden/<case>.raw.json,
+# so a later template edit that changes an old branch fails the gate (the raw compare uses rstrip=false, see case.yml).
+# Input: xvpn_lan_squads_work (work directory, extra var). Extra var xvpn_lan_squads_capture=true writes the goldens
+# instead of comparing; capture is used once on an unmodified template and never by check.sh.
+- name: Squad LAN gate | render the production node profile
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../roles/node/vars/main.yml
+  vars:
+    xvpn_lan_squads_root: "{{ playbook_dir }}/../.."
+    xvpn_lan_squads_capture: false
+    xvpn_edge_https_address: "127.0.0.1:8443"
+    xvpn_node_domain: node.test
+    xvpn_node_inbound_tag: vless-reality-gate
+  tasks:
+    - name: Squad LAN gate | require the work directory
+      ansible.builtin.assert:
+        that:
+          - xvpn_lan_squads_work is defined
+          - xvpn_lan_squads_work | length > 0
+        quiet: true
+
+    # v1.0 branch without any LAN. 198.51.100.10 (TEST-NET-2) stands in for a public interface IP of the node.
+    - name: Squad LAN gate | case nolan
+      ansible.builtin.include_tasks: case.yml
+      vars:
+        xvpn_lan_squads_case: nolan
+        xvpn_node_lan_cidrs: []
+        xvpn_node_lan_dns: []
+        xvpn_node_own_cidrs: ["127.0.0.0/8", "::1/128", "198.51.100.10/32"]
+
+    # v1.0 cidrs branch with declared LAN DNS, so the DNS-DIRECT branch is frozen too.
+    - name: Squad LAN gate | case cidrs
+      ansible.builtin.include_tasks: case.yml
+      vars:
+        xvpn_lan_squads_case: cidrs
+        xvpn_node_lan_validated: true
+        xvpn_node_lan_cidrs: ["127.9.0.0/24"]
+        xvpn_node_own_cidrs: ["127.0.0.1/32", "127.9.0.10/32", "::1/128"]
+        xvpn_node_lan_dns:
+          - {domains: [corp.test], servers: [127.9.0.53]}
+          - {domains: [lab.test], servers: [127.9.0.54]}
+          - {domains: [corp.local], servers: [127.9.0.55]}
+        xvpn_node_dns_upstreams_resolved: ["127.9.0.99"]

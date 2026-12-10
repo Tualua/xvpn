@@ -122,6 +122,7 @@ echo "examples: OK"
 # API-01: unit tests of the collection plugins against a stdlib fake Panel (unittest only, no PyPI test runner).
 PYTHONPATH="$ROOT/.ansible/collections" "$ANSIBLE_PYTHON" -m unittest discover -s tests/unit -t "$ROOT" -q
 echo "unit: OK"
+bash scripts/lan_squads/run.sh
 
 # DOC-04 / D-20: no real secret in the repository. Self-test first (proves the scan still catches planted
 # secrets), then the scan of the working-tree content of every tracked file (.planning/ included).
@@ -279,7 +280,7 @@ if [ "${#scenarios[@]}" -gt 0 ] && [ "${#ext_playbooks[@]}" -eq 0 ]; then
   echo "no extensions/molecule playbook was syntax-checked" >&2
   exit 1
 fi
-for f in "${playbooks[@]}" "${ext_playbooks[@]}" scripts/gate/render.yml scripts/selfsteal/render.yml; do
+for f in "${playbooks[@]}" "${ext_playbooks[@]}" scripts/gate/render.yml scripts/selfsteal/render.yml scripts/lan_squads/render.yml; do
   echo "syntax-check: $f"
   ansible-playbook --syntax-check -i localhost, "$f"
 done

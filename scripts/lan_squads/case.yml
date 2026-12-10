@@ -1,0 +1,32 @@
+---
+# One render case of scripts/lan_squads/render.yml: the vars of the case come from the including task.
+- name: "Squad LAN gate | render the production template, case {{ xvpn_lan_squads_case }}"
+  ansible.builtin.template:
+    src: "{{ xvpn_lan_squads_root }}/roles/node/templates/config-profile.json.j2"
+    dest: "{{ xvpn_lan_squads_work }}/{{ xvpn_lan_squads_case }}.raw.json"
+    mode: "0644"
+
+- name: "Squad LAN gate | capture the golden, case {{ xvpn_lan_squads_case }}"
+  ansible.builtin.copy:
+    src: "{{ xvpn_lan_squads_work }}/{{ xvpn_lan_squads_case }}.raw.json"
+    dest: "{{ playbook_dir }}/golden/{{ xvpn_lan_squads_case }}.raw.json"
+    mode: "0644"
+  when: xvpn_lan_squads_capture | bool
+
+- name: "Squad LAN gate | the raw render equals the golden, case {{ xvpn_lan_squads_case }}"
+  ansible.builtin.assert:
+    that:
+      - >-
+        lookup('ansible.builtin.file', xvpn_lan_squads_work ~ '/' ~ xvpn_lan_squads_case ~ '.raw.json', rstrip=false)
+        == lookup('ansible.builtin.file', playbook_dir ~ '/golden/' ~ xvpn_lan_squads_case ~ '.raw.json', rstrip=false)
+      - >-
+        (lookup('ansible.builtin.file', xvpn_lan_squads_work ~ '/' ~ xvpn_lan_squads_case ~ '.raw.json') | from_json)
+        == (lookup('ansible.builtin.file', playbook_dir ~ '/golden/' ~ xvpn_lan_squads_case ~ '.raw.json') | from_json)
+    fail_msg: "FAIL {{ xvpn_lan_squads_case }}"
+    quiet: true
+
+- name: "Squad LAN gate | record the pass, case {{ xvpn_lan_squads_case }}"
+  ansible.builtin.copy:
+    content: "{{ xvpn_lan_squads_case }}\n"
+    dest: "{{ xvpn_lan_squads_work }}/{{ xvpn_lan_squads_case }}.ok"
+    mode: "0644"

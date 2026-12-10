@@ -1,0 +1,28 @@
+{
+  "log": {"loglevel": "warning"},  "inbounds": [
+    {
+      "tag": "vless-reality-gate",
+      "port": 443,
+      "protocol": "vless",
+      "settings": {"clients": [], "decryption": "none"},
+      "streamSettings": {
+        "network": "tcp",
+        "security": "reality",
+        "realitySettings": {
+          "show": false,
+          "target": "127.0.0.1:8443",
+          "xver": 0,
+          "serverNames": ["node.test"]
+        }
+      },
+      "sniffing": {"enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": true}
+    }
+  ],
+  "outbounds": [    {"tag": "DIRECT", "protocol": "freedom", "settings": {"finalRules": [{"action": "block", "ip": ["127.0.0.0/8", "::1/128", "198.51.100.10/32"]}]}},    {"tag": "BLOCK", "protocol": "blackhole"}
+  ],
+  "routing": {
+    "domainStrategy": "IPIfNonMatch",
+    "rules": [      {"type": "field", "ip": ["127.0.0.0/8", "::1/128", "198.51.100.10/32"], "outboundTag": "BLOCK"},      {"type": "field", "ip": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "0.0.0.0/8", "::1/128", "::/128", "fc00::/7", "fe80::/10"], "outboundTag": "BLOCK"}
+    ]
+  }
+}
