@@ -164,7 +164,7 @@ def _lan_cidr_errors(lan_cidrs, blocked):
     return errors, lan_nets
 
 
-def _lan_dns_errors(lan_dns, lan_nets, own, upstreams):
+def _lan_dns_errors(lan_dns, lan_nets, own, upstreams, label="xvpn_node_lan_cidrs entry"):
     errors = []
     domains_of = []
     if not isinstance(upstreams, list) or not upstreams:
@@ -211,7 +211,7 @@ def _lan_dns_errors(lan_dns, lan_nets, own, upstreams):
                         "declared domains would reach it (a declared LAN server may not be a plain upstream)" % addr
                     )
                 if not any(addr in n for n in lan_nets):
-                    errors.append("xvpn_node_lan_dns: server %s is outside every xvpn_node_lan_cidrs entry" % addr)
+                    errors.append("xvpn_node_lan_dns: server %s is outside every %s" % (addr, label))
                 if any(addr.version == n.version and addr in n for n in own):
                     errors.append("xvpn_node_lan_dns: server %s is an own address of the node" % addr)
     for i in range(len(domains_of)):
@@ -226,6 +226,10 @@ def _lan_dns_errors(lan_dns, lan_nets, own, upstreams):
                             "have to pick one" % (a, b)
                         )
     return errors
+
+
+# Public cross-filter API: node_lan_squads.py reuses the v1.0 DNS rules through this name (D-03, one set of DNS rules).
+lan_dns_errors = _lan_dns_errors
 
 
 def node_lan_errors(lan_cidrs, lan_dns, blocked_cidrs, own_cidrs, upstreams=None):

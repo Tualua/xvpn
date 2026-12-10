@@ -93,3 +93,37 @@
             content: "squads-unvalidated\n"
             dest: "{{ xvpn_lan_squads_work }}/squads-unvalidated.ok"
             mode: "0644"
+
+    # Two squads, an empty-port squad name sorted, a squad with two port groups (#2 tag) and entries with and without port.
+    - name: Squad LAN gate | case squads-multi
+      ansible.builtin.include_tasks: case_squads.yml
+      vars:
+        xvpn_lan_squads_case: squads-multi
+        xvpn_node_lan_squads_enabled: true
+        xvpn_node_lan_validated: true
+        xvpn_node_lan_cidrs: []
+        xvpn_node_lan_dns: []
+        xvpn_lan_squads:
+          lan-b:
+            - "10.80.0.0/24"
+            - {cidr: 10.78.0.0/24, ports: "18090-18095"}
+          lan-a:
+            - {cidr: 10.77.0.0/24, ports: "18090"}
+          lan-s:
+            - "10.79.0.0/24"
+        xvpn_node_own_cidrs: ["127.0.0.0/8", "::1/128", "198.51.100.10/32"]
+
+    # Squads mode with declared LAN-DNS: rule 0 is the xvpn-dns rule, DNS-DIRECT pinned, then own BLOCK, then squad rules.
+    - name: Squad LAN gate | case squads-dns
+      ansible.builtin.include_tasks: case_squads.yml
+      vars:
+        xvpn_lan_squads_case: squads-dns
+        xvpn_node_lan_squads_enabled: true
+        xvpn_node_lan_validated: true
+        xvpn_node_lan_cidrs: []
+        xvpn_node_lan_dns:
+          - {domains: [corp.test], servers: [10.77.0.53]}
+        xvpn_node_dns_upstreams_resolved: ["198.51.100.53"]
+        xvpn_lan_squads:
+          lan-a: ["10.77.0.0/24"]
+        xvpn_node_own_cidrs: ["127.0.0.0/8", "::1/128", "10.77.0.1/32", "198.51.100.10/32"]

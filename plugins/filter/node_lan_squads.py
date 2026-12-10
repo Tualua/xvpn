@@ -33,9 +33,11 @@ _value:
 """
 
 import ipaddress
+import json
 
 from ansible.errors import AnsibleFilterError
 
+from ansible_collections.xvpn.remnawave.plugins.filter.node_lan import lan_dns_errors
 from ansible_collections.xvpn.remnawave.plugins.module_utils import lan_rules
 
 
@@ -65,9 +67,79 @@ def node_lan_squads_cidrs(squads_map):
     return result
 
 
+def node_lan_squads_errors(squads_map, lan_dns, blocked, own, upstreams=None):
+    """Problems of the squad inputs: declaration problems plus the v1.0 LAN-DNS rules against the squad union."""
+    if not isinstance(lan_dns, list):
+        return ["xvpn_node_lan_dns must be a list of DNS groups (use [] for none), got %r" % (lan_dns,)]
+    try:
+        problems = lan_rules.declaration_problems(squads_map, list(blocked or []), list(own or []))
+    except ValueError as exc:
+        return ["xvpn_lan_squads: %s" % exc]
+    if problems or not lan_dns:
+        return problems
+    union = []
+    for squad in lan_rules.normalize_squads(squads_map):
+        union.extend(ipaddress.ip_network(e["cidr"]) for e in squad["entries"])
+    union = list(ipaddress.collapse_addresses([n for n in union if n.version == 4]))
+    own_nets = []
+    for item in own or []:
+        try:
+            own_nets.append(ipaddress.ip_network(str(item).strip(), strict=False))
+        except ValueError:
+            continue
+    problems.extend(lan_dns_errors(lan_dns, union, own_nets, upstreams, label="xvpn_lan_squads subnet"))
+    return problems
+
+
+def node_lan_squads_warnings(squads_map):
+    try:
+        return lan_rules.declaration_warnings(lan_rules.normalize_squads(squads_map))
+    except ValueError as exc:
+        raise AnsibleFilterError("node_lan_squads_warnings: %s" % exc)
+
+
+def _route_object(stdout):
+    data = json.loads(stdout)
+    if isinstance(data, list):
+        if len(data) != 1:
+            raise ValueError("expected one route")
+        data = data[0]
+    if not isinstance(data, dict):
+        raise ValueError("expected an object")
+    return data
+
+
+def node_lan_route_warnings(probes, defaults):
+    """Warnings for squad subnets without a route or reached through a default gateway (LSQ-07)."""
+    gateways = set()
+    for route in defaults or []:
+        if isinstance(route, dict) and route.get("gateway"):
+            gateways.add(str(route["gateway"]))
+    warnings = []
+    for probe in probes or []:
+        cidr = probe.get("cidr")
+        if probe.get("rc") not in (0, "0", None):
+            warnings.append("xvpn_lan_squads: %s has no route from the node" % cidr)
+            continue
+        try:
+            route = _route_object(probe.get("stdout") or "")
+        except ValueError:
+            warnings.append("xvpn_lan_squads: %s route check could not parse the output of ip route get" % cidr)
+            continue
+        if route.get("gateway") and str(route["gateway"]) in gateways:
+            warnings.append(
+                "xvpn_lan_squads: %s is routed through the default gateway (the subnet is declared but reached via "
+                "the default route; check the LAN uplink of the node)" % cidr
+            )
+    return warnings
+
+
 class FilterModule(object):
     def filters(self):
         return {
             "node_lan_squads_blocks": node_lan_squads_blocks,
             "node_lan_squads_cidrs": node_lan_squads_cidrs,
+            "node_lan_squads_errors": node_lan_squads_errors,
+            "node_lan_squads_warnings": node_lan_squads_warnings,
+            "node_lan_route_warnings": node_lan_route_warnings,
         }
