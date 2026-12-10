@@ -13,6 +13,15 @@
         quiet: true
       when: xvpn_node_state == 'present'
 
+    - name: Node | refuse two LAN modes
+      ansible.builtin.assert:
+        that: not (xvpn_node_lan_squads_enabled | default(false) | bool and xvpn_node_lan_cidrs | default([]) | length > 0)
+        fail_msg: >-
+          xvpn_node_lan_cidrs and xvpn_node_lan_squads_enabled are mutually exclusive on one node: clear xvpn_node_lan_cidrs
+          in the host_vars of {{ inventory_hostname }} or turn the flag off
+        quiet: true
+      when: xvpn_node_state == 'present'
+
     - name: Node | validate the node domain
       ansible.builtin.assert:
         that:
