@@ -118,6 +118,22 @@ options:
     type: list
     elements: str
     default: []
+  lan_squads:
+    description:
+      - The raw C(xvpn_lan_squads) map (squad name to a list of subnets or C({cidr, ports}) objects). When not empty
+        the module works in squads mode, normalizes the map with the shared C(lan_rules) library, injects the user
+        lists into the C(xvpn-lan:*) rules BEFORE the comparison (an unchanged membership never PATCHes) and refuses
+        any profile whose squad rules, C(DIRECT-*) outbounds or plain C(DIRECT) outbound differ from the declaration.
+      - Mutually exclusive with a non-empty O(required_lan_cidrs); needs O(required_own_cidrs).
+    type: dict
+    default: {}
+  lan_squad_users:
+    description:
+      - Map of squad name to the list of Panel user ids of its members (the C(squad_users) result of
+        M(xvpn.remnawave.remnawave_lan_squad_members)). Ids are sorted numerically; an empty list becomes the
+        sentinel C(xvpn:noone), never an empty user list.
+    type: dict
+    default: {}
   direct_outbound_tag:
     description: Outbound tag of the LAN-capable freedom outbound.
     type: str
@@ -191,6 +207,7 @@ import re
 import secrets
 
 from ansible.module_utils.basic import AnsibleModule
+from ansible_collections.xvpn.remnawave.plugins.module_utils import lan_rules
 from ansible_collections.xvpn.remnawave.plugins.module_utils.remnawave import (
     RemnawaveClient,
     apply_panel_mutations,
@@ -592,6 +609,131 @@ def enforce_declared(
         enforce_no_dns_path(module, desired, dns_tag, dns_outbound_tag)
 
 
+def enforce_lan_squads(
+    module,
+    desired,
+    own,
+    squads,
+    lists,
+    managed,
+    block_tag,
+    direct_tag,
+    dns_tag,
+    dns_outbound_tag,
+    required_cidrs=(),
+    dns_groups=(),
+):
+    """Squads mode: the final desired config must be exactly the declared squad shape (LSQ-03, LSQ-04)."""
+    var = "xvpn_lan_squads"
+    own_text = [str(n) for n in own]
+    own_nets = _networks(module, "required_own_cidrs", own_text)
+    problems = lan_rules.invariant_problems(desired)
+    if problems:
+        _fail_override(module, "%s: %s" % (var, "; ".join(problems)))
+    # CR-01 holds in every mode and does not depend on enforce_declared
+    strategy = (desired.get("routing") or {}).get("domainStrategy")
+    if strategy not in ("IPIfNonMatch", "IPOnDemand"):
+        _fail_override(
+            module,
+            "routing.domainStrategy must be IPIfNonMatch or IPOnDemand, otherwise the squad and %s rules do not apply "
+            "to domain destinations" % block_tag,
+        )
+    for entry in managed:
+        sniffing = (_find_inbound(desired, entry["tag"]) or {}).get("sniffing") or {}
+        if sniffing.get("enabled") and not sniffing.get("routeOnly"):
+            _fail_override(
+                module,
+                "sniffing of managed inbound %s must set routeOnly: true, otherwise a sniffed domain replaces the "
+                "destination and bypasses the %s rules" % (entry["tag"], block_tag),
+            )
+    enforce_own_and_lan(module, desired, own_nets, (), required_cidrs, block_tag, direct_tag, dns_tag, dns_outbound_tag)
+    expected = lan_rules.build_squad_blocks(squads, own_text)
+    exp_rules = lan_rules.apply_user_lists({"routing": {"rules": expected["rules"]}}, lists)["routing"]["rules"]
+    rules = (desired.get("routing") or {}).get("rules") or []
+    client = [r for r in rules if not _is_dns_rule(r, dns_tag, dns_outbound_tag)]
+    blocked = next(
+        (i for i, r in enumerate(client) if i and isinstance(r, dict) and r.get("outboundTag") == block_tag), None
+    )
+    if blocked is None:
+        _fail_override(module, "the %s rule over xvpn_node_blocked_cidrs must follow the squad rules" % block_tag)
+    if required_cidrs and not _covers(_networks(module, "required_block_cidrs", list(required_cidrs)), client[blocked].get("ip")):
+        _fail_override(module, "the %s rule after the squad rules must cover xvpn_node_blocked_cidrs" % block_tag)
+    between = client[1:blocked]
+    _compare_declared(module, "squad rule", between, exp_rules, "ruleTag", var, ())
+    outbounds = desired.get("outbounds") or []
+    wanted = dict((o["tag"], o) for o in expected["outbounds"])
+    for outbound in outbounds:
+        tag = str(outbound.get("tag", "")) if isinstance(outbound, dict) else ""
+        if tag.startswith(lan_rules.OUTBOUND_PREFIX) and tag not in wanted:
+            _fail_override(module, "%s: outbound %s is not declared by a squad" % (var, tag))
+    for tag, want in sorted(wanted.items()):
+        found = [o for o in outbounds if isinstance(o, dict) and o.get("tag") == tag]
+        if len(found) != 1:
+            _fail_override(module, "%s: outbound %s must exist exactly once" % (var, tag))
+        got = found[0]
+        settings = got.get("settings") if isinstance(got.get("settings"), dict) else {}
+        if got.get("protocol") != "freedom" or not (
+            str(settings.get("domainStrategy") or "").startswith(("UseIP", "ForceIP"))
+        ):
+            _fail_override(
+                module, "%s: outbound %s must be a freedom outbound with domainStrategy UseIP or ForceIP" % (var, tag)
+            )
+        _compare_declared(module, "outbound", [got], [want], "tag", var, ("domainStrategy",))
+    plain = (_outbound(desired, direct_tag).get("settings") or {}).get("finalRules")
+    if not (
+        isinstance(plain, list)
+        and len(plain) == 1
+        and isinstance(plain[0], dict)
+        and set(plain[0]) == {"action", "ip"}
+        and plain[0]["action"] == "block"
+        and _covers(own_nets, plain[0]["ip"])
+        and _inside(plain[0]["ip"], own_nets)
+    ):
+        _fail_override(
+            module,
+            "%s: the finalRules of outbound %s must be exactly [block own addresses]: LAN is reachable only through a "
+            "per-squad DIRECT-<squad> outbound gated by a user rule (LSQ-04)" % (var, direct_tag),
+        )
+    if dns_groups:
+        nets = [ipaddress.ip_network(e["cidr"]) for s in squads for e in s["entries"]]
+        for group in dns_groups:
+            for server in group["servers"]:
+                address = ipaddress.ip_address(str(server))
+                if not any(address in net for net in nets):
+                    module.fail_json(
+                        msg="xvpn_node_lan_dns server %s lies outside every subnet of xvpn_lan_squads" % server
+                    )
+    ids = set(i for ids in lists.values() for i in ids)
+    if len(ids) > lan_rules.MEMBER_CEILING:
+        module.warn(
+            "xvpn_lan_squads: %d unique user ids exceed the ceiling of %d (06-CONTEXT D-11); the profile grows with "
+            "every member" % (len(ids), lan_rules.MEMBER_CEILING)
+        )
+
+
+def _compare_declared(module, what, got_items, want_items, key, var, ignore):
+    """Items must equal the declaration (user lists of rules compared too); an ADDED key gets its own message."""
+    if len(got_items) != len(want_items):
+        _fail_override(
+            module,
+            "%s: the %ss must be exactly the declared ones (%d expected, %d found, in order)"
+            % (var, what, len(want_items), len(got_items)),
+        )
+    for got, want in zip(got_items, want_items):
+        if lan_rules.normalize(got) == lan_rules.normalize(want):
+            continue
+        label = want.get(key)
+        if isinstance(got, dict) and set(want) < set(got) and all(
+            lan_rules.normalize(got[k]) == lan_rules.normalize(v) for k, v in want.items()
+        ):
+            _fail_override(
+                module,
+                "%s: extending the LAN squad rules is not supported in squads mode (%s %s carries the extra keys %s)"
+                % (var, what, label, ", ".join(sorted(set(got) - set(want)))),
+            )
+        _fail_override(module, "%s: %s %s differs from the declaration" % (var, what, label))
+
+
 class Keys(object):
     """Lazy source of one x25519 batch per run (the Panel returns 30 keypairs per call)."""
 
@@ -671,6 +813,8 @@ def main():
         block_outbound_tag=dict(type="str", default="BLOCK"),
         required_own_cidrs=dict(type="list", elements="str", default=[]),
         required_lan_cidrs=dict(type="list", elements="str", default=[]),
+        lan_squads=dict(type="dict", default={}),
+        lan_squad_users=dict(type="dict", default={}),
         required_dns=dict(
             type="list",
             elements="dict",
@@ -715,11 +859,32 @@ def main():
         own = _networks(module, "required_own_cidrs", p["required_own_cidrs"])
         lan = _networks(module, "required_lan_cidrs", p["required_lan_cidrs"])
         _networks(module, "required_block_cidrs", p["required_block_cidrs"])
-        if (lan or p["required_dns"]) and not own:
+        squads = []
+        lists = {}
+        if p["lan_squads"]:
+            if lan:
+                module.fail_json(
+                    msg="xvpn_node_lan_cidrs and xvpn_node_lan_squads_enabled are mutually exclusive on one node: "
+                    "use either the shared LAN set or the LAN squads"
+                )
+            try:
+                squads = lan_rules.normalize_squads(p["lan_squads"])
+                lists = dict(
+                    (str(k), sorted(set(str(i) for i in (v or [])), key=lambda x: int(x)))
+                    for k, v in p["lan_squad_users"].items()
+                )
+            except ValueError as exc:
+                module.fail_json(msg="xvpn_lan_squads / lan_squad_users: %s" % exc)
+        if (lan or p["required_dns"] or squads) and not own:
             module.fail_json(
-                msg="required_lan_cidrs and required_dns need required_own_cidrs: the own addresses of the node "
-                "must be blocked before any LAN access is declared"
+                msg="required_lan_cidrs, lan_squads and required_dns need required_own_cidrs: the own addresses of "
+                "the node must be blocked before any LAN access is declared"
             )
+        if squads:
+            try:
+                desired = lan_rules.apply_user_lists(desired, lists)
+            except ValueError as exc:
+                module.fail_json(msg="lan_squad_users: %s" % exc)
         enforce_declared(
             module,
             desired,
@@ -734,6 +899,21 @@ def main():
             dns_tag=p["dns_tag"],
             dns_outbound_tag=p["dns_outbound_tag"],
         )
+        if squads:
+            enforce_lan_squads(
+                module,
+                desired,
+                [str(n) for n in p["required_own_cidrs"]],
+                squads,
+                lists,
+                p["reality_inbounds"],
+                p["block_outbound_tag"],
+                p["direct_outbound_tag"],
+                p["dns_tag"],
+                p["dns_outbound_tag"],
+                required_cidrs=p["required_block_cidrs"],
+                dns_groups=p["required_dns"],
+            )
         try:
             apply_panel_mutations(desired)
         except ValueError as exc:

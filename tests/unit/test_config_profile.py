@@ -911,5 +911,261 @@ class ConfigProfileTest(unittest.TestCase):
         self.assert_accepted(self.lan_nodns_args, lan_nodns_config())
 
 
+SQUAD_USERS = {"lan-a": [10, 9]}
+
+
+def squads_config(squads=None):
+    """The squads shape of the template: own BLOCK, squad rules, blocked BLOCK, plain DIRECT [block own], DIRECT-<tag>."""
+    from ansible_collections.xvpn.remnawave.plugins.module_utils import lan_rules
+
+    declared = squads or {"lan-a": ["10.77.0.0/24"]}
+    blocks = lan_rules.build_squad_blocks(lan_rules.normalize_squads(declared), list(OWN))
+    cfg = own_config()
+    cfg["routing"]["rules"][1:1] = copy.deepcopy(blocks["rules"])
+    cfg["outbounds"].extend(copy.deepcopy(blocks["outbounds"]))
+    return cfg
+
+
+def squad_rule(cfg, tag="xvpn-lan:lan-a"):
+    return next(r for r in cfg["routing"]["rules"] if r.get("ruleTag") == tag)
+
+
+def squad_outbound(cfg, tag="DIRECT-lan-a"):
+    return next(o for o in cfg["outbounds"] if o["tag"] == tag)
+
+
+class LanSquadsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.token_file = os.path.join(self.tmp.name, "tok")
+        with open(self.token_file, "w") as handle:
+            handle.write(secrets.token_hex(16) + "\n")
+
+    def args(self, fake, cfg=None, **extra):
+        out = {
+            "api_url": fake.url,
+            "api_token_file": self.token_file,
+            "name": "node-1",
+            "config": cfg if cfg is not None else squads_config(),
+            "reality_inbounds": managed(),
+            "required_block_cidrs": list(BLOCK),
+            "required_own_cidrs": list(OWN),
+            "lan_squads": {"lan-a": ["10.77.0.0/24"]},
+            "lan_squad_users": dict(SQUAD_USERS),
+        }
+        out.update(extra)
+        return out
+
+    def patches(self, fake):
+        return [r for r in fake.requests if r["method"] == "PATCH"]
+
+    def refused(self, cfg=None, text=None, **extra):
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, cfg, **extra))
+            self.assertTrue(res.get("failed"), res)
+            if text:
+                self.assertIn(text, res["msg"])
+            self.assertEqual([r for r in fake.requests if r["method"] in ("POST", "PATCH")], [])
+            return res
+
+    # --- tracer ---
+
+    def test_tracer_squads_patch_then_noop(self):
+        with FakePanel() as fake:
+            first = run_module(self.args(fake))
+            self.assertFalse(first.get("failed"), first)
+            self.assertTrue(first["changed"])
+            stored = fake.resources["config_profiles"][0]["config"]
+            self.assertEqual(squad_rule(stored)["user"], ["9", "10"])
+            fake.requests.clear()
+            again = run_module(self.args(fake))
+            self.assertFalse(again.get("failed"), again)
+            self.assertFalse(again["changed"], again)
+            self.assertEqual(self.patches(fake), [])
+            fake.requests.clear()
+            third = run_module(self.args(fake, lan_squad_users={"lan-a": ["10", "9"]}))
+            self.assertFalse(third["changed"], third)
+            self.assertEqual(self.patches(fake), [])
+
+    def test_membership_change_patches_once(self):
+        with FakePanel() as fake:
+            run_module(self.args(fake))
+            fake.requests.clear()
+            res = run_module(self.args(fake, lan_squad_users={"lan-a": [9, 10, 11]}))
+            self.assertTrue(res["changed"], res)
+            self.assertEqual(len(self.patches(fake)), 1)
+            self.assertEqual(squad_rule(fake.resources["config_profiles"][0]["config"])["user"], ["9", "10", "11"])
+
+    def test_empty_squad_becomes_sentinel(self):
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, lan_squad_users={"lan-a": []}))
+            self.assertFalse(res.get("failed"), res)
+            self.assertEqual(squad_rule(fake.resources["config_profiles"][0]["config"])["user"], ["xvpn:noone"])
+
+    # --- mutual exclusion ---
+
+    def test_mutual_exclusion(self):
+        res = self.refused(text="xvpn_node_lan_cidrs", required_lan_cidrs=["10.1.0.0/16"])
+        self.assertIn("xvpn_node_lan_squads_enabled", res["msg"])
+
+    def test_squads_need_own(self):
+        self.refused(text="required_own_cidrs", required_own_cidrs=[])
+
+    # --- enforce refusals ---
+
+    def test_own_block_not_first(self):
+        cfg = squads_config()
+        rules = cfg["routing"]["rules"]
+        rules[0], rules[1] = rules[1], rules[0]
+        self.refused(cfg, "first client routing rule")
+
+    def test_squad_rule_removed(self):
+        cfg = squads_config()
+        cfg["routing"]["rules"] = [r for r in cfg["routing"]["rules"] if r.get("ruleTag") != "xvpn-lan:lan-a"]
+        self.refused(cfg, "xvpn_node_profile_override")
+
+    def test_squad_rules_reordered(self):
+        cfg = squads_config({"lan-a": ["10.77.0.0/24", {"cidr": "10.78.0.0/24", "ports": "22"}]})
+        rules = cfg["routing"]["rules"]
+        rules[1], rules[2] = rules[2], rules[1]
+        self.refused(
+            cfg,
+            "xvpn_node_profile_override",
+            lan_squads={"lan-a": ["10.77.0.0/24", {"cidr": "10.78.0.0/24", "ports": "22"}]},
+        )
+
+    def test_squad_rule_extra_key(self):
+        cfg = squads_config()
+        squad_rule(cfg)["domain"] = ["geosite:google"]
+        self.refused(cfg, "extending the LAN squad rules is not supported in squads mode")
+
+    def test_squads_rule_extension_refused(self):
+        cfg = squads_config()
+        squad_rule(cfg)["network"] = "tcp"
+        self.refused(cfg, "extending the LAN squad rules is not supported in squads mode")
+
+    def test_squad_rule_ip_widened(self):
+        cfg = squads_config()
+        squad_rule(cfg)["ip"] = ["10.0.0.0/8"]
+        self.refused(cfg, "differs from the declaration")
+
+    def test_squad_rule_port_dropped(self):
+        decl = {"lan-a": [{"cidr": "10.77.0.0/24", "ports": "22"}]}
+        cfg = squads_config(decl)
+        del squad_rule(cfg)["port"]
+        self.refused(cfg, "differs from the declaration", lan_squads=decl)
+
+    def test_override_user_empty_is_reinjected_not_empty(self):
+        cfg = squads_config()
+        squad_rule(cfg)["user"] = []
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, cfg))
+            self.assertFalse(res.get("failed"), res)
+            self.assertEqual(squad_rule(fake.resources["config_profiles"][0]["config"])["user"], ["9", "10"])
+
+    def test_duplicate_rule_tag(self):
+        cfg = squads_config()
+        cfg["routing"]["rules"].insert(2, copy.deepcopy(squad_rule(cfg)))
+        self.refused(cfg, "xvpn_node_profile_override")
+
+    def test_extra_direct_outbound(self):
+        cfg = squads_config()
+        cfg["outbounds"].append({"tag": "DIRECT-x", "protocol": "freedom", "settings": {}})
+        self.refused(cfg, "DIRECT-x")
+
+    def test_squad_outbound_without_useip(self):
+        cfg = squads_config()
+        squad_outbound(cfg)["settings"]["domainStrategy"] = "AsIs"
+        self.refused(cfg, "UseIP")
+
+    def test_squad_outbound_extra_allow(self):
+        cfg = squads_config()
+        squad_outbound(cfg)["settings"]["finalRules"].append({"action": "allow", "ip": ["10.0.0.0/8"]})
+        self.refused(cfg, "differs from the declaration")
+
+    def test_plain_direct_with_allow(self):
+        cfg = squads_config()
+        cfg["outbounds"][0]["settings"]["finalRules"].append({"action": "allow", "ip": ["10.77.0.0/24"]})
+        self.refused(cfg, "per-squad DIRECT")
+
+    # --- CR-01 ---
+
+    def test_squads_cr01_domain_strategy(self):
+        cfg = squads_config()
+        cfg["routing"]["domainStrategy"] = "AsIs"
+        res = self.refused(cfg, "domainStrategy", required_block_cidrs=[])
+        self.assertIn("IPIfNonMatch", res["msg"])
+
+    def test_squads_cr01_route_only(self):
+        cfg = squads_config()
+        cfg["inbounds"][0]["sniffing"] = {"enabled": True, "destOverride": ["http", "tls"]}
+        self.refused(cfg, "routeOnly", required_block_cidrs=[])
+
+    # --- DNS and ceiling ---
+
+    def dns_args(self, server):
+        cfg = squads_config()
+        own = list(OWN)
+        cfg["outbounds"].insert(
+            1,
+            {
+                "tag": "DNS-DIRECT",
+                "protocol": "freedom",
+                "settings": {
+                    "finalRules": [
+                        {
+                            "action": "allow",
+                            "network": "tcp,udp",
+                            "port": "53",
+                            "ip": [_host(server), _host(UPSTREAM)],
+                        },
+                        {"action": "block", "ip": ["0.0.0.0/0", "::/0"]},
+                    ]
+                },
+            },
+        )
+        cfg["routing"]["rules"].insert(0, {"type": "field", "inboundTag": ["xvpn-dns"], "outboundTag": "DNS-DIRECT"})
+        cfg["dns"] = {
+            "tag": "xvpn-dns",
+            "disableFallbackIfMatch": True,
+            "servers": [
+                {"address": server, "port": 53, "domains": ["domain:" + DNS_DOMAIN], "skipFallback": True},
+                {"address": UPSTREAM, "port": 53},
+            ],
+        }
+        self.assertTrue(own)
+        return cfg, {
+            "required_dns": [{"domains": [DNS_DOMAIN], "servers": [server]}],
+            "required_dns_upstreams": [UPSTREAM],
+        }
+
+    def test_dns_union_inside_ok(self):
+        cfg, extra = self.dns_args("10.77.0.53")
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, cfg, **extra))
+            self.assertFalse(res.get("failed"), res)
+
+    def test_dns_union_outside_refused(self):
+        cfg, extra = self.dns_args("10.99.0.53")
+        self.refused(cfg, "xvpn_node_lan_dns", **extra)
+
+    def test_ceiling_warning(self):
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, lan_squad_users={"lan-a": list(range(1, 1002))}))
+            self.assertFalse(res.get("failed"), res)
+            self.assertIn("1000", json.dumps(res.get("warnings") or []))
+
+    def test_no_warning_below_ceiling(self):
+        with FakePanel() as fake:
+            res = run_module(self.args(fake))
+            self.assertNotIn("1000", json.dumps(res.get("warnings") or []))
+
+    def test_v1_args_unchanged_without_squads(self):
+        with FakePanel() as fake:
+            res = run_module(self.args(fake, own_config(), lan_squads={}, lan_squad_users={}))
+            self.assertFalse(res.get("failed"), res)
+
+
 if __name__ == "__main__":
     unittest.main()
