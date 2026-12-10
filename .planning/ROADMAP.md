@@ -99,7 +99,7 @@ Plans:
   3. DNS-rebinding имени в подсеть чужого squad'а или на собственные адреса ноды не даёт доступа ни пользователю без LAN-squad'а, ни члену другого squad'а; собственные адреса ноды по-прежнему недоступны в любом режиме (LSQ-04)
   4. Нода с одновременно заданными `xvpn_node_lan_cidrs` и режимом по squad'ам отклоняется до изменений; существующее inventory без новых переменных даёт `changed=0` и профиль, не изменившийся байт в байт; повторный прогон playbook при неизменном членстве даёт `changed=0` и не перезапускает Xray (списки `user` отсортированы: перестановка перезапускает), а изменённое вручную в Panel членство подхватывается следующим прогоном (LSQ-05, LSQ-06)
   5. В check-режиме playbook печатает для каждой ноды сводку по squad'ам (подсети, порты, число членов, предупреждения) и путь к файлу отчёта, а полный отчёт об эффективном доступе (какой пользователь в какие подсети и порты попадает) пишет файлом 0600 на контроллере; имён пользователей в выводе нет (LSQ-08)
-**Plans**: 13 plans
+**Plans**: 14 plans
 
 Plans:
 **Wave 1**
@@ -107,34 +107,37 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 07-02-PLAN.md — Read-only модуль `remnawave_lan_squad_members` (существование squad'ов, keyset-чтение пользователей, предупреждения, отчёт по запросу)
-- [ ] 07-03-PLAN.md — `remnawave_config_profile`: опции `lan_squads`/`lan_squad_users`, `apply_user_lists` до сравнения, `enforce_lan_squads`, взаимоисключение режимов
-- [ ] 07-04-PLAN.md — Фильтры `node_lan_squads` (адрес проверки маршрута внутри подсети, в том числе для /32), ветка squads в шаблоне профиля, golden-кейсы; старые ветки байт в байт
+- [ ] 07-03-PLAN.md — `remnawave_config_profile`: опции `lan_squads`/`lan_squad_users`, `apply_user_lists` до сравнения, `enforce_lan_squads` (включая CR-01), взаимоисключение режимов
+- [ ] 07-04-PLAN.md — Фильтры `node_lan_squads` (адрес проверки маршрута внутри подсети, в том числе для /32), ветка squads в шаблоне профиля, golden-кейсы с проверкой CR-01; старые ветки байт в байт
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 07-05-PLAN.md — Переменные (дефолт отчёта `~/.cache/xvpn/lan-report`) и argument_specs, новый первый read-only play в `playbooks/node.yml`, валидация до изменений, гейт `xvpn_node_register`
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 07-10-PLAN.md — Чтение Panel в первом play, проверка маршрутов, сводка и предупреждения, отказ двух режимов в роли
+- [ ] 07-10-PLAN.md — Чтение Panel в первом play (факты на node-хосте), проверка маршрутов, сводка и предупреждения, отказ двух режимов в роли
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 07-06-PLAN.md — Передача списков в профиль через `register.yml`, файл отчёта об эффективном доступе (0600) и no_log-гард
+- [ ] 07-06-PLAN.md — Передача списков в профиль через `register.yml`, файл отчёта об эффективном доступе (0600), no_log-гард, примеры inventory
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 07-07-PLAN.md — Сценарий `squads-vm` на продуктовых playbook'ах: tracer-клетки, workflow (alma10 на push, три ОС ночью и по dispatch)
+- [ ] 07-07-PLAN.md — Сценарий `squads-vm` на продуктовых playbook'ах: tracer-клетки, workflow (alma10 на push, три ОС ночью и по dispatch по умолчанию)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 07-11-PLAN.md — Негативы до изменений, идемпотентность без рестарта, отчёт в `--check`, дефолтный каталог отчёта вне checkout
+- [ ] 07-11-PLAN.md — Негативы до изменений, идемпотентность без рестарта (базовая линия пишется один раз), отчёт в `--check`, дефолтный каталог отчёта вне checkout
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 07-08-PLAN.md — Матрица доступа TCP и UDP: подсети и порты, мульти-членство, пустой squad, необъявленные цели
+- [ ] 07-08-PLAN.md — Матрица доступа TCP: подсети и порты, мульти-членство, пустой squad, необъявленные цели
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 07-12-PLAN.md — Rebinding с cache-on ногой, предупреждения LSQ-07, round-trip профиля
+- [ ] 07-14-PLAN.md — UDP-клетки матрицы: UDP-хелпер, положительные на объявленных портах, отрицательные на чужих портах, подсетях и для не-членов
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 07-13-PLAN.md — side_effect: ручное изменение членства (один рестарт), disable/enable без рестарта
+- [ ] 07-12-PLAN.md — Rebinding с cache-on ногой (включая собственные адреса для пользователя без LAN), предупреждения LSQ-07, round-trip профиля
 
 **Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 07-13-PLAN.md — side_effect: ручное изменение членства (один рестарт), disable/enable без рестарта
+
+**Wave 12** *(blocked on Wave 11 completion)*
 - [ ] 07-09-PLAN.md — Замер 1000 участников в каждом прогоне, финальный прогон на трёх ОС и регрессия node-vm
 **Research flag**: NO (стандартные паттерны v1.0 Phase 4 после закрытия спайка)
 
