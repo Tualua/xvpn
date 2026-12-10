@@ -47,3 +47,49 @@
           - {domains: [lab.test], servers: [127.9.0.54]}
           - {domains: [corp.local], servers: [127.9.0.55]}
         xvpn_node_dns_upstreams_resolved: ["127.9.0.99"]
+
+    # Squads mode (LSQ-03): one squad. xvpn_node_lan_cidrs is [] explicitly, so the squads branch never enters the lan
+    # branch; plain DIRECT stays in the no-LAN form. Compared as parsed JSON with golden/squads-one.json.
+    - name: Squad LAN gate | case squads-one
+      ansible.builtin.include_tasks: case_squads.yml
+      vars:
+        xvpn_lan_squads_case: squads-one
+        xvpn_node_lan_squads_enabled: true
+        xvpn_node_lan_validated: true
+        xvpn_node_lan_cidrs: []
+        xvpn_node_lan_dns: []
+        xvpn_lan_squads:
+          lan-a: ["10.77.0.0/24"]
+        xvpn_node_own_cidrs: ["127.0.0.0/8", "::1/128", "10.77.0.1/32", "198.51.100.10/32"]
+
+    # Squads mode without the validation marker must refuse to render and name xvpn_lan_squads.
+    - name: Squad LAN gate | case squads-unvalidated
+      block:
+        - name: Squad LAN gate | render squads mode without xvpn_node_lan_validated
+          ansible.builtin.template:
+            src: "{{ xvpn_lan_squads_root }}/roles/node/templates/config-profile.json.j2"
+            dest: "{{ xvpn_lan_squads_work }}/squads-unvalidated.raw.json"
+            mode: "0644"
+          vars:
+            xvpn_node_lan_squads_enabled: true
+            xvpn_node_lan_cidrs: []
+            xvpn_node_lan_dns: []
+            xvpn_lan_squads:
+              lan-a: ["10.77.0.0/24"]
+            xvpn_node_own_cidrs: ["127.0.0.0/8"]
+        - name: Squad LAN gate | the render must have failed
+          ansible.builtin.fail:
+            msg: "FAIL squads-unvalidated (rendered without xvpn_node_lan_validated)"
+      rescue:
+        - name: Squad LAN gate | the failure names xvpn_lan_squads, case squads-unvalidated
+          ansible.builtin.assert:
+            that:
+              - "'xvpn_lan_squads' in (ansible_failed_result.msg | default(''))"
+              - "'FAIL squads-unvalidated' not in (ansible_failed_result.msg | default(''))"
+            fail_msg: "FAIL squads-unvalidated (wrong message: {{ ansible_failed_result.msg | default('') }})"
+            quiet: true
+        - name: Squad LAN gate | record the pass, case squads-unvalidated
+          ansible.builtin.copy:
+            content: "squads-unvalidated\n"
+            dest: "{{ xvpn_lan_squads_work }}/squads-unvalidated.ok"
+            mode: "0644"

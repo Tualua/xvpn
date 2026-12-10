@@ -18,13 +18,22 @@
   pinned: DNS-DIRECT carries finalRules [allow exactly the DNS server set on port 53 tcp+udp, block everything else], so
   the only path that bypasses the own BLOCK reaches the declared DNS servers on :53 and nothing else.
   The LAN branch renders only after roles/node/tasks/lan.yml validated the LAN inputs in the same run.
+  Squads mode (xvpn_node_lan_squads_enabled, LSQ-03): plain DIRECT keeps the no-LAN form; every squad adds a DIRECT-<tag>
+  outbound (after DNS-DIRECT, before BLOCK) and xvpn-lan:<tag> rules (between the own BLOCK and the blocked BLOCK), each
+  rule matching only the user list xvpn:noone until the members are injected. Both come from the filter
+  node_lan_squads_blocks over the same library the module recomputes. LAN-DNS renders in squads mode too.
 #}
 {%- set own = xvpn_node_own_cidrs | mandatory('xvpn_node_own_cidrs is computed by roles/node/tasks/lan.yml on the node host (included by tasks/main.yml for xvpn_node_state present and by tasks/register.yml); render this template only through the role') | to_json %}
 {%- set lan = xvpn_node_lan_cidrs | length > 0 -%}
-{%- set dnson = lan and (xvpn_node_lan_dns | length > 0) -%}
+{%- set squads = xvpn_node_lan_squads_enabled | default(false) | bool -%}
+{%- set dnson = (lan or squads) and (xvpn_node_lan_dns | length > 0) -%}
 {%- if lan -%}
   {#- an if condition forces the evaluation: a bare set of an undefined value is lazy in ansible-core 2.21 and would never fail -#}
   {%- if (xvpn_node_lan_validated | mandatory('xvpn_node_lan_cidrs: the LAN inputs are validated by roles/node/tasks/lan.yml before the LAN branch renders; render this template only through the role')) is none -%}{%- endif -%}
+{%- endif -%}
+{%- if squads -%}
+  {%- if (xvpn_node_lan_validated | mandatory('xvpn_lan_squads: the LAN squad inputs are validated by roles/node/tasks/lan.yml before the squads branch renders; render this template only through the role')) is none -%}{%- endif -%}
+  {%- set blocks = xvpn_lan_squads | xvpn.remnawave.node_lan_squads_blocks(xvpn_node_own_cidrs) -%}
 {%- endif -%}
 {%- if dnson -%}
   {%- if xvpn_node_dns_upstreams_resolved | mandatory('xvpn_node_dns_upstreams_resolved: the node has no nameservers in /etc/resolv.conf') | length == 0 -%}
@@ -82,6 +91,11 @@
 {%- if dnson %}
     {"tag": "DNS-DIRECT", "protocol": "freedom", "settings": {"finalRules": [{"action": "allow", "network": "tcp,udp", "port": "53", "ip": {{ dnsset | to_json }}}, {"action": "block", "ip": ["0.0.0.0/0", "::/0"]}]}},
 {%- endif %}
+{%- if squads %}
+{%- for item in blocks.outbounds %}
+    {{ item | to_json }},
+{%- endfor %}
+{%- endif %}
     {"tag": "BLOCK", "protocol": "blackhole"}
   ],
   "routing": {
@@ -94,6 +108,11 @@
       {"type": "field", "ip": {{ own }}, "outboundTag": "BLOCK"},
 {%- if lan %}
       {"type": "field", "ip": {{ xvpn_node_lan_cidrs | to_json }}, "outboundTag": "DIRECT"},
+{%- endif %}
+{%- if squads %}
+{%- for item in blocks.rules %}
+      {{ item | to_json }},
+{%- endfor %}
 {%- endif %}
       {"type": "field", "ip": {{ xvpn_node_blocked_cidrs | to_json }}, "outboundTag": "BLOCK"}
     ]
