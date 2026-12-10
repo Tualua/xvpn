@@ -13,6 +13,7 @@ name: molecule-squads-vm
       - plugins/**
       - playbooks/node.yml
       - roles/panel/defaults/main.yml
+      - meta/runtime.yml
       - extensions/molecule/squads-vm/**
       - extensions/molecule/spike-v11/tasks/**
       - extensions/molecule/shared/**
