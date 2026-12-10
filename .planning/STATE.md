@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: LAN-доступ по группам и синхронизация с AD
-current_phase: 7
+current_phase: 07
 current_phase_name: LAN-доступ по squad'ам на ноде
 status: executing
-stopped_at: Phase 7 context gathered
-last_updated: "2026-12-10T06:43:06.397Z"
-last_activity: 2026-12-09
-last_activity_desc: Phase 06 complete, transitioned to Phase 7
-state_head: a0af7ae0d855264353be830e60b74ee39bdb4255
+stopped_at: Completed 07-01-PLAN.md
+last_updated: "2026-12-10T13:05:43.825Z"
+last_activity: 2026-12-10
+last_activity_desc: Phase 07 execution started
+state_head: 1a9c2f00d60da7641126c223b2a790e1564d2d25
 progress:
   total_phases: 4
   completed_phases: 1
   total_plans: 25
-  completed_plans: 11
+  completed_plans: 12
   percent: 25
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-09)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** Phase 7 — LAN-доступ по squad'ам на ноде
+**Current focus:** Phase 07 — LAN-доступ по squad'ам на ноде
 
 ## Current Position
 
-Phase: 7 (LAN-доступ по squad'ам на ноде) — READY TO EXECUTE
-Plan: Not started
+Phase: 07 (LAN-доступ по squad'ам на ноде) — EXECUTING
+Plan: 2 of 14
 Status: Ready to execute
-Last activity: 2026-12-09 — Phase 06 complete, transitioned to Phase 7
+Last activity: 2026-12-10 — Phase 07 execution started
 
 Progress: [███░░░░░░░] 25% (v1.1)
 
@@ -136,6 +136,7 @@ Progress: [███░░░░░░░] 25% (v1.1)
 | Phase 06 P11 | 150min | 2 tasks | 4 files |
 | Phase 06 P09 | ~1h50m | 2 tasks | 3 files |
 | Phase 06 P10 | 40min | 2 tasks | 6 files |
+| Phase 07 P01 | 28 min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -230,6 +231,8 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-10: sync token scope set users:*, internal-squads:read, config-profiles:read, config-profiles:write (system:read only for the version check)
 - [Phase 06]: 06-10 (user 2026-12-09): samba-1941-client-side-expand (ADS-01 expands nested groups on the client; 1941 unstable true/false/false); Samba 4.22 fixture under root podman, samba-accept-elevated-fixture (fixture only, never in roles/); DSGN-04 stays Pending
 - [Phase 06]: 06-10 (user 2026-12-09): c3-undecided closed as harness flake of superseded run 48228992500; c3_decision line in 06-04-SUMMARY.md; no pin changed (D-09)
+- [Phase 07]: ruleTag scheme xvpn-lan:{tag} for the first port group, xvpn-lan:{tag}#k for the next; lan_rules.py is stdlib-only and shared with Phase 8
+- [Phase 07]: D-07: a squad CIDR is a problem only when wholly covered by own addresses; a subnet containing an own address is allowed
 
 ### Pending Todos
 
@@ -287,9 +290,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-09T14:46:40.671Z
-Stopped at: Phase 7 context gathered
-Resume file: .planning/phases/07-lan-dostup-po-squad-am-na-node/07-CONTEXT.md
+Last session: 2026-12-10T13:05:43.345Z
+Stopped at: Completed 07-01-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 
