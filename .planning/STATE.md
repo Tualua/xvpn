@@ -5,16 +5,16 @@ milestone_name: LAN-доступ по группам и синхронизаци
 current_phase: 07
 current_phase_name: LAN-доступ по squad'ам на ноде
 status: executing
-stopped_at: Completed 07-10-PLAN.md
-last_updated: "2026-12-10T14:05:03.631Z"
+stopped_at: Completed 07-06-PLAN.md
+last_updated: "2026-12-10T14:17:42.245Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 07 execution started
-state_head: 33a076be475762c1221dc91c05381578ce22a024
+state_head: 96c93246ba9c11e39afb5795e65a292893db7061
 progress:
   total_phases: 4
   completed_phases: 1
   total_plans: 25
-  completed_plans: 17
+  completed_plans: 18
   percent: 25
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-09)
 ## Current Position
 
 Phase: 07 (LAN-доступ по squad'ам на ноде) — EXECUTING
-Plan: 7 of 14
+Plan: 8 of 14
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 07 execution started
 
@@ -142,6 +142,7 @@ Progress: [███░░░░░░░] 25% (v1.1)
 | Phase 07 P04 | 20min | 2 tasks | 9 files |
 | Phase 07 P05 | 40 min | 2 tasks | 10 files |
 | Phase 07 P10 | 20min | 2 tasks | 3 files |
+| Phase 07 P06 | 25min | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -242,6 +243,7 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-03: lan_squad_users ids converted to decimal strings in the module; enforce_lan_squads runs after enforce_declared(lan=()) and adds the LAN-DNS union check without changing enforce_dns
 - [Phase 07]: 07-05: squads validation runs in a first read-only play (tags always) via tasks_from: lan; flag typed bool-or-true/false string
 - [Phase 07]: 07-10: Panel read, route probe and prints form one block guarded by xvpn_node_lan_squad_users is not defined (single read per node per run)
+- [Phase 07]: 07-06: single Panel read switched to return_report under no_log; profile, summary, warnings and report share it (D-11)
 
 ### Pending Todos
 
@@ -299,8 +301,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T14:05:03.236Z
-Stopped at: Completed 07-10-PLAN.md
+Last session: 2026-12-10T14:17:41.758Z
+Stopped at: Completed 07-06-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
