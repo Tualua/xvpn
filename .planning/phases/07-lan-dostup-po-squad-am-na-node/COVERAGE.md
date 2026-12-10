@@ -11,7 +11,7 @@
 | users.list (GET /api/users?start&size, offset) | OPT-OUT | not needed: users.stream covers the same read and is immune to concurrent creates/deletes (07-02 decision) |
 | users.get-by-id / by-uuid / by-username | OPT-OUT | not needed: membership is computed from one full read, per-user reads would be N requests |
 | users.create / update / delete | OPT-OUT | explicitly out of scope: the role never changes users or memberships (LSQ-01, D-09); user lifecycle is the Phase 8 sync |
-| users.enable / disable / reset-traffic / revoke-subscription | OPT-OUT | explicitly out of scope: status does not enter the lists (D-08); lifecycle actions are Phase 8 |
+| users.enable / disable / reset-traffic / revoke-subscription | OPT-OUT | explicitly out of scope: status does not enter the lists (D-08); lifecycle actions are Phase 8. Note: enable/disable and the membership PATCH (users.update) are called only by the e2e test stand fixture (07-13 side_effect, through the spike helper) to prove D-08; the role and modules never call them |
 | users.bulk actions | OPT-OUT | explicitly out of scope: Phase 8 sync |
 | internal-squads.list (GET /api/internal-squads) | INTEGRATE | |
 | internal-squads.members-count (info.membersCount on the list) | INTEGRATE | cross-check warning only (assumed field path, 07-02) |
