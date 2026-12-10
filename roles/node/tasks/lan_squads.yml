@@ -91,8 +91,9 @@
           {{ (xvpn_node_lan_default_routes.stdout | default('[]', true) | from_json)
              if xvpn_node_lan_default_routes.rc | default(1) == 0 else [] }}
 
-    - name: Node LAN squads | read the squad membership from the Panel
+    - name: Node LAN squads | read the membership and the access report
       xvpn.remnawave.remnawave_lan_squad_members:
+        return_report: true
         lan_squads: "{{ xvpn_lan_squads }}"
         node_squads: "{{ xvpn_node_squads }}"
         node_name: "{{ xvpn_node_name }}"
@@ -101,12 +102,14 @@
         group/xvpn.remnawave.remnawave:
           api_url: "{{ xvpn_node_panel_api_url }}"
           api_token_file: "{{ xvpn_node_panel_api_token_file }}"
-      register: xvpn_node_lan_members_read
+      register: xvpn_node_lan_report
       failed_when: false
+      no_log: true
 
     - name: Node LAN squads | keep the read error
       ansible.builtin.set_fact:
-        xvpn_node_lan_read_error: "{{ (xvpn_node_lan_members_read.msg | default('Panel membership read failed', true)) if xvpn_node_lan_members_read.squad_users is not defined else '' }}"  # noqa: yaml[line-length]
+        xvpn_node_lan_read_error: "{{ (xvpn_node_lan_report.msg | default('Panel membership read failed', true)) if xvpn_node_lan_report.squad_users is not defined else '' }}"  # noqa: yaml[line-length]
+      no_log: true
 
     - name: Node LAN squads | fail on a Panel read error
       ansible.builtin.assert:
@@ -119,15 +122,18 @@
         xvpn_node_lan_warnings: >-
           {{ (xvpn_node_lan_warnings | default([]))
              + (xvpn_lan_squads | xvpn.remnawave.node_lan_squads_warnings)
-             + (xvpn_node_lan_members_read.warnings | default([])) }}
+             + (xvpn_node_lan_report.warnings | default([])) }}
+      no_log: true
 
     - name: Node LAN squads | keep the users of the squads
       ansible.builtin.set_fact:
-        xvpn_node_lan_squad_users: "{{ xvpn_node_lan_members_read.squad_users }}"
+        xvpn_node_lan_squad_users: "{{ xvpn_node_lan_report.squad_users }}"
+      no_log: true
 
     - name: Node LAN squads | keep the summary
       ansible.builtin.set_fact:
-        xvpn_node_lan_squads_summary: "{{ xvpn_node_lan_members_read.summary | default({}) }}"
+        xvpn_node_lan_squads_summary: "{{ xvpn_node_lan_report.summary | default({}) }}"
+      no_log: true
 
     - name: Node LAN squads | membership facts are set on the node host
       ansible.builtin.assert:
@@ -147,3 +153,32 @@
       loop: "{{ xvpn_node_lan_warnings | default([]) }}"
       loop_control:
         label: "{{ item }}"
+
+    - name: Node LAN squads | create the report directory
+      ansible.builtin.file:
+        path: "{{ xvpn_node_lan_report_dir | expanduser }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+
+    - name: Node LAN squads | write the access report
+      ansible.builtin.copy:
+        content: >-
+          {{ xvpn_node_lan_report.report
+             | combine({'node': inventory_hostname, 'warnings': xvpn_node_lan_warnings | default([])})
+             | to_nice_json(sort_keys=true) }}
+        dest: "{{ xvpn_node_lan_report_dir | expanduser }}/{{ inventory_hostname }}.json"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      diff: false
+      no_log: true
+      changed_when: false
+
+    - name: Node LAN squads | show where the report is
+      ansible.builtin.debug:
+        msg: "LAN access report: {{ xvpn_node_lan_report_dir | expanduser }}/{{ inventory_hostname }}.json"

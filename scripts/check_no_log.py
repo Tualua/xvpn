@@ -34,6 +34,8 @@ SENSITIVE = [
     r"\bxvpn_node_reality\w*\b",
     r"\bxvpn_notify_webhook_url\b",
     r"\bwebhook_\w+\b",
+    r"\bxvpn_node_lan_members\b",
+    r"\bxvpn_node_lan_report\b",
 ]
 PATTERN = re.compile("|".join(SENSITIVE))
 BLOCK_KEYS = ("block", "rescue", "always")
