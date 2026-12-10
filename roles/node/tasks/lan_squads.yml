@@ -50,3 +50,100 @@
       {{ xvpn_lan_squads
          | xvpn.remnawave.node_lan_squads_errors(xvpn_node_lan_dns, xvpn_node_blocked_cidrs, xvpn_node_own_cidrs,
                                                  xvpn_node_dns_upstreams_resolved) }}
+
+# lan.yml is included up to three times per run; this block runs once per node per run and its facts persist across
+# the plays of the run (D-11 single read, LSQ-01, LSQ-07).
+- name: Node LAN squads | read the membership once per run
+  when: xvpn_node_lan_squad_users is not defined
+  block:
+    - name: Node LAN squads | probe the route to every squad subnet
+      ansible.builtin.command:
+        argv: [ip, -j, route, get, "{{ item.address }}"]
+      loop: "{{ xvpn_lan_squads | xvpn.remnawave.node_lan_squads_cidrs }}"
+      loop_control:
+        label: "{{ item.cidr }}"
+      register: xvpn_node_lan_route_probes
+      check_mode: false
+      changed_when: false
+      failed_when: false
+
+    - name: Node LAN squads | read the default routes
+      ansible.builtin.command:
+        argv: [ip, -j, route, show, default]
+      register: xvpn_node_lan_default_routes
+      check_mode: false
+      changed_when: false
+      failed_when: false
+
+    - name: Node LAN squads | keep the route warnings  # noqa: jinja[invalid]
+      ansible.builtin.set_fact:
+        xvpn_node_lan_warnings: >-
+          {{ (xvpn_node_lan_warnings | default([]))
+             + (xvpn_node_lan_probe_list | xvpn.remnawave.node_lan_route_warnings(xvpn_node_lan_default_list)) }}
+      vars:
+        xvpn_node_lan_probe_list: >-
+          {%- set out = [] -%}
+          {%- for r in xvpn_node_lan_route_probes.results -%}
+          {%- set _ = out.append({'cidr': r.item.cidr, 'rc': r.rc | default(1), 'stdout': r.stdout | default('')}) -%}
+          {%- endfor -%}
+          {{ out | to_json }}
+        xvpn_node_lan_default_list: >-
+          {{ (xvpn_node_lan_default_routes.stdout | default('[]', true) | from_json)
+             if xvpn_node_lan_default_routes.rc | default(1) == 0 else [] }}
+
+    - name: Node LAN squads | read the squad membership from the Panel
+      xvpn.remnawave.remnawave_lan_squad_members:
+        lan_squads: "{{ xvpn_lan_squads }}"
+        node_squads: "{{ xvpn_node_squads }}"
+        node_name: "{{ xvpn_node_name }}"
+      delegate_to: "{{ xvpn_node_panel_host }}"
+      module_defaults:
+        group/xvpn.remnawave.remnawave:
+          api_url: "{{ xvpn_node_panel_api_url }}"
+          api_token_file: "{{ xvpn_node_panel_api_token_file }}"
+      register: xvpn_node_lan_members_read
+      failed_when: false
+
+    - name: Node LAN squads | keep the read error
+      ansible.builtin.set_fact:
+        xvpn_node_lan_read_error: "{{ (xvpn_node_lan_members_read.msg | default('Panel membership read failed', true)) if xvpn_node_lan_members_read.squad_users is not defined else '' }}"  # noqa: yaml[line-length]
+
+    - name: Node LAN squads | fail on a Panel read error
+      ansible.builtin.assert:
+        that: xvpn_node_lan_read_error | length == 0
+        fail_msg: "{{ xvpn_node_lan_read_error }}"
+        quiet: true
+
+    - name: Node LAN squads | keep the membership warnings
+      ansible.builtin.set_fact:
+        xvpn_node_lan_warnings: >-
+          {{ (xvpn_node_lan_warnings | default([]))
+             + (xvpn_lan_squads | xvpn.remnawave.node_lan_squads_warnings)
+             + (xvpn_node_lan_members_read.warnings | default([])) }}
+
+    - name: Node LAN squads | keep the users of the squads
+      ansible.builtin.set_fact:
+        xvpn_node_lan_squad_users: "{{ xvpn_node_lan_members_read.squad_users }}"
+
+    - name: Node LAN squads | keep the summary
+      ansible.builtin.set_fact:
+        xvpn_node_lan_squads_summary: "{{ xvpn_node_lan_members_read.summary | default({}) }}"
+
+    - name: Node LAN squads | membership facts are set on the node host
+      ansible.builtin.assert:
+        that:
+          - xvpn_node_lan_squad_users is defined
+          - xvpn_node_lan_squad_users is mapping
+        fail_msg: "lan_squads.yml did not set xvpn_node_lan_squad_users on {{ inventory_hostname }}"
+        quiet: true
+
+    - name: Node LAN squads | print the summary
+      ansible.builtin.debug:
+        msg: "LAN squads summary (no usernames): {{ xvpn_node_lan_squads_summary }}"
+
+    - name: Node LAN squads | print the warnings
+      ansible.builtin.debug:
+        msg: "WARNING: {{ item }}"
+      loop: "{{ xvpn_node_lan_warnings | default([]) }}"
+      loop_control:
+        label: "{{ item }}"

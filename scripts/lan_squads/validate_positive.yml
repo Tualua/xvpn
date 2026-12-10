@@ -14,3 +14,4 @@
     xvpn_public_ip: "{{ smoke_v.xvpn_public_ip | default('') }}"
     xvpn_node_squads: "{{ smoke_v.xvpn_node_squads | default(['Default-Squad']) }}"
     xvpn_node_lan_squad_users: {}
+    xvpn_node_panel_host: localhost
