@@ -36,36 +36,114 @@ def squad_tag(name):
     return re.sub(r"\s+", "_", name.strip())
 
 
+_V6_MSG = "IPv6 LAN subnets are not supported in v1"
+_NO_LAN_V4 = (
+    (ipaddress.ip_network("127.0.0.0/8"), "the loopback range 127.0.0.0/8"),
+    (ipaddress.ip_network("0.0.0.0/8"), "the unspecified range 0.0.0.0/8"),
+    (
+        ipaddress.ip_network("169.254.0.0/16"),
+        "the link-local range 169.254.0.0/16 (it holds the cloud metadata service)",
+    ),
+)
+_PORT_TOKEN = re.compile(r"([0-9]+)(?:\s*-\s*([0-9]+))?")
+
+
+def normalize_ports(value):
+    """Normalized ports string: N and N-M tokens, merged and sorted; "" means no restriction (D-06)."""
+    if value is None:
+        return ""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError("ports %r must be a number or a string like 22,443,8000-8100" % (value,))
+    text = str(value).strip()
+    if text == "":
+        return ""
+    ranges = []
+    for token in text.split(","):
+        match = _PORT_TOKEN.fullmatch(token.strip())
+        if match is None:
+            raise ValueError("ports %r: %r is not a port or a range N-M" % (value, token.strip()))
+        low = int(match.group(1))
+        high = int(match.group(2)) if match.group(2) is not None else low
+        if not 1 <= low <= high <= 65535:
+            raise ValueError("ports %r: %r is outside 1..65535 or reversed" % (value, token.strip()))
+        ranges.append((low, high))
+    ranges.sort()
+    merged = [list(ranges[0])]
+    for low, high in ranges[1:]:
+        if low <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], high)
+        else:
+            merged.append([low, high])
+    return ",".join(str(lo) if lo == hi else "%d-%d" % (lo, hi) for lo, hi in merged)
+
+
+def _net_key(net):
+    return (net.version, int(net.network_address), net.prefixlen)
+
+
+def _entry_parts(entry):
+    """(cidr text, ports value) of a raw entry: a CIDR string or a {cidr, ports} object; ValueError otherwise."""
+    if isinstance(entry, str):
+        return entry, None
+    if isinstance(entry, dict):
+        unknown = sorted(str(k) for k in entry if k not in ("cidr", "ports"))
+        if unknown or "cidr" not in entry or not isinstance(entry["cidr"], str):
+            raise ValueError(
+                "entry %r must be a CIDR string or an object with a string cidr and an optional ports (unknown keys: %s)"
+                % (entry, ", ".join(unknown) or "-")
+            )
+        return entry["cidr"], entry.get("ports")
+    raise ValueError("entry %r must be a CIDR string or a {cidr, ports} object" % (entry,))
+
+
+def _parse_net(text):
+    try:
+        return ipaddress.ip_network(text.strip(), strict=True)
+    except ValueError:
+        raise ValueError("%r is not a network CIDR (host bits must be zero)" % (text,))
+
+
 def normalize_squads(raw_map):
     if not isinstance(raw_map, dict):
         raise ValueError("xvpn_lan_squads must be a map of squad name to a list of subnets, got %r" % (raw_map,))
     squads = []
     seen = {}
-    for name in sorted(raw_map):
+    for name in sorted(raw_map, key=str):
         tag = squad_tag(name)
         if tag in seen:
             raise ValueError("squads %r and %r map to the same tag %r" % (seen[tag], name, tag))
         seen[tag] = name
         entries = raw_map[name]
-        if not isinstance(entries, list):
-            raise ValueError("xvpn_lan_squads.%s must be a list of subnets, got %r" % (name, entries))
-        nets = []
+        if not isinstance(entries, list) or not entries:
+            raise ValueError("xvpn_lan_squads.%s declares no subnet (it must be a non-empty list)" % name)
+        parsed = []
         for entry in entries:
-            if not isinstance(entry, str):
-                raise ValueError("xvpn_lan_squads.%s: entry %r must be a CIDR string" % (name, entry))
-            nets.append(ipaddress.ip_network(entry.strip(), strict=True))
+            try:
+                cidr, ports = _entry_parts(entry)
+                parsed.append((normalize_ports(ports), _parse_net(cidr)))
+            except ValueError as exc:
+                raise ValueError("xvpn_lan_squads.%s: %s" % (name, exc))
+        parsed.sort(key=lambda p: (p[0], _net_key(p[1])))
         squads.append(
             {
                 "name": name,
                 "tag": tag,
-                "entries": [{"cidr": str(n), "ports": ""} for n in sorted(nets, key=_net_key)],
+                "entries": [{"cidr": str(net), "ports": ports} for ports, net in parsed],
             }
         )
     return squads
 
 
-def _net_key(net):
-    return (net.version, int(net.network_address), net.prefixlen)
+def entry_groups(squad):
+    """Entries of a squad grouped by normalized ports: the all-ports group first, then by the ports string."""
+    groups = {}
+    for entry in squad["entries"]:
+        groups.setdefault(entry["ports"], []).append(entry["cidr"])
+    result = []
+    for ports in sorted(groups):
+        cidrs = sorted(groups[ports], key=lambda c: _net_key(ipaddress.ip_network(c)))
+        result.append({"ports": ports, "cidrs": cidrs})
+    return result
 
 
 def build_squad_blocks(squads, own):
@@ -73,25 +151,27 @@ def build_squad_blocks(squads, own):
     rules = []
     for squad in sorted(squads, key=lambda s: s["name"]):
         tag = squad["tag"]
-        cidrs = [e["cidr"] for e in squad["entries"]]
         outbound_tag = OUTBOUND_PREFIX + tag
+        final_rules = [{"action": "block", "ip": list(own)}]
+        for k, group in enumerate(entry_groups(squad), 1):
+            allow = {"action": "allow", "ip": group["cidrs"]}
+            rule = {
+                "type": "field",
+                "ruleTag": RULE_TAG_PREFIX + tag + ("" if k == 1 else "#%d" % k),
+                "user": [SENTINEL],
+                "ip": group["cidrs"],
+            }
+            if group["ports"]:
+                allow["port"] = group["ports"]
+                rule["port"] = group["ports"]
+            rule["outboundTag"] = outbound_tag
+            final_rules.append(allow)
+            rules.append(rule)
         outbounds.append(
             {
                 "tag": outbound_tag,
                 "protocol": "freedom",
-                "settings": {
-                    "domainStrategy": "UseIP",
-                    "finalRules": [{"action": "block", "ip": list(own)}, {"action": "allow", "ip": cidrs}],
-                },
-            }
-        )
-        rules.append(
-            {
-                "type": "field",
-                "ruleTag": RULE_TAG_PREFIX + tag,
-                "user": [SENTINEL],
-                "ip": cidrs,
-                "outboundTag": outbound_tag,
+                "settings": {"domainStrategy": "UseIP", "finalRules": final_rules},
             }
         )
     return {"outbounds": outbounds, "rules": rules}
@@ -196,3 +276,127 @@ def invariant_problems(config):
     for tag in sorted(declared - used):
         problems.append("outbound %s has no matching %s rule" % (tag, RULE_TAG_PREFIX + "*"))
     return problems
+
+
+def _collapsed(own, version):
+    nets = []
+    for item in own:
+        try:
+            net = ipaddress.ip_network(str(item).strip(), strict=False)
+        except ValueError:
+            continue
+        if net.version == version:
+            nets.append(net)
+    return list(ipaddress.collapse_addresses(nets))
+
+
+def declaration_problems(raw_map, blocked, own):
+    """Problems of the RAW xvpn_lan_squads map, each starting with xvpn_lan_squads.<squad>: (D-07)."""
+    if not isinstance(raw_map, dict) or not raw_map:
+        return ["xvpn_lan_squads must be a non-empty map of squad name to a list of subnets, got %r" % (raw_map,)]
+    blocked_nets = [ipaddress.ip_network(str(b).strip(), strict=False) for b in blocked]
+    own_by_version = {4: _collapsed(own, 4), 6: _collapsed(own, 6)}
+    problems = []
+    tags = {}
+    for name in sorted(raw_map, key=str):
+        prefix = "xvpn_lan_squads.%s:" % name
+        try:
+            tag = squad_tag(name)
+        except ValueError as exc:
+            problems.append("%s %s" % (prefix, exc))
+            continue
+        if tag in tags:
+            problems.append("%s squads %r and %r map to the same tag %r" % (prefix, tags[tag], name, tag))
+        tags[tag] = name
+        entries = raw_map[name]
+        if not isinstance(entries, list):
+            problems.append("%s must be a list of subnets, got %r" % (prefix, entries))
+            continue
+        if not entries:
+            problems.append("%s declares no subnet" % prefix)
+            continue
+        seen = []
+        for entry in entries:
+            try:
+                cidr, ports = _entry_parts(entry)
+                ports = normalize_ports(ports)
+            except ValueError as exc:
+                problems.append("%s %s" % (prefix, exc))
+                continue
+            try:
+                net = _parse_net(cidr)
+            except ValueError as exc:
+                problems.append("%s %s" % (prefix, exc))
+                continue
+            if net.version != 4:
+                problems.append("%s %s: %s" % (prefix, net, _V6_MSG))
+                continue
+            if not any(net.version == b.version and net.subnet_of(b) for b in blocked_nets):
+                problems.append(
+                    "%s %s is not inside a private or reserved range of xvpn_node_blocked_cidrs "
+                    "(a public range or a supernet is never a LAN)" % (prefix, net)
+                )
+                continue
+            forbidden = next((text for n, text in _NO_LAN_V4 if net.overlaps(n)), None)
+            if forbidden is not None:
+                problems.append("%s %s overlaps %s" % (prefix, net, forbidden))
+                continue
+            if (net, ports) in seen:
+                problems.append("%s duplicate entry %s" % (prefix, net))
+                continue
+            seen.append((net, ports))
+            if any(net.subnet_of(o) for o in own_by_version[net.version]):
+                problems.append(
+                    "%s %s consists only of own addresses of the node (a subnet that merely contains an own "
+                    "address is allowed, the own BLOCK rule comes first)" % (prefix, net)
+                )
+    return problems
+
+
+def declaration_warnings(squads):
+    warnings = []
+    ordered = sorted(squads, key=lambda s: s["name"])
+    for i, first in enumerate(ordered):
+        for second in ordered[i + 1:]:
+            for a in first["entries"]:
+                for b in second["entries"]:
+                    if ipaddress.ip_network(a["cidr"]).overlaps(ipaddress.ip_network(b["cidr"])):
+                        warnings.append(
+                            "xvpn_lan_squads: %s of %s overlaps %s of %s: a member of both gets the union; "
+                            "overlapping subnets of different sites are a documented limitation"
+                            % (a["cidr"], first["name"], b["cidr"], second["name"])
+                        )
+    return warnings
+
+
+def effective_access(users, squads, squad_uuids, node_squad_uuids):
+    """Per LAN member: squads, the union of {cidr, ports} and node access (LSQ-08 data, D-09, D-10)."""
+    entries_of = dict((s["name"], s["entries"]) for s in squads)
+    node_uuids = set(node_squad_uuids)
+    report = []
+    without = 0
+    for user in users:
+        member = set()
+        for item in user.get("activeInternalSquads") or []:
+            member.add(item.get("uuid") if isinstance(item, dict) else item)
+        names = sorted(n for n in entries_of if squad_uuids.get(n) in member)
+        if not names:
+            without += 1
+            continue
+        access = {}
+        for n in names:
+            for e in entries_of[n]:
+                access[(e["cidr"], e["ports"])] = {"cidr": e["cidr"], "ports": e["ports"]}
+        ordered = sorted(access, key=lambda k: (_net_key(ipaddress.ip_network(k[0])), k[1]))
+        report.append(
+            {
+                "id": int(xray_client_key(user)),
+                "username": user.get("username"),
+                "status": user.get("status"),
+                "squads": names,
+                "access": [access[k] for k in ordered],
+                "node_access": bool(member & node_uuids),
+            }
+        )
+    report.sort(key=lambda r: r["id"])
+    return {"users": report, "users_without_lan": without}
