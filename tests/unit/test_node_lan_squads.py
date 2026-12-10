@@ -95,6 +95,13 @@ class RouteWarningsTest(unittest.TestCase):
     def warn(self, p, defaults=DEFAULTS):
         return squads.node_lan_route_warnings([p], defaults)
 
+    def test_json_text_inputs(self):
+        # a Jinja block renders the probe list as JSON text; the filter accepts the text of both lists
+        text = json.dumps([probe("10.77.0.0/24", "10.77.0.1", rc=2, stdout="")])
+        res = squads.node_lan_route_warnings(text, json.dumps(DEFAULTS))
+        self.assertEqual(len(res), 1)
+        self.assertIn("has no route", res[0])
+
     def test_no_route(self):
         res = self.warn(probe("10.77.0.0/24", "10.77.0.1", rc=2, stdout=""))
         self.assertEqual(len(res), 1)

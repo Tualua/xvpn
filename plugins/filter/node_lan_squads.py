@@ -109,8 +109,25 @@ def _route_object(stdout):
     return data
 
 
+def _json_list(value, what):
+    """A list from a list or from its JSON text (a Jinja block renders text, not a list, in newer ansible-core)."""
+    if isinstance(value, (str, bytes)):
+        text = value.decode("utf-8") if isinstance(value, bytes) else value
+        try:
+            value = json.loads(text) if text.strip() else []
+        except ValueError as exc:
+            raise AnsibleFilterError("node_lan_route_warnings: %s is not valid JSON: %s" % (what, exc))
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise AnsibleFilterError("node_lan_route_warnings: %s must be a list" % what)
+    return value
+
+
 def node_lan_route_warnings(probes, defaults):
     """Warnings for squad subnets without a route or reached through a default gateway (LSQ-07)."""
+    probes = _json_list(probes, "probes")
+    defaults = _json_list(defaults, "defaults")
     gateways = set()
     for route in defaults or []:
         if isinstance(route, dict) and route.get("gateway"):
