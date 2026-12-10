@@ -5,16 +5,16 @@ milestone_name: LAN-доступ по группам и синхронизаци
 current_phase: 07
 current_phase_name: LAN-доступ по squad'ам на ноде
 status: executing
-stopped_at: Completed 07-01-PLAN.md
-last_updated: "2026-12-10T13:05:43.825Z"
+stopped_at: Completed 07-02-PLAN.md
+last_updated: "2026-12-10T13:13:49.943Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 07 execution started
-state_head: 1a9c2f00d60da7641126c223b2a790e1564d2d25
+state_head: c3de83d5aa1f8dd5e9f4c7dd62eabd69abf03528
 progress:
   total_phases: 4
   completed_phases: 1
   total_plans: 25
-  completed_plans: 12
+  completed_plans: 13
   percent: 25
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-09)
 ## Current Position
 
 Phase: 07 (LAN-доступ по squad'ам на ноде) — EXECUTING
-Plan: 2 of 14
+Plan: 3 of 14
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 07 execution started
 
@@ -137,6 +137,7 @@ Progress: [███░░░░░░░] 25% (v1.1)
 | Phase 06 P09 | ~1h50m | 2 tasks | 3 files |
 | Phase 06 P10 | 40min | 2 tasks | 6 files |
 | Phase 07 P01 | 28 min | 3 tasks | 8 files |
+| Phase 07 P02 | 25 min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -233,6 +234,7 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-10 (user 2026-12-09): c3-undecided closed as harness flake of superseded run 48228992500; c3_decision line in 06-04-SUMMARY.md; no pin changed (D-09)
 - [Phase 07]: ruleTag scheme xvpn-lan:{tag} for the first port group, xvpn-lan:{tag}#k for the next; lan_rules.py is stdlib-only and shared with Phase 8
 - [Phase 07]: D-07: a squad CIDR is a problem only when wholly covered by own addresses; a subnet containing an own address is allowed
+- [Phase 07]: users/stream cursor query key is 'cursor' (3.4.11 contract), pinned as USERS_STREAM_CURSOR_PARAM
 
 ### Pending Todos
 
@@ -290,8 +292,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T13:05:43.345Z
-Stopped at: Completed 07-01-PLAN.md
+Last session: 2026-12-10T13:13:49.454Z
+Stopped at: Completed 07-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
