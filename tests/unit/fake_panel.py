@@ -6,6 +6,7 @@ import json
 import secrets
 import threading
 import uuid
+from urllib.parse import parse_qs, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -61,6 +62,11 @@ class FakePanel(object):
         self.strip_private_key = False
         self.requests = []
         self.meta_requests = []
+        # users/stream: ascending id keyset pages; cap below the requested size, hooks for broken pagination
+        self.users = []
+        self.users_page_size = None
+        self.users_cursor_param = "cursor"
+        self.users_break = None  # "repeat_cursor" | "no_cursor"
         self.panel_version = "3.4.11"
         self._errors = []
         self.hang = False
@@ -135,6 +141,35 @@ class FakePanel(object):
         squad = {"uuid": squad_uuid or str(uuid.uuid4()), "name": name, "inbounds": [{"uuid": u} for u in inbound_uuids]}
         self.resources["internal_squads"].append(squad)
         return squad
+
+    def seed_user(self, id, username, status="ACTIVE", squad_uuids=()):
+        squads = self.resources["internal_squads"]
+        active = [{"uuid": u, "name": next((s["name"] for s in squads if s["uuid"] == u), "")} for u in squad_uuids]
+        user = {"id": id, "uuid": str(uuid.uuid4()), "username": username, "status": status, "activeInternalSquads": active}
+        self.users.append(user)
+        return user
+
+    def set_members_count(self, name, n):
+        next(s for s in self.resources["internal_squads"] if s["name"] == name)["info"] = {"membersCount": n}
+
+    def _users_request(self, command, path, body):
+        if command != "GET" or not path.startswith("/api/users/stream"):
+            return None
+        query = parse_qs(urlparse(path).query)
+        size = int(query.get("size", ["250"])[0])
+        if self.users_page_size:
+            size = min(size, self.users_page_size)
+        after = int(query[self.users_cursor_param][0]) if self.users_cursor_param in query else -1
+        ordered = sorted(self.users, key=lambda u: u["id"] if isinstance(u["id"], int) else 0)
+        rest = [u for u in ordered if (u["id"] if isinstance(u["id"], int) else 0) > after]
+        page = rest[:size]
+        more = len(rest) > size
+        cursor = str(page[-1]["id"]) if page and more else None
+        if self.users_break == "repeat_cursor":
+            more, cursor = True, "1"
+        elif self.users_break == "no_cursor":
+            more, cursor = True, None
+        return 200, {"response": {"users": copy.deepcopy(page), "nextCursor": cursor, "hasMore": more}}
 
     def seed_node(self, name, address, profile_uuid, inbound_uuids, port=2222, country="XX"):
         node = {
@@ -382,7 +417,7 @@ class FakePanel(object):
                 handled = panel._profiles_request(self.command, self.path, body)
                 if handled:
                     return self._send(*handled)
-                for extra in (panel._squads_request, panel._nodes_request, panel._hosts_request):
+                for extra in (panel._users_request, panel._squads_request, panel._nodes_request, panel._hosts_request):
                     handled = extra(self.command, self.path, body)
                     if handled:
                         return self._send(*handled)
