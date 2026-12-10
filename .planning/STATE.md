@@ -5,16 +5,16 @@ milestone_name: LAN-доступ по группам и синхронизаци
 current_phase: 07
 current_phase_name: LAN-доступ по squad'ам на ноде
 status: executing
-stopped_at: Completed 07-04-PLAN.md
-last_updated: "2026-12-10T13:35:32.216Z"
+stopped_at: Completed 07-05-PLAN.md
+last_updated: "2026-12-10T13:53:09.616Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 07 execution started
-state_head: d3b316d8815dfe56ad23e0bacf680b9a93b7936a
+state_head: 77868438d8c8d7366d2a70f61ac337735529ee41
 progress:
   total_phases: 4
   completed_phases: 1
   total_plans: 25
-  completed_plans: 15
+  completed_plans: 16
   percent: 25
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-09)
 ## Current Position
 
 Phase: 07 (LAN-доступ по squad'ам на ноде) — EXECUTING
-Plan: 5 of 14
+Plan: 6 of 14
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 07 execution started
 
@@ -140,6 +140,7 @@ Progress: [███░░░░░░░] 25% (v1.1)
 | Phase 07 P02 | 25 min | 2 tasks | 3 files |
 | Phase 07 P03 | 20min | 2 tasks | 2 files |
 | Phase 07 P04 | 20min | 2 tasks | 9 files |
+| Phase 07 P05 | 40 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -238,6 +239,7 @@ Recent decisions affecting current work:
 - [Phase 07]: D-07: a squad CIDR is a problem only when wholly covered by own addresses; a subnet containing an own address is allowed
 - [Phase 07]: users/stream cursor query key is 'cursor' (3.4.11 contract), pinned as USERS_STREAM_CURSOR_PARAM
 - [Phase 07]: 07-03: lan_squad_users ids converted to decimal strings in the module; enforce_lan_squads runs after enforce_declared(lan=()) and adds the LAN-DNS union check without changing enforce_dns
+- [Phase 07]: 07-05: squads validation runs in a first read-only play (tags always) via tasks_from: lan; flag typed bool-or-true/false string
 
 ### Pending Todos
 
@@ -295,8 +297,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T13:35:31.825Z
-Stopped at: Completed 07-04-PLAN.md
+Last session: 2026-12-10T13:53:09.251Z
+Stopped at: Completed 07-05-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
