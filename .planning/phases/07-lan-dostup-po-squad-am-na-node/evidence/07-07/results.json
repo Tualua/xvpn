@@ -1,0 +1,75 @@
+{
+    "cells": {
+        "u-a__lan-a": true,
+        "u-none__internet": true,
+        "u-none__lan-a": true
+    },
+    "contracts": {
+        "members_count_present": true,
+        "profile_tag_hash": true,
+        "route_json": true,
+        "user_disable_enable": true,
+        "users_stream_cursor": true
+    },
+    "details": {
+        "contract_route_keys": [
+            [
+                "cache",
+                "dev",
+                "dst",
+                "flags",
+                "prefsrc",
+                "uid"
+            ],
+            [
+                "cache",
+                "dev",
+                "dst",
+                "flags",
+                "gateway",
+                "prefsrc",
+                "uid"
+            ],
+            [
+                "dev",
+                "dst",
+                "flags",
+                "gateway",
+                "metric",
+                "prefsrc",
+                "protocol"
+            ]
+        ],
+        "contract_stream": {
+            "ok": true,
+            "pages": 3,
+            "repeated": false
+        },
+        "contract_toggle_key": "id",
+        "u-a__lan-a": {
+            "banner": false,
+            "block_class": "none",
+            "marker": true,
+            "rc": 0
+        },
+        "u-none__internet": {
+            "banner": false,
+            "block_class": "none",
+            "marker": false,
+            "rc": 0
+        },
+        "u-none__lan-a": {
+            "banner": false,
+            "block_class": "routing",
+            "marker": false,
+            "rc": 52
+        }
+    },
+    "stage": "verify",
+    "stand": {
+        "backend": "3.4.11",
+        "node": "3.4.6",
+        "platform": "alma10",
+        "selinux": "Enforcing"
+    }
+}

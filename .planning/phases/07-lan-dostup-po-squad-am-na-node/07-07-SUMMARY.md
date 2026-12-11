@@ -2,7 +2,7 @@
 phase: 07-lan-dostup-po-squad-am-na-node
 plan: 07
 subsystem: e2e-squads-vm
-tags: [molecule, vagrant, selinux, squads, ci, blocked]
+tags: [molecule, vagrant, selinux, squads, ci]
 requires: ["07-06"]
 provides:
   - "extensions/molecule/squads-vm scenario (product playbooks, Panel fixtures, tracer cells, contract probes)"
@@ -26,20 +26,22 @@ decisions:
   - "Scenario reuses the spike helpers and tasks (client.yml, c3_attempt.yml) by relative path; the Panel fixtures install the helpers themselves because the prepare stage is the node-vm one"
   - "The negative LAN cell is true when no marker and no SSH banner came back and the request reached the node (block class is recorded in details, not required)"
   - "The workflow plan job picks the matrix (push and dispatch alma10 -> alma10 only, otherwise three platforms); the box of a platform is chosen in a step"
-status: blocked
-commits: 5
+status: complete
+commits: 7
 plan_head_before: 479a175f6e7dec01d537b5b2e1612d2373a751f3
-plan_head_after: 744ed731e082106b1d9549a89c8c64f45195da48
+plan_head_after: 54d8f010f528a5b03805f4fe4c6f209698de3d9c
 actuals:
   tokens: 40000
-  tasks: 0
-  commits: 5
-completed: 2026-12-10
+  tasks: 3
+  commits: 7
+completed: 2026-12-11
 ---
 
 # Phase 7 Plan 07: Squads-mode VM scenario Summary
 
-**Status: BLOCKED (tracer not done).** The squads-vm scenario and workflow exist and the squads-mode converge plus the idempotence stage are now green on enforcing AlmaLinux 10 VMs, but the fourth CI run is still red in the verify stage because of a harness gap, so the plan's bounded fix loop (3 fix cycles) is exhausted and no green evidence exists. No `evidence/07-07/run.json` and no `results.json` were committed, because the plan requires a success conclusion.
+**Status: COMPLETE.** The squads-vm tracer is green on enforcing AlmaLinux 10: run 48721361306 at headSha 54d8f010f528a5b03805f4fe4c6f209698de3d9c (attempt 1, conclusion success). The user extended the bounded fix loop by up to 2 cycles after the 3 original cycles; one extra cycle was needed. Evidence: `evidence/07-07/run.json` and `evidence/07-07/results.json` in the phase directory.
+
+Results of the real Panel 3.4.11 / node 3.4.6 run: cells `u-a__lan-a`, `u-none__lan-a`, `u-none__internet` true (negative cell blocked with class `routing`); contracts `users_stream_cursor`, `members_count_present`, `profile_tag_hash`, `route_json`, `user_disable_enable` all true (disable/enable works by the numeric `id` key, stream paged in 3 pages without a repeated cursor).
 
 ## What was built
 
@@ -48,7 +50,7 @@ completed: 2026-12-10
 - Workflow `molecule-squads-vm.yml`: plan job for the matrix, timeout 120, push-only cancel-in-progress, results always collected and uploaded (artifact `squads-vm-results-<run>-<attempt>-<platform>`).
 - Local gates: ansible-lint, yamllint, `scripts/check.sh` (full) green before the first push; all acceptance greps pass.
 
-## CI runs (fix loop: 3 of 3 used)
+## CI runs (fix loop: 3 original cycles plus 1 of 2 user-authorized extra cycles)
 
 | Run | headSha | Result | Cause |
 |-----|---------|--------|-------|
@@ -56,10 +58,11 @@ completed: 2026-12-10
 | 48572187769 | abb7c88 | red in the node role | `node_lan_route_warnings` received the probe list as JSON text (Jinja block) on ansible-core 2.21; the filter now accepts the text (f25cb7d) |
 | 48574665719 | f25cb7d | red in the node role | `remnawave_lan_squad_members` was missing from `action_groups.remnawave`, so the group module_defaults never reached it (db23c15); workflow paths gained `meta/runtime.yml` (744ed73) |
 | 48578553006 | 744ed73 | red at verify (converge and idempotence green) | `c3_attempt.yml` of the spike reads `/var/lib/xvpn-molecule/spike-dns.log` on the node; the node-vm stand has no such file (it is created only by the spike prepare), so `tail` fails with rc 1 on the first cell |
+| 48721361306 | 54d8f01 | GREEN (plan, squads-vm alma10) | verify now creates the empty stub log on the node before the first cell (`force: false`, root 0644); extra cycle authorized by the user |
 
-## Diagnosed blocker and the one-line fix (not pushed, loop exhausted)
+## Resolution of the verify blocker
 
-Cause of run 48578553006: harness gap, not a product defect. Proposed fix for whoever continues (a new plan run or an explicit user decision to extend the loop): in `verify.yml`, before the first cell, create the stub log on the node (`ansible.builtin.copy` with `content: ""`, `force: false`, path `/var/lib/xvpn-molecule/spike-dns.log`, `delegate_to` the node, `become`). After that the cells and contract probes run for the first time; further contract surprises (RESEARCH A1, A2, A5, the disable endpoint) are possible and are what the probes record.
+The harness gap (missing spike stub log on the node) was fixed in `verify.yml` (commit 54d8f01); the spike prepare creates nothing else the cells need here (the helpers are installed by the Panel fixtures). A nightly run 48699325798 at f607e83 was red for the same reason and is superseded.
 
 ## Deviations from Plan
 
@@ -69,13 +72,14 @@ Cause of run 48578553006: harness gap, not a product defect. Proposed fix for wh
 
 **3. [Rule 3 - Blocking] by-username answer without `uuid`** (this plan's fixtures). Commit abb7c88.
 
-**Total deviations:** 3 auto-fixed (2 product bugs found by the first real VM run, 1 fixture issue). Impact: product code of 07-02 and 07-04 now verified against the real Panel and ansible-core 2.21 up to the point where the membership read and the profile module succeed (converge and idempotence green).
+**4. [Rule 3 - Blocking] missing DNS stub log on the squads stand** (this plan's verify). Commit 54d8f01, extra fix cycle authorized by the user.
+
+**Total deviations:** 4 auto-fixed (2 product bugs found by the first real VM run, 2 harness issues). Impact: product code of 07-02 and 07-04 now verified against the real Panel and ansible-core 2.21 up to the point where the membership read and the profile module succeed (converge and idempotence green).
 
 ## Not done
 
-- Tracer cells `u-a__lan-a` and `u-none__lan-a` never ran; `results.contracts` was never recorded (A1, A2, A5 unproven on the real Panel).
-- `evidence/07-07/run.json` and `results.json` absent. Plans 07-11, 07-08, 07-14, 07-12, 07-13 and 07-09 must not start their CI part until this plan is done (blocked-upstream rule).
-- LSQ-02 and LSQ-03 must not be marked complete.
+- Nightly and dispatch runs for rocky10 and oracle10 were not verified in this plan; only alma10 (push) is evidenced.
+- LSQ-02 and LSQ-03 are shared with sibling plans without SUMMARY, so they are not marked complete here.
 
 ## Known Stubs
 
@@ -87,4 +91,4 @@ None.
 
 ## Self-Check: PASSED
 
-Files exist (scenario, workflow, SUMMARY); commits bcd891d, abb7c88, f25cb7d, db23c15, 744ed73 are on origin/main. Status is blocked by design of the bounded fix loop, not hidden.
+Files exist (scenario, workflow, SUMMARY); commits bcd891d, abb7c88, f25cb7d, db23c15, 744ed73, f607e83, 54d8f01 are on origin/main; evidence files exist; run 48721361306 success at the pushed headSha.
