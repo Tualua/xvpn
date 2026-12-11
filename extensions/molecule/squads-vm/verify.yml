@@ -76,6 +76,18 @@
                             | map('first') | map(attribute='uuid', default=''))) }}
           no_log: true
 
+        # The spike attempt task tails the DNS stub log of the node; this stand has no stub, so an empty log stands in.
+        - name: Squads verify | the empty stub log exists on the node
+          ansible.builtin.copy:
+            content: ""
+            dest: /var/lib/xvpn-molecule/spike-dns.log
+            force: false
+            owner: root
+            group: root
+            mode: "0644"
+          delegate_to: "{{ xvpn_c3_node }}"
+          become: true
+
         - name: Squads verify | start the client Xray with the roles u-a and u-none
           ansible.builtin.include_tasks: ../spike-v11/tasks/client.yml
           vars:
