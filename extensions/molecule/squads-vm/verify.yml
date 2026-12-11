@@ -382,7 +382,8 @@
               {{ xvpn_sq_result | combine({
                    'cells': {'negative__' ~ xvpn_sq_neg.item: (xvpn_sq_neg.content | b64decode | from_json).cell | bool},
                    'details': {'stdout_clean': {'negative__' ~ xvpn_sq_neg.item:
-                                                (xvpn_sq_neg.content | b64decode | from_json).checks.stdout_clean | bool}}
+                                                (xvpn_sq_neg.content | b64decode | from_json).checks.stdout_clean | bool},
+                               'negative_checks': {xvpn_sq_neg.item: (xvpn_sq_neg.content | b64decode | from_json).checks}}
                  }, recursive=true) }}
           loop: "{{ xvpn_sq_neg_files.results }}"
           loop_control:

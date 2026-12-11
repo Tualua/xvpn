@@ -52,9 +52,10 @@
                                                  xvpn_node_dns_upstreams_resolved) }}
 
 # lan.yml is included up to three times per run; this block runs once per node per run and its facts persist across
-# the plays of the run (D-11 single read, LSQ-01, LSQ-07).
+# the plays of the run (D-11 single read, LSQ-01, LSQ-07). The block condition is evaluated for every task of the block,
+# so it must not depend on a fact that a task inside the block sets: a separate marker, set by the last task, closes it.
 - name: Node LAN squads | read the membership once per run
-  when: xvpn_node_lan_squad_users is not defined
+  when: not (xvpn_node_lan_squads_read_done | default(false) | bool)
   block:
     - name: Node LAN squads | probe the route to every squad subnet
       ansible.builtin.command:
@@ -182,3 +183,7 @@
     - name: Node LAN squads | show where the report is
       ansible.builtin.debug:
         msg: "LAN access report: {{ xvpn_node_lan_report_dir | expanduser }}/{{ inventory_hostname }}.json"
+
+    - name: Node LAN squads | mark the membership read as done for this run
+      ansible.builtin.set_fact:
+        xvpn_node_lan_squads_read_done: true

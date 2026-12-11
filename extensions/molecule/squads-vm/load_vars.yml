@@ -1,9 +1,11 @@
 ---
 # The vars-loading plays shared by converge.yml, node_run.yml and verify.yml: the example inventory values first, the
-# squads stand values last (include_vars persists for the host across the imported plays).
+# squads stand values last (include_vars persists for the host across the imported plays). The plays carry the tag
+# always so that a nested run with --tags always (07-11 check-mode run) still loads the values.
 - name: Load the example values shared by every host
   hosts: all
   gather_facts: false
+  tags: [always]
   tasks:
     - name: Load examples/inventory/group_vars/all/main.yml
       ansible.builtin.include_vars: ../../../examples/inventory/group_vars/all/main.yml
@@ -11,6 +13,7 @@
 - name: Load the example Panel values
   hosts: remnawave_panel
   gather_facts: false
+  tags: [always]
   tasks:
     - name: Load examples/inventory/group_vars/remnawave_panel.yml
       ansible.builtin.include_vars: ../../../examples/inventory/group_vars/remnawave_panel.yml
@@ -18,6 +21,7 @@
 - name: Load the example node values
   hosts: remnawave_nodes
   gather_facts: false
+  tags: [always]
   tasks:
     - name: Load examples/inventory/group_vars/remnawave_nodes.yml
       ansible.builtin.include_vars: ../../../examples/inventory/group_vars/remnawave_nodes.yml
@@ -28,6 +32,10 @@
 - name: Load the squads stand values
   hosts: all
   gather_facts: false
+  tags: [always]
   tasks:
+    # no_log: the task result would print the whole fixture user list (usernames) at -vvv or with the JSON callback, which the
+    # stdout scans of 07-11 must keep free of fixture usernames; the values are harness data, not a product output.
     - name: Load vars/squads.yml
       ansible.builtin.include_vars: vars/squads.yml
+      no_log: true
