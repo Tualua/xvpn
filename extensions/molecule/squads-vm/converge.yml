@@ -42,5 +42,34 @@
           ansible.builtin.fail:
             msg: "Squads fixtures failed at '{{ ansible_failed_task.name | default('') }}'"
 
+# Bad inputs stop the node playbook in its first play before any change (07-11). The idempotence stage runs this play again;
+# every task of it stays ok on the re-run.
+- name: Squads negatives on the Panel VM
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Squads converge | nested negative runs of the node playbook
+      ansible.builtin.include_tasks: tasks/negative.yml
+
 - name: Node plays of the product
   ansible.builtin.import_playbook: node_run.yml
+
+# The restart baseline (LSQ-06). The idempotence stage re-runs this playbook: the baseline is WRITE-ONCE (force: false)
+# and must never be overwritten, or a restart during the idempotence stage would go unseen.
+- name: Squads restart baseline after the first node run
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Squads converge | read the restart evidence of the node
+      ansible.builtin.include_tasks: tasks/restart_probe.yml
+
+    - name: Squads converge | write the baseline once
+      ansible.builtin.copy:
+        content: "{{ xvpn_sq_restart_probe | to_nice_json }}\n"
+        dest: "{{ xvpn_squads_results_dir }}/restart-count-converge"
+        owner: root
+        group: root
+        mode: "0600"
+        force: false

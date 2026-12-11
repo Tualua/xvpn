@@ -53,3 +53,9 @@ xvpn_squads_users:
   - {name: u-ab, squads: [Default-Squad, lan-a, lan-b]}
   - {name: u-none, squads: [Default-Squad]}
   - {name: u-orphan, squads: [lan-a]}
+
+# Whole-token patterns of the five fixture usernames (07-11, LSQ-08): a name matches only between non-name characters,
+# so u-a does not match inside u-ab. Used by the stdout scans of the negatives and of verify; never echoed.
+xvpn_squads_user_token_regexes: >-
+  {{ xvpn_squads_users | map(attribute='name') | map('regex_escape')
+     | map('regex_replace', '^', '(^|[^A-Za-z0-9_-])') | map('regex_replace', '$', '([^A-Za-z0-9_-]|$)') | list }}

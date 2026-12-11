@@ -1,0 +1,17 @@
+---
+# Scans one text for the fixture usernames of vars/squads.yml (whole-token match). Input: xvpn_sq_scan_text.
+# Output: fact xvpn_sq_scan_clean (boolean: true when no username occurs). The matched text is never printed or kept.
+- name: Username scan | match the whole-token patterns
+  ansible.builtin.set_fact:
+    xvpn_sq_scan_clean: >-
+      {%- set ns = namespace(hit=false) -%}
+      {%- for rx in xvpn_squads_user_token_regexes -%}
+      {%- if xvpn_sq_scan_text is search(rx) -%}{%- set ns.hit = true -%}{%- endif -%}
+      {%- endfor -%}
+      {{ not ns.hit }}
+  no_log: true
+
+- name: Username scan | make the verdict a boolean
+  ansible.builtin.set_fact:
+    xvpn_sq_scan_clean: "{{ xvpn_sq_scan_clean | bool }}"
+  no_log: true

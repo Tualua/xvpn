@@ -1,0 +1,41 @@
+---
+# Reads the restart evidence of the Xray node container from the node VM, run from a play on the Panel VM (07-11, LSQ-06).
+# Output: fact xvpn_sq_restart_probe = {count: lines "Detected changes in Xray Core base configuration" in the container
+# log (the restart line of the spike c7 part), started_at: StartedAt of the container}. Read-only, changed_when false.
+- name: Restart probe | read the uid of the node service user
+  ansible.builtin.command:
+    argv: [id, -u, rw-node]
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  register: xvpn_sq_rp_uid
+  changed_when: false
+
+- name: Restart probe | read the container log
+  ansible.builtin.command:
+    argv: [sh, -c, "podman logs remnanode 2>&1"]
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+  become_user: rw-node
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ xvpn_sq_rp_uid.stdout | trim }}"
+  register: xvpn_sq_rp_log
+  changed_when: false
+  no_log: true
+
+- name: Restart probe | read the start time of the container
+  ansible.builtin.command:
+    argv: [podman, inspect, --format, "{% raw %}{{.State.StartedAt}}{% endraw %}", remnanode]
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+  become_user: rw-node
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ xvpn_sq_rp_uid.stdout | trim }}"
+  register: xvpn_sq_rp_started
+  changed_when: false
+
+- name: Restart probe | keep the evidence
+  ansible.builtin.set_fact:
+    xvpn_sq_restart_probe:
+      count: "{{ xvpn_sq_rp_log.stdout_lines | select('search', 'Detected changes in Xray Core base configuration') | list | length }}"
+      started_at: "{{ xvpn_sq_rp_started.stdout | trim }}"
