@@ -1,0 +1,98 @@
+---
+# One Panel edit of a fixture user for the side_effect stage (07-13). Stand fixture only: the role never calls these endpoints.
+# Input: xvpn_se_op = squads | status, xvpn_se_user (fixture username), xvpn_se_user_id (numeric id),
+#        for squads: xvpn_se_squads (list of squad names), for status: xvpn_se_status (ACTIVE | DISABLED) and
+#        xvpn_se_status_via (actions | patch, from contracts.user_disable_enable of the 07-07 evidence).
+# The helper script reads the squads or the status first and edits only when the target differs, so a normalization on a clean
+# stand changes nothing. Output: fact xvpn_se_edit = {ok, changed, via, seen}. No token reaches argv (the helper reads the file).
+- name: Squads side_effect | edit the user in the Panel
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - -c
+      - "{{ xvpn_se_user_script }}"
+      - "{{ xvpn_spike_helper_dir }}/xvpn_spike_panel.py"
+      - "{{ xvpn_squads_panel_token_file }}"
+      - "{{ xvpn_se_op }}"
+      - "{{ xvpn_se_user }}"
+      - "{{ xvpn_se_user_id }}"
+      - "{{ (xvpn_se_squads | default([])) | join(',') if xvpn_se_op == 'squads' else xvpn_se_status | default('') }}"
+      - "{{ xvpn_se_status_via | default('actions') }}"
+  vars:
+    xvpn_se_user_script: |
+      import json, subprocess, sys
+      helper, token, op, username, uid, target, via = sys.argv[1:8]
+      base = ['python3', '-I', helper, '--token-file', token]
+      def call(method, path, body=None):
+          cmd = base + ['call', '--method', method, '--path', path]
+          if body is not None:
+              import tempfile, os
+              fd, name = tempfile.mkstemp()
+              with os.fdopen(fd, 'w') as handle:
+                  json.dump(body, handle)
+              cmd += ['--body-file', name]
+          out = subprocess.run(cmd, capture_output=True, text=True)
+          if body is not None:
+              os.unlink(name)
+          if out.returncode != 0:
+              return 0, dict()
+          data = json.loads(out.stdout)
+          return data.get('status', 0), data.get('body') or dict()
+      def read_user():
+          return (call('GET', '/api/users/by-username/' + username)[1].get('response') or dict())
+      result = dict(ok=False, changed=False, via=op, seen='')
+      if op == 'squads':
+          squads = (call('GET', '/api/internal-squads')[1].get('response') or dict()).get('internalSquads') or []
+          by_name = dict((s.get('name'), s.get('uuid')) for s in squads)
+          wanted = [n for n in target.split(',') if n]
+          if any(n not in by_name for n in wanted):
+              print(json.dumps(result))
+              sys.exit(0)
+          def names():
+              out = []
+              for entry in read_user().get('activeInternalSquads') or []:
+                  out.append(entry.get('name') if isinstance(entry, dict) else entry)
+              return sorted(x for x in out if x)
+          before = names()
+          result['seen'] = ','.join(before)
+          if before == sorted(wanted):
+              result['ok'] = True
+          else:
+              status = call('PATCH', '/api/users', dict(id=int(uid), activeInternalSquads=[by_name[n] for n in wanted]))[0]
+              result['changed'] = True
+              after = names()
+              # An answer without readable squad names is not a failure here: the access cells prove the membership.
+              result['ok'] = 200 <= status < 300 and (after == sorted(wanted) or not after)
+              result['seen'] = ','.join(after)
+      else:
+          current = read_user().get('status')
+          result['via'] = via
+          result['seen'] = str(current)
+          if current == target:
+              result['ok'] = True
+          else:
+              if via == 'actions':
+                  verb = 'disable' if target == 'DISABLED' else 'enable'
+                  status = call('POST', '/api/users/%s/actions/%s' % (uid, verb))[0]
+              else:
+                  status = call('PATCH', '/api/users', dict(id=int(uid), status=target))[0]
+              result['changed'] = True
+              result['ok'] = 200 <= status < 300 and read_user().get('status') == target
+              result['seen'] = str(read_user().get('status'))
+      print(json.dumps(result))
+  register: xvpn_se_edit_raw
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Squads side_effect | keep the edit result
+  ansible.builtin.set_fact:
+    xvpn_se_edit: "{{ (xvpn_se_edit_raw.stdout | from_json) if xvpn_se_edit_raw.rc == 0 else {'ok': false, 'changed': false} }}"
+
+- name: Squads side_effect | assert the Panel edit took
+  ansible.builtin.assert:
+    that:
+      - xvpn_se_edit.ok | bool
+    fail_msg: "the Panel edit '{{ xvpn_se_op }}' of a fixture user did not take (seen: {{ xvpn_se_edit.seen | default('') }})"
+    quiet: true

@@ -1,0 +1,41 @@
+---
+# Reads the Xray restart count of the node container from a play on the Panel VM (07-13, LSQ-06). The count is the number of
+# lines "Detected changes in Xray Core base configuration" in the container log (the restart line of the spike c7 part, the same
+# pattern as tasks/restart_probe.yml of 07-11). Read-only.
+# Optional input xvpn_se_min_count: the read is retried (12 x 5 s) until the count reaches it; the result is never failed
+# here, the caller judges the cell from the final count.
+# Output facts: xvpn_squads_restarts (int), xvpn_squads_started_at (container StartedAt).
+- name: Restart count | read the Xray restart lines of the node container
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: "set -o pipefail && podman logs remnanode 2>&1 | grep -c 'Detected changes in Xray Core base configuration' || true"
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+  become_user: rw-node
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hostvars[groups['remnawave_nodes'][0]]['ansible_facts']['getent_passwd']['rw-node'][1] }}"
+  register: xvpn_se_rc_read
+  until: xvpn_se_min_count is not defined or (xvpn_se_rc_read.stdout | trim | int) >= (xvpn_se_min_count | int)
+  retries: "{{ 12 if xvpn_se_min_count is defined else 0 }}"
+  delay: 5
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Restart count | read the start time of the container
+  ansible.builtin.command:
+    argv: [podman, inspect, --format, "{% raw %}{{.State.StartedAt}}{% endraw %}", remnanode]
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+  become_user: rw-node
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hostvars[groups['remnawave_nodes'][0]]['ansible_facts']['getent_passwd']['rw-node'][1] }}"
+  register: xvpn_se_rc_started
+  changed_when: false
+
+- name: Restart count | keep the evidence
+  ansible.builtin.set_fact:
+    xvpn_squads_restarts: "{{ xvpn_se_rc_read.stdout | default('0') | trim | int }}"
+    xvpn_squads_started_at: "{{ xvpn_se_rc_started.stdout | trim }}"

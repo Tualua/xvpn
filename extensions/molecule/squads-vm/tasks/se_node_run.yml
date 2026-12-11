@@ -1,0 +1,43 @@
+---
+# One nested run of the product node playbook of the side_effect stage with Xray restart counting (07-13, LSQ-06).
+# Input: xvpn_se_step (key), xvpn_se_expect (restart | none).
+# The restart count is read before the run; after the run it is read until it reaches before + 1 (expect restart) or after a
+# pause (expect none); an expected restart is then read once more after a pause so that a second restart is seen.
+# Output: entry xvpn_se_runs[xvpn_se_step] = {rc, changed_tasks, profile_changed, before, after, started_same}. Records only.
+- name: "Squads side_effect | read the restart count before | {{ xvpn_se_step }}"
+  ansible.builtin.include_tasks: restart_count.yml
+
+- name: "Squads side_effect | keep the count before | {{ xvpn_se_step }}"
+  ansible.builtin.set_fact:
+    xvpn_se_before: "{{ xvpn_squads_restarts | int }}"
+    xvpn_se_before_started: "{{ xvpn_squads_started_at }}"
+
+- name: "Squads side_effect | nested node run | {{ xvpn_se_step }}"
+  ansible.builtin.include_tasks: ../../shared/nested_playbook_run.yml
+  vars:
+    xvpn_nested_playbook: "{{ playbook_dir }}/node_run.yml"
+    xvpn_nested_limit: "{{ groups['remnawave_nodes'][0] }}"
+
+- name: "Squads side_effect | wait for the expected restart | {{ xvpn_se_step }}"
+  ansible.builtin.include_tasks: restart_count.yml
+  vars:
+    xvpn_se_min_count: "{{ xvpn_se_before | int + 1 }}"
+  when: xvpn_se_expect == 'restart'
+
+- name: "Squads side_effect | let a stray second restart show | {{ xvpn_se_step }}"
+  ansible.builtin.pause:
+    seconds: "{{ 10 if xvpn_se_expect == 'restart' else 15 }}"
+
+- name: "Squads side_effect | read the restart count after | {{ xvpn_se_step }}"
+  ansible.builtin.include_tasks: restart_count.yml
+
+- name: "Squads side_effect | record the run | {{ xvpn_se_step }}"
+  ansible.builtin.set_fact:
+    xvpn_se_runs: >-
+      {{ xvpn_se_runs | default({}) | combine({xvpn_se_step: {
+           'rc': xvpn_nested.rc | int,
+           'changed_tasks': xvpn_nested_changed_tasks | length,
+           'profile_changed': (xvpn_nested_changed_tasks | select('search', 'reconcile the config profile') | list | length) > 0,
+           'before': xvpn_se_before | int,
+           'after': xvpn_squads_restarts | int,
+           'started_same': xvpn_se_before_started == xvpn_squads_started_at}}) }}

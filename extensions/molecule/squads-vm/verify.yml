@@ -76,30 +76,20 @@
                             | map('first') | map(attribute='uuid', default=''))) }}
           no_log: true
 
-        # LSQ-06: read before any traffic cell or probe of verify so that nothing of verify itself can move the count. The
-        # baseline was written once by the first converge; the idempotence stage ran in between and must not have restarted Xray.
-        - name: Squads verify | read the restart baseline of the first converge
+        # LSQ-06, 07-13: the side_effect stage (before verify) recorded the restart and membership cells in side-effect.json;
+        # they are merged here and asserted last. The idempotence cell compares the write-once baseline of the first
+        # converge with the count at the start of side_effect.
+        - name: Squads verify | read the side_effect results
           ansible.builtin.slurp:
-            src: "{{ xvpn_squads_results_dir }}/restart-count-converge"
-          register: xvpn_sq_rc_base
+            src: "{{ xvpn_squads_results_dir }}/side-effect.json"
+          register: xvpn_sq_se_raw
 
-        - name: Squads verify | read the restart evidence of the node now
-          ansible.builtin.include_tasks: tasks/restart_probe.yml
-
-        - name: Squads verify | record the idempotence cell
+        - name: Squads verify | merge the side_effect cells
           ansible.builtin.set_fact:
             xvpn_sq_result: >-
-              {{ xvpn_sq_result | combine({
-                   'cells': {'idempotence_no_restart': xvpn_sq_rc_same},
-                   'details': {'idempotence_no_restart': {
-                       'baseline': xvpn_sq_rc_baseline.count | int, 'final': xvpn_sq_restart_probe.count | int,
-                       'started_at_same': xvpn_sq_rc_baseline.started_at == xvpn_sq_restart_probe.started_at}}
-                 }, recursive=true) }}
+              {{ xvpn_sq_result | combine({'cells': xvpn_sq_se.cells, 'details': xvpn_sq_se.details}, recursive=true) }}
           vars:
-            xvpn_sq_rc_baseline: "{{ xvpn_sq_rc_base.content | b64decode | from_json }}"
-            xvpn_sq_rc_same: >-
-              {{ (xvpn_sq_rc_baseline.count | int) == (xvpn_sq_restart_probe.count | int)
-                 and xvpn_sq_rc_baseline.started_at == xvpn_sq_restart_probe.started_at }}
+            xvpn_sq_se: "{{ xvpn_sq_se_raw.content | b64decode | from_json }}"
 
         # The spike attempt task tails the DNS stub log of the node; this stand has no stub, so an empty log stands in.
         - name: Squads verify | the empty stub log exists on the node
@@ -660,6 +650,13 @@
               - xvpn_sq_result.cells['negative__own-only'] | bool
               - xvpn_sq_result.cells['negative__public'] | bool
               - xvpn_sq_result.cells.idempotence_no_restart | bool
+              - xvpn_sq_result.cells.membership_add_one_restart | bool
+              - xvpn_sq_result.cells['membership_add_u-none__lan-a-18090'] | bool
+              - xvpn_sq_result.cells.membership_add_then_idempotent | bool
+              - xvpn_sq_result.cells.membership_restore | bool
+              - xvpn_sq_result.cells['membership_restore_u-none__lan-a-18090'] | bool
+              - xvpn_sq_result.cells.disable_no_restart | bool
+              - xvpn_sq_result.cells.enable_no_restart | bool
               - xvpn_sq_result.cells.report_check_mode | bool
               - xvpn_sq_result.cells.report_no_usernames_in_stdout | bool
               - xvpn_sq_result.cells.report_no_usernames_in_any_stdout | bool

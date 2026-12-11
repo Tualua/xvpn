@@ -1,0 +1,305 @@
+---
+# Side effects on the squads stand (07-13, LSQ-06, ROADMAP SC 4, D-08): a membership change made by hand in the Panel is
+# picked up by the next node run with exactly one Xray restart; disabling and enabling a member restarts nothing.
+# Stage order: converge -> idempotence -> side_effect -> verify. Every step records first; the results go to side-effect.json
+# (merged into the results of verify.yml) and, on a failure, also to results.json so that the CI collects the failing step.
+# The stage ends with the stand as it was (u-none in Default-Squad only, u-a ACTIVE, profile restored): verify follows.
+# The Panel edits are stand fixtures only; the role never calls them (COVERAGE.md opt-outs stay valid).
+- name: Load the stand values
+  ansible.builtin.import_playbook: load_vars.yml
+
+- name: Squads side_effect | stand facts on every VM
+  hosts: all
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Squads side_effect | read the uid of the node service user
+      ansible.builtin.getent:
+        database: passwd
+        key: rw-node
+      when: "'remnawave_nodes' in group_names"
+
+- name: Squads side_effect | membership and status changes
+  hosts: remnawave_panel
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Squads side_effect | start the record
+      ansible.builtin.set_fact:
+        xvpn_c3_node: "{{ groups['remnawave_nodes'][0] }}"
+        xvpn_spike_freedom_block_regex: target blocked by a finalrule
+        xvpn_sq_private: "{{ xvpn_squads_results_dir }}/private"
+        xvpn_se_result:
+          stage: side_effect
+          cells: {}
+          details: {}
+        # The status path comes from the 07-07 contract probe on the pinned Panel (user_disable_enable): true -> the
+        # actions endpoints, false -> the documented fallback PATCH /api/users with the status field.
+        xvpn_se_status_via: >-
+          {{ 'actions' if (lookup('ansible.builtin.file', playbook_dir
+                           ~ '/../../../.planning/phases/07-lan-dostup-po-squad-am-na-node/evidence/07-07/results.json')
+                           | from_json).contracts.user_disable_enable | bool else 'patch' }}
+
+    - name: Squads side_effect | the stages
+      block:
+        - name: Squads side_effect | read the user ids
+          ansible.builtin.slurp:
+            src: "{{ xvpn_sq_private }}/user-{{ item }}.json"
+          register: xvpn_se_user_files
+          loop: [u-a, u-none]
+          no_log: true
+
+        - name: Squads side_effect | index the user ids by name
+          ansible.builtin.set_fact:
+            xvpn_se_uids: >-
+              {{ dict(['u-a', 'u-none']
+                      | zip(xvpn_se_user_files.results | map(attribute='content') | map('b64decode') | map('from_json')
+                            | map('first') | map(attribute='id') | map('string'))) }}
+          no_log: true
+
+        - name: Squads side_effect | read the restart baseline of the first converge
+          ansible.builtin.slurp:
+            src: "{{ xvpn_squads_results_dir }}/restart-count-converge"
+          register: xvpn_se_base_raw
+
+        # The spike attempt task tails the DNS stub log of the node; an empty log stands in until verify installs the stub.
+        - name: Squads side_effect | the empty stub log exists on the node
+          ansible.builtin.copy:
+            content: ""
+            dest: /var/lib/xvpn-molecule/spike-dns.log
+            force: false
+            owner: root
+            group: root
+            mode: "0644"
+          delegate_to: "{{ xvpn_c3_node }}"
+
+        # (0) Normalize the stand (re-entrancy after an aborted run); it changes nothing on a clean stand and runs before
+        # the first count. The Panel does not restart Xray on a user edit, so it cannot hide a restart of an earlier stage.
+        - name: Squads side_effect | normalize u-none to the Default-Squad only
+          ansible.builtin.include_tasks: tasks/se_user.yml
+          vars:
+            xvpn_se_op: squads
+            xvpn_se_user: u-none
+            xvpn_se_user_id: "{{ xvpn_se_uids['u-none'] }}"
+            xvpn_se_squads: [Default-Squad]
+
+        - name: Squads side_effect | normalize u-a to ACTIVE
+          ansible.builtin.include_tasks: tasks/se_user.yml
+          vars:
+            xvpn_se_op: status
+            xvpn_se_user: u-a
+            xvpn_se_user_id: "{{ xvpn_se_uids['u-a'] }}"
+            xvpn_se_status: ACTIVE
+
+        # (1) The idempotence stage must not have restarted Xray: baseline (write-once, first converge) against now.
+        - name: Squads side_effect | read the restart count at the start
+          ansible.builtin.include_tasks: tasks/restart_count.yml
+
+        - name: Squads side_effect | record the idempotence cell
+          ansible.builtin.set_fact:
+            xvpn_se_result: >-
+              {{ xvpn_se_result | combine({
+                   'cells': {'idempotence_no_restart': xvpn_se_idem_same},
+                   'details': {'idempotence_no_restart': {
+                       'baseline': xvpn_se_baseline.count | int, 'final': xvpn_squads_restarts | int,
+                       'started_at_same': xvpn_se_baseline.started_at == xvpn_squads_started_at}}
+                 }, recursive=true) }}
+          vars:
+            xvpn_se_baseline: "{{ xvpn_se_base_raw.content | b64decode | from_json }}"
+            xvpn_se_idem_same: >-
+              {{ (xvpn_se_baseline.count | int) == (xvpn_squads_restarts | int)
+                 and xvpn_se_baseline.started_at == xvpn_squads_started_at }}
+
+        - name: Squads side_effect | start the client Xray with the role u-none
+          ansible.builtin.include_tasks: ../spike-v11/tasks/client.yml
+          vars:
+            xvpn_spike_client_roles:
+              - {name: u-none, port: 10812, user_file: "{{ xvpn_sq_private }}/user-u-none.json", index: 0}
+
+        # (2) Membership by hand: u-none joins lan-a.
+        - name: Squads side_effect | add u-none to lan-a in the Panel
+          ansible.builtin.include_tasks: tasks/se_user.yml
+          vars:
+            xvpn_se_op: squads
+            xvpn_se_user: u-none
+            xvpn_se_user_id: "{{ xvpn_se_uids['u-none'] }}"
+            xvpn_se_squads: [Default-Squad, lan-a]
+
+        - name: Squads side_effect | node run after the membership change
+          ansible.builtin.include_tasks: tasks/se_node_run.yml
+          vars:
+            xvpn_se_step: add
+            xvpn_se_expect: restart
+
+        - name: Squads side_effect | u-none reaches lan-a
+          ansible.builtin.include_tasks: ../spike-v11/tasks/c3_attempt.yml
+          vars:
+            xvpn_c3_att:
+              id: membership_add_u-none__lan-a-18090
+              port: 10812
+              email: "{{ xvpn_se_uids['u-none'] }}"
+              url: http://10.77.0.2:18090/marker
+              dest: 10.77.0.2:18090
+              flags: []
+              mode: lan
+              positive: true
+              max_time: 20
+
+        - name: Squads side_effect | node run again after the membership change
+          ansible.builtin.include_tasks: tasks/se_node_run.yml
+          vars:
+            xvpn_se_step: add-again
+            xvpn_se_expect: none
+
+        - name: Squads side_effect | record the membership add cells
+          ansible.builtin.set_fact:
+            xvpn_se_result: >-
+              {{ xvpn_se_result | combine({
+                   'cells': {
+                     'membership_add_one_restart': xvpn_se_runs.add.rc == 0 and xvpn_se_runs.add.profile_changed
+                                                    and xvpn_se_runs.add.after == xvpn_se_runs.add.before + 1,
+                     'membership_add_u-none__lan-a-18090': xvpn_se_att.body_ok and xvpn_se_att.marker_seen,
+                     'membership_add_then_idempotent': xvpn_se_runs['add-again'].rc == 0
+                                                       and xvpn_se_runs['add-again'].changed_tasks == 0
+                                                       and xvpn_se_runs['add-again'].after == xvpn_se_runs['add-again'].before},
+                   'details': {
+                     'membership_add': {'runs': {'add': xvpn_se_runs.add, 'add-again': xvpn_se_runs['add-again']},
+                                        'attempt': {'marker': xvpn_se_att.marker_seen, 'block_class': xvpn_se_att.block,
+                                                    'rc': xvpn_se_att.rc}}}
+                 }, recursive=true) }}
+          vars:
+            xvpn_se_att: "{{ xvpn_c3_attempts['membership_add_u-none__lan-a-18090'] }}"
+
+        # (3) Restore: u-none leaves lan-a again; the profile returns to the baseline lists with one restart.
+        - name: Squads side_effect | restore u-none to the Default-Squad only
+          ansible.builtin.include_tasks: tasks/se_user.yml
+          vars:
+            xvpn_se_op: squads
+            xvpn_se_user: u-none
+            xvpn_se_user_id: "{{ xvpn_se_uids['u-none'] }}"
+            xvpn_se_squads: [Default-Squad]
+
+        - name: Squads side_effect | node run after the restore
+          ansible.builtin.include_tasks: tasks/se_node_run.yml
+          vars:
+            xvpn_se_step: restore
+            xvpn_se_expect: restart
+
+        - name: Squads side_effect | node run again after the restore
+          ansible.builtin.include_tasks: tasks/se_node_run.yml
+          vars:
+            xvpn_se_step: restore-again
+            xvpn_se_expect: none
+
+        - name: Squads side_effect | u-none is blocked on lan-a again
+          ansible.builtin.include_tasks: ../spike-v11/tasks/c3_attempt.yml
+          vars:
+            xvpn_c3_att:
+              id: membership_restore_u-none__lan-a-18090
+              port: 10812
+              email: "{{ xvpn_se_uids['u-none'] }}"
+              url: http://10.77.0.2:18090/marker
+              dest: 10.77.0.2:18090
+              flags: []
+              mode: lan
+              positive: false
+              max_time: 10
+
+        - name: Squads side_effect | record the restore cells
+          ansible.builtin.set_fact:
+            xvpn_se_result: >-
+              {{ xvpn_se_result | combine({
+                   'cells': {
+                     'membership_restore': xvpn_se_runs.restore.rc == 0 and xvpn_se_runs.restore.profile_changed
+                                           and xvpn_se_runs.restore.after == xvpn_se_runs.restore.before + 1
+                                           and xvpn_se_runs['restore-again'].rc == 0
+                                           and xvpn_se_runs['restore-again'].changed_tasks == 0
+                                           and xvpn_se_runs['restore-again'].after == xvpn_se_runs['restore-again'].before,
+                     'membership_restore_u-none__lan-a-18090': (not xvpn_se_att.marker_seen) and (not xvpn_se_att.ssh_seen)
+                                                               and xvpn_se_att.block in ['routing', 'dial']},
+                   'details': {
+                     'membership_restore': {'runs': {'restore': xvpn_se_runs.restore,
+                                                     'restore-again': xvpn_se_runs['restore-again']},
+                                            'attempt': {'marker': xvpn_se_att.marker_seen, 'block_class': xvpn_se_att.block,
+                                                        'rc': xvpn_se_att.rc}}}
+                 }, recursive=true) }}
+          vars:
+            xvpn_se_att: "{{ xvpn_c3_attempts['membership_restore_u-none__lan-a-18090'] }}"
+
+        # (4) Status changes (D-08): the user lists do not depend on the status, so nothing changes and nothing restarts.
+        - name: Squads side_effect | disable u-a in the Panel
+          ansible.builtin.include_tasks: tasks/se_user.yml
+          vars:
+            xvpn_se_op: status
+            xvpn_se_user: u-a
+            xvpn_se_user_id: "{{ xvpn_se_uids['u-a'] }}"
+            xvpn_se_status: DISABLED
+
+        - name: Squads side_effect | node run with u-a disabled
+          ansible.builtin.include_tasks: tasks/se_node_run.yml
+          vars:
+            xvpn_se_step: disable
+            xvpn_se_expect: none
+
+        - name: Squads side_effect | enable u-a in the Panel
+          ansible.builtin.include_tasks: tasks/se_user.yml
+          vars:
+            xvpn_se_op: status
+            xvpn_se_user: u-a
+            xvpn_se_user_id: "{{ xvpn_se_uids['u-a'] }}"
+            xvpn_se_status: ACTIVE
+
+        - name: Squads side_effect | node run with u-a enabled again
+          ansible.builtin.include_tasks: tasks/se_node_run.yml
+          vars:
+            xvpn_se_step: enable
+            xvpn_se_expect: none
+
+        - name: Squads side_effect | record the status cells
+          ansible.builtin.set_fact:
+            xvpn_se_result: >-
+              {{ xvpn_se_result | combine({
+                   'cells': {
+                     'disable_no_restart': xvpn_se_runs.disable.rc == 0 and xvpn_se_runs.disable.changed_tasks == 0
+                                           and xvpn_se_runs.disable.after == xvpn_se_runs.disable.before,
+                     'enable_no_restart': xvpn_se_runs.enable.rc == 0 and xvpn_se_runs.enable.changed_tasks == 0
+                                          and xvpn_se_runs.enable.after == xvpn_se_runs.enable.before},
+                   'details': {
+                     'status_path': xvpn_se_status_via,
+                     'status_runs': {'disable': xvpn_se_runs.disable, 'enable': xvpn_se_runs.enable}}
+                 }, recursive=true) }}
+
+        # Assert last: every record above is already in the results object.
+        - name: Squads side_effect | assert the cells
+          ansible.builtin.assert:
+            that:
+              - xvpn_se_result.cells.values() | map('bool') | unique | list == [true]
+              - xvpn_se_result.cells | length == 8
+            fail_msg: "squads side_effect failed: cells={{ xvpn_se_result.cells }}, details={{ xvpn_se_result.details }}"
+            quiet: true
+      rescue:
+        - name: Squads side_effect | remember the failed task
+          ansible.builtin.set_fact:
+            xvpn_se_failure:
+              failed_task: "{{ ansible_failed_task.name | default('') }}"
+              message: "{{ ansible_failed_result.msg | default('') | string | truncate(200) }}"
+
+        - name: Squads side_effect | write the results file of the failure
+          ansible.builtin.copy:
+            content: "{{ xvpn_se_result | combine(xvpn_se_failure) | to_nice_json }}\n"
+            dest: "{{ xvpn_squads_results_dir }}/results.json"
+            owner: root
+            group: root
+            mode: "0600"
+
+        - name: Squads side_effect | re-raise the failure
+          ansible.builtin.fail:
+            msg: "Squads side_effect failed at '{{ ansible_failed_task.name | default('') }}'"
+      always:
+        - name: Squads side_effect | write the side_effect results
+          ansible.builtin.copy:
+            content: "{{ xvpn_se_result | to_nice_json }}\n"
+            dest: "{{ xvpn_squads_results_dir }}/side-effect.json"
+            owner: root
+            group: root
+            mode: "0600"

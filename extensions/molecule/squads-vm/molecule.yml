@@ -42,7 +42,6 @@ ansible:
   executor:
     backend: ansible-playbook
 scenario:
-  # side_effect is added by plan 07-13.
   test_sequence:
     - destroy
     - syntax
@@ -50,5 +49,6 @@ scenario:
     - prepare
     - converge
     - idempotence
+    - side_effect
     - verify
     - destroy
