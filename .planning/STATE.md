@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: LAN-доступ по группам и синхронизация с AD
 current_phase: 07
 current_phase_name: LAN-доступ по squad'ам на ноде
-status: executing
-stopped_at: Completed 07-13-PLAN.md
-last_updated: "2026-12-11T12:08:26.506Z"
+status: verifying
+stopped_at: Completed 07-09-PLAN.md
+last_updated: "2026-12-11T13:47:34.870Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 07 execution started
-state_head: dac4792b15646b0ac9d10afc53d1052029bfaab1
+state_head: "0b831677fe322b3762edd71c01104a6d21841d3b"
 progress:
   total_phases: 4
   completed_phases: 1
   total_plans: 25
-  completed_plans: 24
+  completed_plans: 25
   percent: 25
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-09)
 
 Phase: 07 (LAN-доступ по squad'ам на ноде) — EXECUTING
 Plan: 14 of 14
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-10 — Phase 07 execution started
 
 Progress: [███░░░░░░░] 25% (v1.1)
@@ -149,6 +149,7 @@ Progress: [███░░░░░░░] 25% (v1.1)
 | Phase 07 P14 | ~2h | 2 tasks | 8 files |
 | Phase 07 P12 | long | 2 tasks | 3 files |
 | Phase 07 P13 | 2h | 2 tasks | 6 files |
+| Phase 07 P09 | 90min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -253,6 +254,7 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-14: Xray logs a BLOCK access line for blocked UDP, so UDP negatives use the primary node-log rule; listener-silent fallback unused
 - [Phase 07]: 07-12: plain rebinding cells judge attempts served a forbidden answer; product profile resolves a name once per request
 - [Phase 07]: 07-13: side_effect writes side-effect.json merged by verify; disable/enable via actions endpoints per 07-07 contract
+- [Phase 07]: 07-09: large-list stream gap measured through u-b (lan-b, all ports); u-a limited to 18090 where the marker listener sits
 
 ### Pending Todos
 
@@ -310,8 +312,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T12:08:26.305Z
-Stopped at: Completed 07-13-PLAN.md
+Last session: 2026-12-11T13:47:34.511Z
+Stopped at: Completed 07-09-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
