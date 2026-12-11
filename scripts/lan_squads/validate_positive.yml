@@ -1,6 +1,6 @@
 ---
 # One positive case of validate_smoke.yml: the role entry must pass the local checks.
-# xvpn_node_lan_squad_users is pre-set so a later Panel read (plan 07-10) stays skipped on localhost.
+# xvpn_node_lan_squads_read_done is pre-set so the Panel read (plans 07-10, 07-11) stays skipped on localhost.
 - name: "Smoke | run the role entry | {{ smoke_case.id }}"
   ansible.builtin.include_role:
     name: xvpn.remnawave.node
@@ -14,4 +14,5 @@
     xvpn_public_ip: "{{ smoke_v.xvpn_public_ip | default('') }}"
     xvpn_node_squads: "{{ smoke_v.xvpn_node_squads | default(['Default-Squad']) }}"
     xvpn_node_lan_squad_users: {}
+    xvpn_node_lan_squads_read_done: true
     xvpn_node_panel_host: localhost

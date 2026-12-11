@@ -109,7 +109,9 @@
 
     - name: Node LAN squads | keep the read error
       ansible.builtin.set_fact:
-        xvpn_node_lan_read_error: "{{ (xvpn_node_lan_report.msg | default('Panel membership read failed', true)) if xvpn_node_lan_report.squad_users is not defined else '' }}"  # noqa: yaml[line-length]
+        xvpn_node_lan_read_error: >-
+          {{ (xvpn_node_lan_report.msg | default('Panel membership read failed', true))
+             if xvpn_node_lan_report.squad_users is not defined else '' }}
       no_log: true
 
     - name: Node LAN squads | fail on a Panel read error
