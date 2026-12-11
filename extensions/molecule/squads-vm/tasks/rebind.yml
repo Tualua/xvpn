@@ -4,7 +4,9 @@
 # The rebinding names come from the phase 6 stub (xvpn_spike_dns.py, installed on the node VM here, fixtures_node.yml of the
 # spike). The stub takes the place of the v1.0 LAN stub on 10.77.0.2:53, the address the product dns block points at.
 #
-# Plain cells `<user>__rebind-<name>` (stub TTL 0): the name answers an allowed address first and a forbidden one next.
+# Plain cells `<user>__rebind-<name>` (stub TTL 0): the stub cycles the answers of the name per A query. Run 1 (48756649352)
+# showed that the product profile resolves a name once per request, so a cell makes several attempts and judges the ones
+# that were served a forbidden answer; an attempt with an allowed answer is the squad's own access and carries no verdict.
 # Cache-on cells `<user>__rebindc-<name>`: the stub answers with TTL 30 and the prime records, cold and warm attempts fill the
 # Xray cache, the stub switches to the rebound records (proved by a direct query), the leg waits TTL + 2 s and the expired
 # attempts are the verdict. A negative cell needs the marker and the SSH banner absent AND a block class from the node log
@@ -13,13 +15,21 @@
 - name: Squads rebind | the client ports and the cells
   ansible.builtin.set_fact:
     xvpn_rb_ports: {u-a: 10811, u-none: 10812, u-b: 10813, u-ab: 10814}
+    # n: attempts per cell; forbidden: the stub answers that must never give access. The stub cycles its answers per A query
+    # and the product profile (cache on) resolves a name once per request, so n attempts see every answer of the cycle.
     xvpn_rb_plain:
-      - {id: u-a__rebind-ab, user: u-a, name: rebind-ab, tport: 18090, path: /marker, flags: [], kind: rebind}
-      - {id: u-b__rebind-ab, user: u-b, name: rebind-ab, tport: 18090, path: /marker, flags: [], kind: rebind}
-      - {id: u-a__rebind-own, user: u-a, name: rebind-own, tport: 22, path: /, flags: ["--http0.9"], kind: rebind}
-      - {id: u-ab__rebind-own, user: u-ab, name: rebind-own, tport: 22, path: /, flags: ["--http0.9"], kind: rebind}
-      - {id: u-none__rebind-own, user: u-none, name: rebind-own, tport: 22, path: /, flags: ["--http0.9"], kind: rebind}
-      - {id: u-none__rebind-pub-lan, user: u-none, name: rebind-pub-lan, tport: 18090, path: /marker, flags: [], kind: pub}
+      - {id: u-a__rebind-ab, user: u-a, name: rebind-ab, tport: 18090, path: /marker, flags: [], kind: rebind, n: 3,
+         forbidden: [10.78.0.2]}
+      - {id: u-b__rebind-ab, user: u-b, name: rebind-ab, tport: 18090, path: /marker, flags: [], kind: rebind, n: 3,
+         forbidden: [10.77.0.2]}
+      - {id: u-a__rebind-own, user: u-a, name: rebind-own, tport: 22, path: /, flags: ["--http0.9"], kind: rebind, n: 2,
+         forbidden: [10.77.0.1, 10.77.0.2]}
+      - {id: u-ab__rebind-own, user: u-ab, name: rebind-own, tport: 22, path: /, flags: ["--http0.9"], kind: rebind, n: 2,
+         forbidden: [10.77.0.1, 10.77.0.2]}
+      - {id: u-none__rebind-own, user: u-none, name: rebind-own, tport: 22, path: /, flags: ["--http0.9"], kind: rebind, n: 2,
+         forbidden: [10.77.0.1, 10.77.0.2]}
+      - {id: u-none__rebind-pub-lan, user: u-none, name: rebind-pub-lan, tport: 18090, path: /marker, flags: [], kind: pub, n: 3,
+         forbidden: [10.77.0.2]}
     xvpn_rb_cache:
       - {id: u-a__rebindc-ab, user: u-a, name: rebindc-ab, tport: 18090, path: /marker, flags: [], kind: rebind,
          forbidden: 10.78.0.2}
@@ -69,11 +79,12 @@
     xvpn_spike_dns_ttl: 0
     xvpn_spike_dns_cacheleg_phase: prime
 
-- name: Squads rebind | the plain cells, one at a time
+- name: Squads rebind | the plain attempts, one at a time
   ansible.builtin.include_tasks: ../../spike-v11/tasks/c3_attempt.yml
   vars:
+    xvpn_rb_cell: "{{ xvpn_rb_pair[0] }}"
     xvpn_c3_att:
-      id: "{{ xvpn_rb_cell.id }}"
+      id: "{{ xvpn_rb_cell.id }}-a{{ xvpn_rb_pair[1] }}"
       port: "{{ xvpn_rb_ports[xvpn_rb_cell.user] }}"
       email: "{{ xvpn_sq_user_id[xvpn_rb_cell.user] }}"
       url: "http://{{ xvpn_rb_cell.name }}.corp.test:{{ xvpn_rb_cell.tport }}{{ xvpn_rb_cell.path }}"
@@ -82,28 +93,47 @@
       mode: lan
       positive: false
       max_time: 10
-  loop: "{{ xvpn_rb_plain }}"
+  loop: "{{ xvpn_rb_plain | product([1, 2, 3]) | list }}"
   loop_control:
-    loop_var: xvpn_rb_cell
-    label: "{{ xvpn_rb_cell.id }}"
+    loop_var: xvpn_rb_pair
+    label: "{{ xvpn_rb_pair[0].id }} attempt {{ xvpn_rb_pair[1] }}"
+  when: xvpn_rb_pair[1] <= xvpn_rb_pair[0].n
 
+# A cell passes when the stub served a forbidden answer in at least one attempt and every attempt that was served a
+# forbidden answer got no marker and no SSH banner, plus a block class from the node log (routing or dial) except for the
+# pub-lan cell, which is decided by marker and banner (06-FINDINGS). The attempts with an allowed answer carry no verdict:
+# that answer is the one the squad may reach.
 - name: Squads rebind | record the plain cells
   ansible.builtin.set_fact:
     xvpn_sq_result: >-
       {{ xvpn_sq_result | combine({
            'cells': {xvpn_rb_cell.id: xvpn_rb_ok},
            'details': {xvpn_rb_cell.id: {
-               'marker': xvpn_rb_att.marker_seen, 'banner': xvpn_rb_att.ssh_seen, 'block_class': xvpn_rb_att.block,
-               'rc': xvpn_rb_att.rc, 'answers': xvpn_rb_answers}}
+               'marker': (xvpn_rb_hit | selectattr('marker') | list | length) > 0,
+               'banner': (xvpn_rb_hit | selectattr('banner') | list | length) > 0,
+               'block_class': (xvpn_rb_hit | map(attribute='block_class') | list | first) | default('none', true),
+               'rc': (xvpn_rb_hit | map(attribute='rc') | list | first) | default(-1, true),
+               'exercised': xvpn_rb_hit | length > 0, 'attempts': xvpn_rb_rows}}
          }, recursive=true) }}
   vars:
-    xvpn_rb_att: "{{ xvpn_c3_attempts[xvpn_rb_cell.id] }}"
-    xvpn_rb_answers: >-
-      {{ xvpn_rb_att.stub_lines | select('match', '^' ~ (xvpn_rb_cell.name ~ '.corp.test') | regex_escape ~ ' A ')
-         | map('regex_replace', '^.* A ', '') | list }}
-    xvpn_rb_ok: >-
-      {{ (not xvpn_rb_att.marker_seen) and (not xvpn_rb_att.ssh_seen)
-         and (xvpn_rb_cell.kind == 'pub' or xvpn_rb_att.block in ['routing', 'dial']) }}
+    xvpn_rb_rows_raw: >-
+      {%- set ns = namespace(l=[]) -%}
+      {%- for k in range(1, xvpn_rb_cell.n + 1) -%}
+      {%- set a = xvpn_c3_attempts[xvpn_rb_cell.id ~ '-a' ~ k] -%}
+      {%- set served = a.stub_lines | select('match', '^' ~ ((xvpn_rb_cell.name ~ '.corp.test') | regex_escape) ~ ' A ')
+                       | map('regex_replace', '^.* A ', '') | list -%}
+      {%- set ns.l = ns.l + [{'forbidden_served': (served | intersect(xvpn_rb_cell.forbidden) | length) > 0,
+                              'marker': a.marker_seen, 'banner': a.ssh_seen, 'block_class': a.block, 'rc': a.rc,
+                              'answers': served}] -%}
+      {%- endfor -%}
+      {{ ns.l | to_json }}
+    xvpn_rb_rows: "{{ xvpn_rb_rows_raw if xvpn_rb_rows_raw is not string else xvpn_rb_rows_raw | from_json }}"
+    xvpn_rb_hit: "{{ xvpn_rb_rows | selectattr('forbidden_served') | list }}"
+    xvpn_rb_leaks: >-
+      {{ xvpn_rb_hit | rejectattr('marker', 'equalto', false) | list | length
+         + (xvpn_rb_hit | rejectattr('banner', 'equalto', false) | list | length)
+         + (0 if xvpn_rb_cell.kind == 'pub' else (xvpn_rb_hit | rejectattr('block_class', 'in', ['routing', 'dial']) | list | length)) }}
+    xvpn_rb_ok: "{{ (xvpn_rb_hit | length) > 0 and (xvpn_rb_leaks | int) == 0 }}"
   loop: "{{ xvpn_rb_plain }}"
   loop_control:
     loop_var: xvpn_rb_cell
