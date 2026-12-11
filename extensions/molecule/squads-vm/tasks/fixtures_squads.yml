@@ -18,6 +18,42 @@
       - {ip: 10.78.0.2, port: 18097, unit: xvpn-molecule-squads-http-18097-10-78-0-2.service}
       - {ip: 10.80.0.2, port: 18097, unit: xvpn-molecule-squads-http-18097-10-80-0-2.service}
 
+# 07-14: UDP marker listeners (xvpn_spike_stream.py udp-echo) in the LAN namespace. The helper is installed on the node VM
+# here: the Panel fixtures install it on the Panel VM only. --rx-log gets one line per received datagram, so the matrix can
+# prove that a blocked datagram never reached the LAN host.
+- name: Squads fixtures LAN | the UDP listener table
+  ansible.builtin.set_fact:
+    xvpn_sq_fx_udp:
+      - {ip: 10.77.0.2, port: 18090, unit: xvpn-molecule-squads-udp-18090-10-77-0-2.service}
+      - {ip: 10.77.0.2, port: 18097, unit: xvpn-molecule-squads-udp-18097-10-77-0-2.service}
+
+- name: Squads fixtures LAN | the helper directory on the node
+  ansible.builtin.file:
+    path: "{{ xvpn_spike_helper_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
+- name: Squads fixtures LAN | the stream helper on the node
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../shared/files/xvpn_spike_stream.py"
+    dest: "{{ xvpn_spike_helper_dir }}/xvpn_spike_stream.py"
+    owner: root
+    group: root
+    mode: "0755"
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
+- name: Squads fixtures LAN | label the helper directory on the node
+  ansible.builtin.command:
+    argv: [restorecon, -R, "{{ xvpn_spike_helper_dir }}"]
+  changed_when: false
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
 - name: Squads fixtures LAN | the extra subnets, node side
   ansible.builtin.copy:
     content: |
@@ -90,13 +126,40 @@
   delegate_to: "{{ groups['remnawave_nodes'][0] }}"
   become: true
 
+- name: Squads fixtures LAN | the UDP marker listeners
+  ansible.builtin.copy:
+    content: |
+      # TEST STAND ONLY
+      [Unit]
+      Description=xvpn molecule squads UDP marker listener {{ item.ip }}:{{ item.port }}
+      Requires=xvpn-molecule-squads-nsnet.service
+      After=xvpn-molecule-squads-nsnet.service
+      [Service]
+      NetworkNamespacePath=/run/netns/xvpn-lan
+      ExecStart=/usr/bin/python3 -I {{ xvpn_spike_helper_dir }}/xvpn_spike_stream.py udp-echo --bind {{ item.ip }}:{{ item.port }} --marker xvpn-lan-host-ok \
+        --rx-log /var/lib/xvpn-molecule/udp-rx-{{ item.port }}-{{ item.ip }}.log
+      Restart=on-failure
+      [Install]
+      WantedBy=multi-user.target
+    dest: "/etc/systemd/system/{{ item.unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ xvpn_sq_fx_udp }}"
+  loop_control:
+    label: "{{ item.ip }}:{{ item.port }}/udp"
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
 - name: Squads fixtures LAN | start the subnet and listener units
   ansible.builtin.systemd_service:
     name: "{{ item }}"
     enabled: true
     state: started
     daemon_reload: true
-  loop: "{{ ['xvpn-molecule-squads-nsnet.service', 'xvpn-molecule-squads-net.service'] + (xvpn_sq_fx_listeners | map(attribute='unit') | list) }}"
+  loop: >-
+    {{ ['xvpn-molecule-squads-nsnet.service', 'xvpn-molecule-squads-net.service']
+       + (xvpn_sq_fx_listeners | map(attribute='unit') | list) + (xvpn_sq_fx_udp | map(attribute='unit') | list) }}
   delegate_to: "{{ groups['remnawave_nodes'][0] }}"
   become: true
 

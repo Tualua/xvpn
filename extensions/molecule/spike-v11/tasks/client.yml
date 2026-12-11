@@ -3,7 +3,9 @@
 # Input: xvpn_spike_client_roles, a list of {name, port, user_file, index}: user_file is a JSON list of users written by
 # xvpn_spike_panel.py create-users on this VM, index is the position of the user in it (default 0).
 # The Reality parameters (pbk, sid, sni, fp) come once from the subscription of the first role; every role carries its
-# own vlessUuid. Every task that touches a uuid or a link has no_log. Needs the Xray client under /opt/xray (node-vm prepare).
+# own vlessUuid. Optional input xvpn_spike_client_udp (default false) switches the SOCKS inbounds to udp: true (07-14);
+# the default renders the config byte-identical to before. Every task that touches a uuid or a link has no_log. Needs the
+# Xray client under /opt/xray (node-vm prepare).
 - name: Spike client | resolve the roles and the files
   ansible.builtin.set_fact:
     xvpn_sc_files: "{{ xvpn_spike_client_roles | map(attribute='user_file') | unique | list }}"
@@ -73,7 +75,7 @@
       {% for role in xvpn_spike_client_roles %}
       {% set user = xvpn_sc_users_by_file[role.user_file][role.index | default(0)] %}
       {% set _ = ns.inbounds.append({'tag': 'in-' ~ role.name, 'listen': '127.0.0.1', 'port': role.port | int,
-      'protocol': 'socks', 'settings': {'udp': false}}) %}
+      'protocol': 'socks', 'settings': {'udp': xvpn_spike_client_udp | default(false) | bool}}) %}
       {% set _ = ns.outbounds.append({'tag': 'out-' ~ role.name, 'protocol': 'vless',
       'settings': {'vnext': [{'address': xvpn_node_domain, 'port': 443, 'users': [{'id': user.vlessUuid,
       'encryption': 'none', 'flow': 'xtls-rprx-vision'}]}]},

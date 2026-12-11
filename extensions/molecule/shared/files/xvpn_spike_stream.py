@@ -17,6 +17,12 @@ Modes (every result file is JSON with numbers, booleans and null only, mode 0600
   sweep       --socks-host H --ports A-B --target HOST:PORT --expect TEXT [--concurrency 16] [--batch-size 100]
               [--retry-failed 1] [--timeout 10] --out FILE
               one HTTP GET /marker through every SOCKS port; counts only (plan 11 uses it)
+  udp-echo    --bind ADDR:PORT --marker TEXT [--rx-log PATH]
+              answers every datagram with the marker text; with --rx-log it appends one line (epoch seconds, no payload)
+              per received datagram, so the listener side can prove that nothing arrived (plan 07-14)
+  udp-probe   --socks HOST:PORT --target IP:PORT --expect TEXT [--timeout 5]
+              SOCKS5 UDP ASSOCIATE through the proxy, one datagram to the target, prints {"marker", "rc"}; a missing reply
+              after the timeout is a verdict (marker false, rc 0), never an error; rc is the SOCKS reply code otherwise
   logscan     --match TEXT [--match TEXT ...] --not-before EPOCH --out FILE
               reads `podman logs --timestamps` text on stdin; per match text the count and the first epoch of the
               lines at or after --not-before; no log text is written
@@ -372,6 +378,117 @@ def parse_port_range(text):
     return list(range(int(low), int(high or low) + 1))
 
 
+# udp-echo and udp-probe (plan 07-14) ------------------------------------------------------------------------------------
+
+def run_udp_echo(bind, marker, rx_log=None, stop=None):
+    """Answer every datagram on bind (host, port) with marker; append one line per datagram to rx_log. Runs until stop."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(bind)
+    sock.settimeout(0.2)
+    handle = None
+    if rx_log:
+        descriptor = os.open(rx_log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        handle = os.fdopen(descriptor, "a")
+    try:
+        while stop is None or not stop.is_set():
+            try:
+                _, peer = sock.recvfrom(READ_CHUNK)
+            except socket.timeout:
+                continue
+            if handle is not None:
+                handle.write("%d\n" % int(time.time()))
+                handle.flush()
+            sock.sendto(marker.encode("utf-8"), peer)
+    finally:
+        sock.close()
+        if handle is not None:
+            handle.close()
+
+
+def socks5_udp_associate(sock):
+    """UDP ASSOCIATE on an open SOCKS5 control connection; returns (reply_code, bind_host, bind_port)."""
+    sock.sendall(b"\x05\x01\x00")
+    greeting = recv_exact(sock, 2)
+    if greeting != b"\x05\x00":
+        raise SocksError("proxy did not accept no-auth: %r" % (greeting,))
+    sock.sendall(b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
+    head = recv_exact(sock, 4)
+    if head[0] != 5:
+        raise SocksError("not a SOCKS5 reply")
+    atyp = head[3]
+    if atyp == 1:
+        host = socket.inet_ntoa(recv_exact(sock, 4))
+    elif atyp == 4:
+        host = socket.inet_ntop(socket.AF_INET6, recv_exact(sock, 16))
+    elif atyp == 3:
+        host = recv_exact(sock, recv_exact(sock, 1)[0]).decode("idna")
+    else:
+        raise SocksError("unknown address type %d" % atyp)
+    port = int.from_bytes(recv_exact(sock, 2), "big")
+    return head[1], host, port
+
+
+def udp_request_header(host, port):
+    """RFC 1928 section 7 header (RSV 0, FRAG 0, ATYP IPv4) for the datagram payload that follows."""
+    return b"\x00\x00\x00\x01" + socket.inet_aton(host) + int(port).to_bytes(2, "big")
+
+
+def udp_payload(datagram):
+    """Payload of a SOCKS5 UDP reply datagram; None for a fragment or a malformed header."""
+    if len(datagram) < 10 or datagram[2] != 0:
+        return None
+    atyp = datagram[3]
+    if atyp == 1:
+        offset = 4 + 4 + 2
+    elif atyp == 4:
+        offset = 4 + 16 + 2
+    elif atyp == 3:
+        offset = 4 + 1 + datagram[4] + 2
+    else:
+        return None
+    return datagram[offset:] if len(datagram) >= offset else None
+
+
+def run_udp_probe(socks, target, expect, timeout=5.0):
+    """One UDP ASSOCIATE and one datagram; {"marker": bool, "rc": int}. rc -1: the proxy could not be reached or spoke no SOCKS5."""
+    try:
+        control = socket.create_connection(socks, timeout=timeout)
+    except OSError:
+        return {"marker": False, "rc": -1}
+    try:
+        control.settimeout(timeout)
+        try:
+            code, bind_host, bind_port = socks5_udp_associate(control)
+        except OSError:
+            return {"marker": False, "rc": -1}
+        if code != 0:
+            return {"marker": False, "rc": code}
+        if bind_host in ("0.0.0.0", "::", ""):
+            bind_host = socks[0]
+        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            udp.sendto(udp_request_header(target[0], target[1]) + b"xvpn-udp-probe", (bind_host, bind_port))
+            deadline = time.time() + timeout
+            needle = expect.encode("utf-8")
+            while time.time() < deadline:
+                udp.settimeout(max(0.05, deadline - time.time()))
+                try:
+                    datagram, _ = udp.recvfrom(65535)
+                except socket.timeout:
+                    break
+                except OSError:
+                    break
+                payload = udp_payload(datagram)
+                if payload is not None and needle in payload:
+                    return {"marker": True, "rc": 0}
+            return {"marker": False, "rc": 0}
+        finally:
+            udp.close()
+    finally:
+        control.close()
+
+
 # logscan -------------------------------------------------------------------------------------------------------------
 
 def logscan(text, matches, not_before):
@@ -434,6 +551,17 @@ def main(argv=None):
     sweep.add_argument("--timeout", type=float, default=10.0)
     sweep.add_argument("--out", required=True)
 
+    echo = sub.add_parser("udp-echo")
+    echo.add_argument("--bind", required=True)
+    echo.add_argument("--marker", required=True)
+    echo.add_argument("--rx-log")
+
+    probe = sub.add_parser("udp-probe")
+    probe.add_argument("--socks", required=True)
+    probe.add_argument("--target", required=True)
+    probe.add_argument("--expect", required=True)
+    probe.add_argument("--timeout", type=float, default=5.0)
+
     scan = sub.add_parser("logscan")
     scan.add_argument("--match", action="append", required=True)
     scan.add_argument("--not-before", type=float, required=True)
@@ -450,6 +578,11 @@ def main(argv=None):
         write_json(args.out, run_sweep(
             args.socks_host, parse_port_range(args.ports), split_hostport(args.target), args.expect,
             args.concurrency, args.batch_size, args.retry_failed, args.timeout))
+    elif args.mode == "udp-echo":
+        run_udp_echo(split_hostport(args.bind), args.marker, args.rx_log)
+    elif args.mode == "udp-probe":
+        sys.stdout.write(json.dumps(run_udp_probe(
+            split_hostport(args.socks), split_hostport(args.target), args.expect, args.timeout), sort_keys=True) + "\n")
     else:
         write_json(args.out, logscan(sys.stdin.read(), args.match, args.not_before))
     return 0

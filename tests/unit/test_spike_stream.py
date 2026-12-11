@@ -348,5 +348,148 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(stream.parse_port_range("20000-20003"), [20000, 20001, 20002, 20003])
 
 
+class FakeUdpSocks:
+    """SOCKS5 server with UDP ASSOCIATE on 127.0.0.1. mode: relay (to the datagram target), drop, reject, fragment."""
+
+    def __init__(self, mode):
+        self.mode = mode
+        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.udp.bind(("127.0.0.1", 0))
+        self.udp.settimeout(0.2)
+        self.listener = socket.socket()
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(8)
+        self.port = self.listener.getsockname()[1]
+        self.headers = []
+        self.closed = False
+        threading.Thread(target=self.accept, daemon=True).start()
+        threading.Thread(target=self.relay, daemon=True).start()
+
+    def accept(self):
+        while not self.closed:
+            try:
+                conn, _ = self.listener.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.control, args=(conn,), daemon=True).start()
+
+    def control(self, conn):
+        try:
+            recv_exact(conn, 3)
+            conn.sendall(b"\x05\x00")
+            request = recv_exact(conn, 10)
+            self.headers.append(request)
+            if self.mode == "reject":
+                conn.sendall(b"\x05\x07\x00\x01\x00\x00\x00\x00\x00\x00")
+                return
+            conn.sendall(b"\x05\x00\x00\x01\x7f\x00\x00\x01" + self.udp.getsockname()[1].to_bytes(2, "big"))
+            while conn.recv(64):
+                pass
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    def relay(self):
+        while not self.closed:
+            try:
+                data, peer = self.udp.recvfrom(65535)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            if self.mode == "drop":
+                continue
+            host = ".".join(str(b) for b in data[4:8])
+            port = int.from_bytes(data[8:10], "big")
+            out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            out.settimeout(2)
+            try:
+                out.sendto(data[10:], (host, port))
+                answer, _ = out.recvfrom(4096)
+            except OSError:
+                continue
+            finally:
+                out.close()
+            frag = b"\x01" if self.mode == "fragment" else b"\x00"
+            self.udp.sendto(b"\x00\x00" + frag + data[3:10] + answer, peer)
+
+    def stop(self):
+        self.closed = True
+        self.listener.close()
+        self.udp.close()
+
+
+class UdpTest(unittest.TestCase):
+    def start_echo(self, rx_log=None):
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        stop = threading.Event()
+        threading.Thread(
+            target=stream.run_udp_echo, args=(("127.0.0.1", port), "xvpn-lan-host-ok", rx_log, stop), daemon=True).start()
+        self.addCleanup(stop.set)
+        time.sleep(0.2)
+        return port
+
+    def test_probe_through_relay_sees_marker_and_header_is_built(self):
+        echo = self.start_echo()
+        socks = FakeUdpSocks("relay")
+        self.addCleanup(socks.stop)
+        result = stream.run_udp_probe(("127.0.0.1", socks.port), ("127.0.0.1", echo), "xvpn-lan-host-ok", 2.0)
+        self.assertEqual(result, {"marker": True, "rc": 0})
+        self.assertEqual(socks.headers[0], b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
+        self.assertEqual(stream.udp_request_header("10.77.0.2", 18090), b"\x00\x00\x00\x01\x0a\x4d\x00\x02\x46\xaa")
+
+    def test_dropped_datagram_is_a_verdict(self):
+        socks = FakeUdpSocks("drop")
+        self.addCleanup(socks.stop)
+        started = time.time()
+        result = stream.run_udp_probe(("127.0.0.1", socks.port), ("127.0.0.1", 9), "xvpn-lan-host-ok", 0.6)
+        self.assertEqual(result, {"marker": False, "rc": 0})
+        self.assertGreaterEqual(time.time() - started, 0.5)
+
+    def test_reply_code_is_reported(self):
+        socks = FakeUdpSocks("reject")
+        self.addCleanup(socks.stop)
+        result = stream.run_udp_probe(("127.0.0.1", socks.port), ("127.0.0.1", 9), "x", 1.0)
+        self.assertEqual(result, {"marker": False, "rc": 7})
+
+    def test_fragmented_reply_is_ignored(self):
+        echo = self.start_echo()
+        socks = FakeUdpSocks("fragment")
+        self.addCleanup(socks.stop)
+        result = stream.run_udp_probe(("127.0.0.1", socks.port), ("127.0.0.1", echo), "xvpn-lan-host-ok", 0.8)
+        self.assertEqual(result, {"marker": False, "rc": 0})
+
+    def test_unreachable_proxy_is_rc_minus_one(self):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.close()
+        self.assertEqual(stream.run_udp_probe(("127.0.0.1", port), ("127.0.0.1", 9), "x", 0.5), {"marker": False, "rc": -1})
+
+    def test_echo_writes_one_rx_line_per_datagram(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            log = pathlib.Path(tmp) / "rx.log"
+            echo = self.start_echo(str(log))
+            client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            client.settimeout(2)
+            self.addCleanup(client.close)
+            for _ in range(3):
+                client.sendto(b"ping", ("127.0.0.1", echo))
+                self.assertEqual(client.recvfrom(64)[0], b"xvpn-lan-host-ok")
+            self.assertEqual(len(log.read_text().splitlines()), 3)
+            self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+
+    def test_udp_payload_parsing(self):
+        self.assertEqual(stream.udp_payload(b"\x00\x00\x00\x01\x01\x02\x03\x04\x00\x50abc"), b"abc")
+        self.assertIsNone(stream.udp_payload(b"\x00\x00\x01\x01\x01\x02\x03\x04\x00\x50abc"))
+        self.assertIsNone(stream.udp_payload(b"\x00\x00"))
+
+
 if __name__ == "__main__":
     unittest.main()

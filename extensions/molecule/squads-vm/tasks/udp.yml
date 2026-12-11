@@ -1,0 +1,32 @@
+---
+# UDP access matrix of squads mode (07-14, LSQ-02, LSQ-03). Included by matrix.yml after the TCP cells, so the client Xray
+# already runs with udp: true on its SOCKS inbounds. Cell ids `<user>__udp-<target>`. The classification probe runs first: it
+# records details.udp_block_logging (whether Xray logs a block line for a blocked UDP datagram on this stand), which decides
+# whether a negative cell may fall back to listener-silent (see udp_cell.yml).
+- name: Squads UDP | the cell ids
+  ansible.builtin.set_fact:
+    xvpn_sq_udp_ids:
+      - u-a__udp-lan-a-18090
+
+- name: Squads UDP | the classification probe, u-a to the undeclared port 18097
+  ansible.builtin.include_tasks: udp_cell.yml
+  vars:
+    xvpn_udp_cell:
+      id: udp_classify
+      kind: classify
+      user: u-a
+      port: 10811
+      email: "{{ xvpn_sq_user_id['u-a'] }}"
+      ip: 10.77.0.2
+      tport: 18097
+      positive: false
+
+- name: Squads UDP | the cells
+  ansible.builtin.include_tasks: udp_cell.yml
+  vars:
+    xvpn_udp_cell: "{{ xvpn_udp_item | combine({'kind': 'cell', 'email': xvpn_sq_user_id[xvpn_udp_item.user]}) }}"
+  loop:
+    - {id: "u-a__udp-lan-a-18090", user: u-a, port: 10811, ip: 10.77.0.2, tport: 18090, positive: true}
+  loop_control:
+    loop_var: xvpn_udp_item
+    label: "{{ xvpn_udp_item.id }}"

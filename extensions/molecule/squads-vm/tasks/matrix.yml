@@ -11,6 +11,7 @@
 - name: Squads matrix | the client roles of the four users
   ansible.builtin.include_tasks: ../../spike-v11/tasks/client.yml
   vars:
+    xvpn_spike_client_udp: true
     xvpn_spike_client_roles:
       - {name: u-a, port: 10811, user_file: "{{ xvpn_sq_private }}/user-u-a.json", index: 0}
       - {name: u-none, port: 10812, user_file: "{{ xvpn_sq_private }}/user-u-none.json", index: 0}
@@ -106,3 +107,9 @@
   loop_control:
     loop_var: xvpn_sq_mx_pair
     label: "{{ xvpn_sq_mx_pair[0].name }}__{{ xvpn_sq_mx_pair[1] }}"
+
+# 07-14: the UDP cells, through the same client (udp: true on its SOCKS inbounds). Every cell runs the helper's udp-probe
+# (SOCKS5 UDP ASSOCIATE) with --timeout 5 per attempt: positives up to 5 attempts 3 s apart, negatives 3 attempts that must
+# all lack the marker (udp_cell.yml).
+- name: Squads matrix | the UDP cells
+  ansible.builtin.include_tasks: udp.yml

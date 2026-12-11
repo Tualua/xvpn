@@ -1,0 +1,143 @@
+---
+# One UDP cell of the squads matrix (07-14). Input xvpn_udp_cell: {id, kind (cell or classify), user, port (client SOCKS port),
+# email, ip, tport, positive}. Records into xvpn_sq_result and asserts nothing (verify asserts last).
+#   positive: udp-probe (--timeout 5) up to 5 attempts, 3 s apart, until the marker comes back
+#   negative: 3 attempts, all must lack the marker; then the node-log block class; when Xray logged no block line for UDP
+#     on this stand (tracer: details.udp_block_logging.block_line_seen false) the fallback class listener-silent applies:
+#     zero receipts at the LAN listener during the probes AND a control positive (u-a to 10.77.0.2:18090/udp through the
+#     same client) in the same window. A probe timeout alone never passes a negative cell.
+#   kind classify: the tracer probe; it only records details.udp_block_logging.
+- name: Squads UDP cell | the probe command
+  ansible.builtin.set_fact:
+    xvpn_udp_probe_argv: >-
+      {{ ['python3', '-I', xvpn_spike_helper_dir ~ '/xvpn_spike_stream.py', 'udp-probe', '--socks', '127.0.0.1:' ~ xvpn_udp_cell.port,
+          '--target', xvpn_udp_cell.ip ~ ':' ~ xvpn_udp_cell.tport, '--expect', 'xvpn-lan-host-ok', '--timeout', '5'] }}
+    xvpn_udp_control_argv: >-
+      {{ ['python3', '-I', xvpn_spike_helper_dir ~ '/xvpn_spike_stream.py', 'udp-probe', '--socks', '127.0.0.1:10811',
+          '--target', '10.77.0.2:18090', '--expect', 'xvpn-lan-host-ok', '--timeout', '5'] }}
+    xvpn_udp_rx_log: "/var/lib/xvpn-molecule/udp-rx-{{ xvpn_udp_cell.tport }}-{{ xvpn_udp_cell.ip }}.log"
+
+- name: Squads UDP cell | the line count of the node log
+  ansible.builtin.command:
+    argv: [podman, exec, remnanode, wc, -l, /var/log/xray/current]
+  register: xvpn_udp_off_node
+  changed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+  become_user: rw-node
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hostvars[xvpn_c3_node]['ansible_facts']['getent_passwd']['rw-node'][1] }}"
+
+- name: Squads UDP cell | the receipt count of the LAN listener before the probes
+  ansible.builtin.shell:
+    cmd: "test -f {{ xvpn_udp_rx_log }} && wc -l < {{ xvpn_udp_rx_log }} || echo 0"
+  register: xvpn_udp_rx_before
+  changed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+
+- name: Squads UDP cell | positive probe
+  ansible.builtin.command:
+    argv: "{{ xvpn_udp_probe_argv }}"
+  register: xvpn_udp_pos
+  until: xvpn_udp_pos.rc == 0 and (xvpn_udp_pos.stdout | from_json).marker | bool
+  retries: 4
+  delay: 3
+  changed_when: false
+  failed_when: false
+  when: xvpn_udp_cell.positive | bool
+
+- name: Squads UDP cell | negative probes, three attempts
+  ansible.builtin.command:
+    argv: "{{ xvpn_udp_probe_argv }}"
+  register: xvpn_udp_neg
+  changed_when: false
+  failed_when: false
+  loop: [1, 2, 3]
+  when: not (xvpn_udp_cell.positive | bool)
+
+- name: Squads UDP cell | the receipt count of the LAN listener after the probes
+  ansible.builtin.shell:
+    cmd: "test -f {{ xvpn_udp_rx_log }} && wc -l < {{ xvpn_udp_rx_log }} || echo 0"
+  register: xvpn_udp_rx_after
+  changed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+
+# The control runs after the receipt count above, so it cannot disturb a listener it shares with the cell.
+- name: Squads UDP cell | control positive through the same client
+  ansible.builtin.command:
+    argv: "{{ xvpn_udp_control_argv }}"
+  register: xvpn_udp_ctl
+  until: xvpn_udp_ctl.rc == 0 and (xvpn_udp_ctl.stdout | from_json).marker | bool
+  retries: 4
+  delay: 3
+  changed_when: false
+  failed_when: false
+  when: not (xvpn_udp_cell.positive | bool)
+
+- name: Squads UDP cell | let the logs flush
+  ansible.builtin.pause:
+    seconds: 2
+
+- name: Squads UDP cell | the node log after the offset
+  ansible.builtin.command:
+    argv: [podman, exec, remnanode, tail, -n, "+{{ (xvpn_udp_off_node.stdout.split()[0] | int) + 1 }}", /var/log/xray/current]
+  register: xvpn_udp_nodelog
+  changed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+  become_user: rw-node
+  become_method: ansible.builtin.sudo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hostvars[xvpn_c3_node]['ansible_facts']['getent_passwd']['rw-node'][1] }}"
+
+- name: Squads UDP cell | classify by the node log
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - "{{ xvpn_spike_helper_dir }}/xvpn_spike_blockclass.py"
+      - --cells-json
+      - >-
+        {{ [{'id': xvpn_udp_cell.id, 'email': xvpn_udp_cell.email | string, 'dest': xvpn_udp_cell.ip ~ ':' ~ xvpn_udp_cell.tport,
+             'pick': 'last' if xvpn_udp_cell.positive | bool else 'first'}] | to_json }}
+      - --block-text
+      - "{{ xvpn_spike_freedom_block_regex }}"
+    stdin: "{{ xvpn_udp_nodelog.stdout }}"
+  register: xvpn_udp_class
+  changed_when: false
+
+- name: Squads UDP cell | record the cell
+  ansible.builtin.set_fact:
+    xvpn_sq_result: >-
+      {{ xvpn_sq_result | combine(xvpn_udp_record, recursive=true) }}
+  vars:
+    xvpn_udp_block: "{{ (xvpn_udp_class.stdout | from_json)[xvpn_udp_cell.id].block }}"
+    xvpn_udp_marker: >-
+      {{ ((xvpn_udp_pos.stdout | from_json).marker | bool) if xvpn_udp_cell.positive | bool
+         else ((xvpn_udp_neg.results | selectattr('rc', 'equalto', 0) | map(attribute='stdout') | map('from_json')
+                | selectattr('marker') | list | length) > 0) }}
+    xvpn_udp_rx_delta: "{{ (xvpn_udp_rx_after.stdout | trim | int) - (xvpn_udp_rx_before.stdout | trim | int) }}"
+    xvpn_udp_control: >-
+      {{ false if xvpn_udp_cell.positive | bool else ((xvpn_udp_ctl.rc == 0) and ((xvpn_udp_ctl.stdout | from_json).marker | bool)) }}
+    xvpn_udp_primary: "{{ xvpn_udp_block in ['routing', 'dial'] }}"
+    xvpn_udp_logged: "{{ xvpn_sq_result.details.udp_block_logging.block_line_seen | default(false) | bool }}"
+    xvpn_udp_fallback: >-
+      {{ (not (xvpn_udp_primary | bool)) and (not (xvpn_udp_logged | bool)) and (xvpn_udp_rx_delta | int) == 0
+         and (xvpn_udp_control | bool) and (xvpn_sq_result.details.udp_block_logging is defined) }}
+    xvpn_udp_ok: >-
+      {{ (xvpn_udp_marker | bool) if xvpn_udp_cell.positive | bool
+         else ((not (xvpn_udp_marker | bool)) and ((xvpn_udp_primary | bool) or (xvpn_udp_fallback | bool))) }}
+    xvpn_udp_record: >-
+      {{ {'details': {'udp_block_logging': {'block_line_seen': xvpn_udp_primary | bool, 'block_class': xvpn_udp_block}}}
+         if xvpn_udp_cell.kind == 'classify' else
+         {'cells': {xvpn_udp_cell.id: xvpn_udp_ok | bool},
+          'details': {xvpn_udp_cell.id: {
+              'expected': 'positive' if xvpn_udp_cell.positive | bool else 'negative',
+              'marker': xvpn_udp_marker | bool,
+              'block_class': ('listener-silent' if xvpn_udp_fallback | bool else xvpn_udp_block),
+              'listener_rx_delta': xvpn_udp_rx_delta | int,
+              'control_positive': xvpn_udp_control | bool,
+              'fallback': xvpn_udp_fallback | bool}}} }}
