@@ -635,6 +635,11 @@
         - name: Squads verify | the rebinding cells
           ansible.builtin.include_tasks: tasks/rebind.yml
 
+        # 07-09: the large-list measurement of Phase 6 (1000 more members, one PATCH, one restart, the stream gap). Runs last
+        # because it changes the stand; records only.
+        - name: Squads verify | the large-list measurement
+          ansible.builtin.include_tasks: tasks/large_list.yml
+
         # Assert last: every record above is already in the results object.
         - name: Squads verify | assert the tracer cells and the asserted contracts
           ansible.builtin.assert:
@@ -665,6 +670,11 @@
               - xvpn_sq_result.cells['no_warning__route_onlink'] | bool
               - xvpn_sq_result.cells['warning__overlap'] | bool
               - xvpn_sq_result.cells.profile_roundtrip | bool
+              - xvpn_sq_result.cells.large_list_users_created | bool
+              - xvpn_sq_result.cells.large_list_patch_accepted | bool
+              - xvpn_sq_result.cells.large_list_node_connected | bool
+              - xvpn_sq_result.cells['large_list_u-a__lan-a-18090'] | bool
+              - xvpn_sq_result.cells.large_list_gap_within_budget | bool
               - xvpn_sq_mx_ids | length == 48
               - (xvpn_sq_mx_ids | map('extract', xvpn_sq_result.cells) | map('bool') | unique | list) == [true]
               - xvpn_sq_udp_ids | length == 6

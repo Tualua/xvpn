@@ -178,7 +178,7 @@ def cmd_create_users(client, args):
         body = {
             "username": "%s%04d" % (args.prefix, index),
             "expireAt": expiry(),
-            "activeInternalSquads": [args.squad_uuid],
+            "activeInternalSquads": [u for u in args.squad_uuid.split(",") if u],
         }
         for attempt in range(args.max_attempts):
             if time.monotonic() >= deadline:
@@ -280,7 +280,7 @@ def main(argv=None):
     create = sub.add_parser("create-users")
     create.add_argument("--count", type=int, required=True)
     create.add_argument("--prefix", required=True)
-    create.add_argument("--squad-uuid", required=True)
+    create.add_argument("--squad-uuid", required=True, help="one squad uuid or several separated by commas")
     create.add_argument("--out", required=True)
     create.add_argument("--timing-out")
     create.add_argument("--allow-partial", action="store_true")

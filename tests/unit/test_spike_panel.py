@@ -201,6 +201,14 @@ class CreateUsersTest(Base):
             users = json.load(handle)
         self.assertNotIn("subscriptionUrl", users[0])
 
+    def test_several_squads_separated_by_commas(self):
+        server = self.serve(lambda m, p, raw, n: user_answer(n))
+        argv = self.args(server, 1)
+        argv[argv.index("sq")] = "sq1,sq2"
+        rc, _, _ = self.run_cli(argv)
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(server.requests[0]["raw"])["activeInternalSquads"], ["sq1", "sq2"])
+
     def test_all_created_has_null_first_error(self):
         server = self.serve(lambda m, p, raw, n: user_answer(n))
         self.run_cli(self.args(server, 3))

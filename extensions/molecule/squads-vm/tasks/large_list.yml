@@ -1,0 +1,272 @@
+---
+# The large-list measurement of Phase 6 (07-09, LSQ-06, D-13): 1000 more members in lan-b, one node run (one PATCH, one Xray
+# restart), the client stream gap through that restart and the compact profile size. It runs in EVERY squads-vm run and is
+# included at the very end of verify.yml, after every other cell is recorded, so its state change cannot touch other cells.
+# Records only (xvpn_sq_result cells, details, measurements); verify asserts last.
+# Stream path: the u-b client role to 10.80.0.2:18100 (lan-b: 10.80.0.0/24 all ports). u-a is limited to port 18090 in lan-a,
+# where the wildcard marker listener already sits, so a stream server cannot be added there; the PATCH restarts Xray for
+# every client, so the gap is the same measurement. The u-a cell afterwards proves that lan-a access survives the PATCH.
+# Cells: large_list_users_created, large_list_patch_accepted, large_list_node_connected, large_list_u-a__lan-a-18090,
+#        large_list_gap_within_budget. Measurements (results key measurements.large_list): profile_bytes, gap_ms, create_seconds.
+- name: Squads large list | the defaults, every cell false until proven
+  ansible.builtin.set_fact:
+    xvpn_ll_dir: "{{ xvpn_squads_results_dir }}"
+    xvpn_ll_prefix: "xvpn-ll-"
+    xvpn_ll_count: 1000
+    xvpn_ll_stream_ip: 10.80.0.2
+    xvpn_ll_stream_port: 18100
+    xvpn_sq_result: >-
+      {{ xvpn_sq_result | combine({'cells': {
+           'large_list_users_created': false, 'large_list_patch_accepted': false, 'large_list_node_connected': false,
+           'large_list_u-a__lan-a-18090': false, 'large_list_gap_within_budget': false}}, recursive=true) }}
+
+- name: Squads large list | look up the squads
+  ansible.builtin.command:
+    cmd: "{{ xvpn_sq_cli }} call --method GET --path /api/internal-squads --out {{ xvpn_sq_private }}/squads-ll.json"
+  changed_when: false
+  no_log: true
+
+- name: Squads large list | read the squads
+  ansible.builtin.slurp:
+    src: "{{ xvpn_sq_private }}/squads-ll.json"
+  register: xvpn_ll_squads_raw
+  no_log: true
+
+- name: Squads large list | the squad uuids of the new members (Default-Squad and lan-b)
+  ansible.builtin.set_fact:
+    xvpn_ll_squad_uuids: >-
+      {{ (xvpn_ll_squads_raw.content | b64decode | from_json).body.response.internalSquads
+         | selectattr('name', 'in', ['Default-Squad', 'lan-b']) | map(attribute='uuid') | join(',') }}
+  no_log: true
+
+# A verify re-run on the same stand finds the last user of the batch and reuses the batch (no second creation).
+- name: Squads large list | does the batch exist already
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_sq_cli }} call --method GET --status-only
+      --path /api/users/by-username/{{ xvpn_ll_prefix }}{{ '%04d' | format(xvpn_ll_count - 1) }}
+  register: xvpn_ll_probe
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Squads large list | keep the reuse decision
+  ansible.builtin.set_fact:
+    xvpn_ll_reuse: "{{ xvpn_ll_probe.rc == 0 and ((xvpn_ll_probe.stdout | from_json).status | default(0)) == 200 }}"
+  no_log: true
+
+- name: Squads large list | create the 1000 users (bounded budget, timing recorded)
+  ansible.builtin.command:
+    cmd: >-
+      {{ xvpn_sq_cli }} create-users --count {{ xvpn_ll_count }} --prefix {{ xvpn_ll_prefix }}
+      --squad-uuid {{ xvpn_ll_squad_uuids }} --out {{ xvpn_sq_private }}/users-ll.json
+      --timing-out {{ xvpn_sq_private }}/users-ll-timing.json --max-total-seconds 120
+  register: xvpn_ll_create
+  changed_when: true
+  failed_when: false
+  no_log: true
+  when: not xvpn_ll_reuse
+
+- name: Squads large list | read the creation timing
+  ansible.builtin.slurp:
+    src: "{{ xvpn_sq_private }}/users-ll-timing.json"
+  register: xvpn_ll_timing_raw
+  failed_when: false
+  no_log: true
+  when: not xvpn_ll_reuse
+
+- name: Squads large list | record the creation
+  ansible.builtin.set_fact:
+    xvpn_ll_created: "{{ xvpn_ll_reuse or ((xvpn_ll_create.rc | default(1)) == 0) }}"
+    xvpn_sq_result: >-
+      {{ xvpn_sq_result | combine({
+           'cells': {'large_list_users_created': xvpn_ll_reuse or ((xvpn_ll_create.rc | default(1)) == 0)},
+           'details': {'large_list_users_created': {
+               'reused': xvpn_ll_reuse, 'requested': xvpn_ll_count, 'created': xvpn_ll_timing.created | default(none),
+               'budget_exhausted': xvpn_ll_timing.budget_exhausted | default(none), 'http_429': xvpn_ll_timing.http_429 | default(none),
+               'first_error_status': xvpn_ll_timing.first_error_status | default(none)}},
+           'measurements': {'large_list': {'create_seconds': xvpn_ll_timing.seconds_total | default(none)}}
+         }, recursive=true) }}
+  vars:
+    xvpn_ll_timing: >-
+      {{ (xvpn_ll_timing_raw.content | b64decode | from_json) if (xvpn_ll_timing_raw.content | default('')) | length > 0 else {} }}
+
+- name: Squads large list | the PATCH, the restart and the gap
+  when: xvpn_ll_created | bool
+  block:
+    - name: Squads large list | the stream server unit in the LAN namespace
+      ansible.builtin.copy:
+        content: |
+          # TEST STAND ONLY
+          [Unit]
+          Description=xvpn molecule squads large list stream server
+          Requires=xvpn-molecule-squads-nsnet.service
+          After=xvpn-molecule-squads-nsnet.service
+          [Service]
+          NetworkNamespacePath=/run/netns/xvpn-lan
+          ExecStart=/usr/bin/python3 -I {{ xvpn_spike_helper_dir }}/xvpn_spike_stream.py serve \
+            --listen {{ xvpn_ll_stream_ip }} --port {{ xvpn_ll_stream_port }} --interval-ms 100
+          Restart=on-failure
+          [Install]
+          WantedBy=multi-user.target
+        dest: /etc/systemd/system/xvpn-molecule-squads-stream.service
+        owner: root
+        group: root
+        mode: "0644"
+      delegate_to: "{{ xvpn_c3_node }}"
+      become: true
+
+    - name: Squads large list | start the stream server
+      ansible.builtin.systemd_service:
+        name: xvpn-molecule-squads-stream.service
+        state: restarted
+        daemon_reload: true
+      delegate_to: "{{ xvpn_c3_node }}"
+      become: true
+
+    - name: Squads large list | the stream server listens in the LAN namespace
+      ansible.builtin.command:
+        argv: [ip, netns, exec, xvpn-lan, ss, -Htlnp]
+      register: xvpn_ll_listen
+      until: xvpn_ll_listen.stdout is search(xvpn_ll_stream_ip | regex_escape ~ ':' ~ xvpn_ll_stream_port)
+      retries: 10
+      delay: 2
+      changed_when: false
+      delegate_to: "{{ xvpn_c3_node }}"
+      become: true
+
+    - name: Squads large list | start the client Xray with the roles u-a and u-b
+      ansible.builtin.include_tasks: ../../spike-v11/tasks/client.yml
+      vars:
+        xvpn_spike_client_roles:
+          - {name: u-a, port: 10811, user_file: "{{ xvpn_sq_private }}/user-u-a.json", index: 0}
+          - {name: u-b, port: 10813, user_file: "{{ xvpn_sq_private }}/user-u-b.json", index: 0}
+
+    - name: Squads large list | clear an earlier meter unit
+      ansible.builtin.command:
+        argv: [systemctl, "{{ item }}", xvpn-ll-meter]
+      loop: [stop, reset-failed]
+      changed_when: false
+      failed_when: false
+
+    - name: Squads large list | clear an earlier meter output
+      ansible.builtin.file:
+        path: "{{ xvpn_ll_dir }}/ll-meter.json"
+        state: absent
+
+    - name: Squads large list | start the stream meter (180 s window around the PATCH and its restart)
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - --unit
+          - xvpn-ll-meter
+          - python3
+          - -I
+          - "{{ xvpn_spike_helper_dir }}/xvpn_spike_stream.py"
+          - meter
+          - --socks
+          - "127.0.0.1:10813"
+          - --target
+          - "{{ xvpn_ll_stream_ip }}:{{ xvpn_ll_stream_port }}"
+          - --duration
+          - "180"
+          - --out
+          - "{{ xvpn_ll_dir }}/ll-meter.json"
+      changed_when: true
+
+    - name: Squads large list | let the stream establish
+      ansible.builtin.pause:
+        seconds: 5
+
+    # The node run PATCHes the profile with the 1000 new lan-b members (one restart expected).
+    - name: Squads large list | node run with the large list
+      ansible.builtin.include_tasks: se_node_run.yml
+      vars:
+        xvpn_se_step: large
+        xvpn_se_expect: restart
+
+    - name: Squads large list | wait for the meter to finish
+      ansible.builtin.wait_for:
+        path: "{{ xvpn_ll_dir }}/ll-meter.json"
+        state: present
+        timeout: 300
+      failed_when: false
+
+    - name: Squads large list | read the meter output
+      ansible.builtin.slurp:
+        src: "{{ xvpn_ll_dir }}/ll-meter.json"
+      register: xvpn_ll_meter_raw
+      failed_when: false
+
+    - name: Squads large list | read the stored node profile
+      ansible.builtin.command:
+        cmd: >-
+          {{ xvpn_sq_cli }} get-profile --name {{ xvpn_c3_node | regex_replace('[^A-Za-z0-9_ -]', '-') }}
+          --out {{ xvpn_sq_private }}/profile-ll.json
+      changed_when: false
+      failed_when: false
+
+    # Compact JSON of the stored config (no spaces): the size that Panel and node move on every PATCH.
+    - name: Squads large list | measure the compact profile size
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - -c
+          - |-
+            import json, sys
+            with open(sys.argv[1]) as handle:
+                profile = json.load(handle)
+            print(len(json.dumps(profile.get('config', profile), separators=(',', ':')).encode('utf-8')))
+          - "{{ xvpn_sq_private }}/profile-ll.json"
+      register: xvpn_ll_size
+      changed_when: false
+      failed_when: false
+
+    - name: Squads large list | u-a still reaches its lan-a target
+      ansible.builtin.include_tasks: ../../spike-v11/tasks/c3_attempt.yml
+      vars:
+        xvpn_c3_att:
+          id: large_list_u-a__lan-a-18090
+          port: 10811
+          email: "{{ xvpn_sq_user_id['u-a'] }}"
+          url: http://10.77.0.2:18090/marker
+          dest: 10.77.0.2:18090
+          flags: []
+          mode: lan
+          positive: true
+          max_time: 20
+
+    - name: Squads large list | record the cells and the measurements
+      ansible.builtin.set_fact:
+        xvpn_sq_result: >-
+          {{ xvpn_sq_result | combine({
+               'cells': {
+                 'large_list_patch_accepted': xvpn_ll_run.rc == 0 and xvpn_ll_run.profile_changed,
+                 'large_list_node_connected': xvpn_ll_run.rc == 0 and (xvpn_ll_run.after | int) > (xvpn_ll_run.before | int),
+                 'large_list_u-a__lan-a-18090': xvpn_ll_att.body_ok and xvpn_ll_att.marker_seen,
+                 'large_list_gap_within_budget': xvpn_ll_meter.ever_streamed | default(false) and not (xvpn_ll_meter.still_down | default(true))
+                                                  and (xvpn_ll_gap_ms | float) <= 10000},
+               'details': {'large_list': {
+                   'run': xvpn_ll_run, 'torn': xvpn_ll_meter.torn | default(none), 'still_down': xvpn_ll_meter.still_down | default(none),
+                   'reconnect_attempts': xvpn_ll_meter.reconnect_attempts | default(none), 'meter_present': xvpn_ll_meter | length > 0}},
+               'measurements': {'large_list': {'gap_ms': xvpn_ll_gap_ms | float, 'profile_bytes': xvpn_ll_bytes | int}}
+             }, recursive=true) }}
+      vars:
+        xvpn_ll_run: "{{ xvpn_se_runs['large'] }}"
+        xvpn_ll_att: "{{ xvpn_c3_attempts['large_list_u-a__lan-a-18090'] }}"
+        xvpn_ll_meter: >-
+          {{ (xvpn_ll_meter_raw.content | b64decode | from_json) if (xvpn_ll_meter_raw.content | default('')) | length > 0 else {} }}
+        # A restart without a visible tear is a gap of 0; a stream that never came back records its lower bound.
+        xvpn_ll_gap_ms: >-
+          {{ (xvpn_ll_meter.gap_ms if xvpn_ll_meter.gap_ms | default(none) is not none
+              else (0 if not (xvpn_ll_meter.torn | default(false)) and xvpn_ll_meter.ever_streamed | default(false)
+                    else xvpn_ll_meter.gap_ms_lower_bound | default(999999999))) }}
+        xvpn_ll_bytes: "{{ (xvpn_ll_size.stdout | default('0') | trim) if xvpn_ll_size.rc | default(1) == 0 else 0 }}"
+
+  always:
+    - name: Squads large list | stop the meter
+      ansible.builtin.command:
+        argv: [systemctl, stop, xvpn-ll-meter]
+      changed_when: false
+      failed_when: false
