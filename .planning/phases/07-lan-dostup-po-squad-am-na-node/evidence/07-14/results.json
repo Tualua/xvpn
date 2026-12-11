@@ -23,6 +23,8 @@
         "u-a__lan-s": true,
         "u-a__own": true,
         "u-a__udp-lan-a-18090": true,
+        "u-a__udp-lan-a-18097": true,
+        "u-a__udp-lan-b-range-18090": true,
         "u-a__undeclared": true,
         "u-ab__internet": true,
         "u-ab__lan-a-18090": true,
@@ -35,6 +37,7 @@
         "u-ab__lan-b-range-18097": true,
         "u-ab__lan-s": true,
         "u-ab__own": true,
+        "u-ab__udp-undeclared": true,
         "u-ab__undeclared": true,
         "u-b__internet": true,
         "u-b__lan-a-18090": true,
@@ -47,6 +50,7 @@
         "u-b__lan-b-range-18097": true,
         "u-b__lan-s": true,
         "u-b__own": true,
+        "u-b__udp-lan-b-range-18090": true,
         "u-b__undeclared": true,
         "u-none__internet": true,
         "u-none__lan-a": true,
@@ -60,6 +64,7 @@
         "u-none__lan-b-range-18097": true,
         "u-none__lan-s": true,
         "u-none__own": true,
+        "u-none__udp-lan-a-18090": true,
         "u-none__undeclared": true
     },
     "contracts": {
@@ -260,6 +265,22 @@
             "listener_rx_delta": 1,
             "marker": true
         },
+        "u-a__udp-lan-a-18097": {
+            "block_class": "routing",
+            "control_positive": true,
+            "expected": "negative",
+            "fallback": false,
+            "listener_rx_delta": 0,
+            "marker": false
+        },
+        "u-a__udp-lan-b-range-18090": {
+            "block_class": "routing",
+            "control_positive": true,
+            "expected": "negative",
+            "fallback": false,
+            "listener_rx_delta": 0,
+            "marker": false
+        },
         "u-a__undeclared": {
             "block_class": "routing",
             "expected": "negative",
@@ -332,6 +353,14 @@
             "marker": false,
             "rc": 52
         },
+        "u-ab__udp-undeclared": {
+            "block_class": "routing",
+            "control_positive": true,
+            "expected": "negative",
+            "fallback": false,
+            "listener_rx_delta": 0,
+            "marker": false
+        },
         "u-ab__undeclared": {
             "block_class": "routing",
             "expected": "negative",
@@ -403,6 +432,14 @@
             "expected": "negative",
             "marker": false,
             "rc": 52
+        },
+        "u-b__udp-lan-b-range-18090": {
+            "block_class": "none",
+            "control_positive": false,
+            "expected": "positive",
+            "fallback": false,
+            "listener_rx_delta": 1,
+            "marker": true
         },
         "u-b__undeclared": {
             "block_class": "routing",
@@ -481,6 +518,14 @@
             "expected": "negative",
             "marker": false,
             "rc": 52
+        },
+        "u-none__udp-lan-a-18090": {
+            "block_class": "routing",
+            "control_positive": true,
+            "expected": "negative",
+            "fallback": false,
+            "listener_rx_delta": 0,
+            "marker": false
         },
         "u-none__undeclared": {
             "block_class": "routing",
