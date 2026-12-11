@@ -5,16 +5,16 @@ milestone_name: LAN-доступ по группам и синхронизаци
 current_phase: 07
 current_phase_name: LAN-доступ по squad'ам на ноде
 status: executing
-stopped_at: Completed 07-14-PLAN.md
-last_updated: "2026-12-11T09:28:28.419Z"
+stopped_at: Completed 07-12-PLAN.md
+last_updated: "2026-12-11T10:52:42.286Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 07 execution started
-state_head: 04a52e864ba590b8b560bee51a4d074c660149e1
+state_head: 13124ca3df3e31d29eea2f408ac37ce012b80590
 progress:
   total_phases: 4
   completed_phases: 1
   total_plans: 25
-  completed_plans: 22
+  completed_plans: 23
   percent: 25
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-09)
 ## Current Position
 
 Phase: 07 (LAN-доступ по squad'ам на ноде) — EXECUTING
-Plan: 12 of 14
+Plan: 13 of 14
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 07 execution started
 
@@ -147,6 +147,7 @@ Progress: [███░░░░░░░] 25% (v1.1)
 | Phase 07 P11 | ~1h50m | 2 tasks | 9 files |
 | Phase 07 P08 | 90min | 1 tasks | 6 files |
 | Phase 07 P14 | ~2h | 2 tasks | 8 files |
+| Phase 07 P12 | long | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -249,6 +250,7 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-10: Panel read, route probe and prints form one block guarded by xvpn_node_lan_squad_users is not defined (single read per node per run)
 - [Phase 07]: 07-06: single Panel read switched to return_report under no_log; profile, summary, warnings and report share it (D-11)
 - [Phase 07]: 07-14: Xray logs a BLOCK access line for blocked UDP, so UDP negatives use the primary node-log rule; listener-silent fallback unused
+- [Phase 07]: 07-12: plain rebinding cells judge attempts served a forbidden answer; product profile resolves a name once per request
 
 ### Pending Todos
 
@@ -306,8 +308,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T09:28:28.180Z
-Stopped at: Completed 07-14-PLAN.md
+Last session: 2026-12-11T10:52:42.066Z
+Stopped at: Completed 07-12-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
