@@ -7,6 +7,11 @@
   ansible.builtin.set_fact:
     xvpn_sq_udp_ids:
       - u-a__udp-lan-a-18090
+      - u-b__udp-lan-b-range-18090
+      - u-a__udp-lan-a-18097
+      - u-a__udp-lan-b-range-18090
+      - u-none__udp-lan-a-18090
+      - u-ab__udp-undeclared
 
 - name: Squads UDP | the classification probe, u-a to the undeclared port 18097
   ansible.builtin.include_tasks: udp_cell.yml
@@ -27,6 +32,11 @@
     xvpn_udp_cell: "{{ xvpn_udp_item | combine({'kind': 'cell', 'email': xvpn_sq_user_id[xvpn_udp_item.user]}) }}"
   loop:
     - {id: "u-a__udp-lan-a-18090", user: u-a, port: 10811, ip: 10.77.0.2, tport: 18090, positive: true}
+    - {id: "u-b__udp-lan-b-range-18090", user: u-b, port: 10813, ip: 10.78.0.2, tport: 18090, positive: true}
+    - {id: "u-a__udp-lan-a-18097", user: u-a, port: 10811, ip: 10.77.0.2, tport: 18097, positive: false}
+    - {id: "u-a__udp-lan-b-range-18090", user: u-a, port: 10811, ip: 10.78.0.2, tport: 18090, positive: false}
+    - {id: "u-none__udp-lan-a-18090", user: u-none, port: 10812, ip: 10.77.0.2, tport: 18090, positive: false}
+    - {id: "u-ab__udp-undeclared", user: u-ab, port: 10814, ip: 10.81.0.2, tport: 18090, positive: false}
   loop_control:
     loop_var: xvpn_udp_item
     label: "{{ xvpn_udp_item.id }}"

@@ -26,6 +26,8 @@
     xvpn_sq_fx_udp:
       - {ip: 10.77.0.2, port: 18090, unit: xvpn-molecule-squads-udp-18090-10-77-0-2.service}
       - {ip: 10.77.0.2, port: 18097, unit: xvpn-molecule-squads-udp-18097-10-77-0-2.service}
+      - {ip: 10.78.0.2, port: 18090, unit: xvpn-molecule-squads-udp-18090-10-78-0-2.service}
+      - {ip: 10.81.0.2, port: 18090, unit: xvpn-molecule-squads-udp-18090-10-81-0-2.service}
 
 - name: Squads fixtures LAN | the helper directory on the node
   ansible.builtin.file:

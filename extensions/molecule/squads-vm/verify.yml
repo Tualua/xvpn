@@ -595,7 +595,7 @@
               - xvpn_sq_result.cells.report_default_dir | bool
               - xvpn_sq_mx_ids | length == 48
               - (xvpn_sq_mx_ids | map('extract', xvpn_sq_result.cells) | map('bool') | unique | list) == [true]
-              - xvpn_sq_udp_ids | length == 1
+              - xvpn_sq_udp_ids | length == 6
               - (xvpn_sq_udp_ids | map('extract', xvpn_sq_result.cells) | map('bool') | unique | list) == [true]
               - xvpn_sq_result.details.udp_block_logging.block_line_seen is boolean
             fail_msg: >-
