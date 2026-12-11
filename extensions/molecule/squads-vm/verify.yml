@@ -574,6 +574,10 @@
         - name: Squads verify | the TCP and UDP access matrix
           ansible.builtin.include_tasks: tasks/matrix.yml
 
+        # 07-12: DNS rebinding on the product profile, plain and cache-on (tasks/rebind.yml). Records only.
+        - name: Squads verify | the rebinding cells
+          ansible.builtin.include_tasks: tasks/rebind.yml
+
         # Assert last: every record above is already in the results object.
         - name: Squads verify | assert the tracer cells and the asserted contracts
           ansible.builtin.assert:
@@ -598,6 +602,10 @@
               - xvpn_sq_udp_ids | length == 6
               - (xvpn_sq_udp_ids | map('extract', xvpn_sq_result.cells) | map('bool') | unique | list) == [true]
               - xvpn_sq_result.details.udp_block_logging.block_line_seen is boolean
+              - (xvpn_rb_ids | map('extract', xvpn_sq_result.cells) | map('bool') | unique | list) == [true]
+              - xvpn_rb_ids | length == 10
+              - xvpn_sq_result.details.cacheleg.stub_answer_rebound | bool
+              - xvpn_sq_result.details.cacheleg.waited_s | int > xvpn_sq_result.details.cacheleg.ttl_s | int
             fail_msg: >-
               squads verify failed: selinux={{ xvpn_sq_result.stand.selinux }}, cells={{ xvpn_sq_result.cells }},
               contracts={{ xvpn_sq_result.contracts }}

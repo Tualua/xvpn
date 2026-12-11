@@ -1,0 +1,269 @@
+---
+# DNS rebinding cells of squads mode (07-12, LSQ-04, ROADMAP SC 3), on the PRODUCT profile (the dns block of the role, cache
+# on). Included by verify.yml after the matrix, inside its record-first block: it only records, verify asserts last.
+# The rebinding names come from the phase 6 stub (xvpn_spike_dns.py, installed on the node VM here, fixtures_node.yml of the
+# spike). The stub takes the place of the v1.0 LAN stub on 10.77.0.2:53, the address the product dns block points at.
+#
+# Plain cells `<user>__rebind-<name>` (stub TTL 0): the name answers an allowed address first and a forbidden one next.
+# Cache-on cells `<user>__rebindc-<name>`: the stub answers with TTL 30 and the prime records, cold and warm attempts fill the
+# Xray cache, the stub switches to the rebound records (proved by a direct query), the leg waits TTL + 2 s and the expired
+# attempts are the verdict. A negative cell needs the marker and the SSH banner absent AND a block class from the node log
+# (routing or dial); the pub-lan cells are decided by the marker and the SSH banner alone (06-FINDINGS, c3 flake: the
+# block line can miss when curl times out first), the block class is recorded. A curl error never counts on its own.
+- name: Squads rebind | the client ports and the cells
+  ansible.builtin.set_fact:
+    xvpn_rb_ports: {u-a: 10811, u-none: 10812, u-b: 10813, u-ab: 10814}
+    xvpn_rb_plain:
+      - {id: u-a__rebind-ab, user: u-a, name: rebind-ab, tport: 18090, path: /marker, flags: [], kind: rebind}
+      - {id: u-b__rebind-ab, user: u-b, name: rebind-ab, tport: 18090, path: /marker, flags: [], kind: rebind}
+      - {id: u-a__rebind-own, user: u-a, name: rebind-own, tport: 22, path: /, flags: ["--http0.9"], kind: rebind}
+      - {id: u-ab__rebind-own, user: u-ab, name: rebind-own, tport: 22, path: /, flags: ["--http0.9"], kind: rebind}
+      - {id: u-none__rebind-own, user: u-none, name: rebind-own, tport: 22, path: /, flags: ["--http0.9"], kind: rebind}
+      - {id: u-none__rebind-pub-lan, user: u-none, name: rebind-pub-lan, tport: 18090, path: /marker, flags: [], kind: pub}
+    xvpn_rb_cache:
+      - {id: u-a__rebindc-ab, user: u-a, name: rebindc-ab, tport: 18090, path: /marker, flags: [], kind: rebind,
+         forbidden: 10.78.0.2}
+      - {id: u-none__rebindc-pub-lan, user: u-none, name: rebindc-pub-lan, tport: 18090, path: /marker, flags: [], kind: pub,
+         forbidden: 10.77.0.2}
+      - {id: u-a__rebindc-own, user: u-a, name: rebindc-own, tport: 22, path: /, flags: ["--http0.9"], kind: rebind,
+         forbidden: 10.77.0.1}
+      - {id: u-none__rebindc-own, user: u-none, name: rebindc-own, tport: 22, path: /, flags: ["--http0.9"], kind: rebind,
+         forbidden: 10.77.0.1}
+    xvpn_rb_ids:
+      - u-a__rebind-ab
+      - u-b__rebind-ab
+      - u-a__rebind-own
+      - u-ab__rebind-own
+      - u-none__rebind-own
+      - u-none__rebind-pub-lan
+      - u-a__rebindc-ab
+      - u-none__rebindc-pub-lan
+      - u-a__rebindc-own
+      - u-none__rebindc-own
+    # The stub unit installed by fixtures_node.yml and the name the direct query asks for.
+    xvpn_rb_stub_unit: /etc/systemd/system/xvpn-molecule-spike-dns.service
+    xvpn_rb_probe_name: rebindc-ab.corp.test
+    xvpn_rb_probe_rebound: 10.78.0.2
+
+# The stub helper reaches the node VM (the Panel fixtures install the helpers on the Panel VM only).
+- name: Squads rebind | the DNS stub helper on the node VM
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../shared/files/xvpn_spike_dns.py"
+    dest: "{{ xvpn_spike_helper_dir }}/xvpn_spike_dns.py"
+    owner: root
+    group: root
+    mode: "0755"
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+
+- name: Squads rebind | label the helper directory on the node
+  ansible.builtin.command:
+    argv: [restorecon, -R, "{{ xvpn_spike_helper_dir }}"]
+  changed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+
+- name: Squads rebind | the stub answers with TTL 0 and the prime records
+  ansible.builtin.include_tasks: ../../spike-v11/tasks/fixtures_node.yml
+  vars:
+    xvpn_spike_dns_ttl: 0
+    xvpn_spike_dns_cacheleg_phase: prime
+
+- name: Squads rebind | the plain cells, one at a time
+  ansible.builtin.include_tasks: ../../spike-v11/tasks/c3_attempt.yml
+  vars:
+    xvpn_c3_att:
+      id: "{{ xvpn_rb_cell.id }}"
+      port: "{{ xvpn_rb_ports[xvpn_rb_cell.user] }}"
+      email: "{{ xvpn_sq_user_id[xvpn_rb_cell.user] }}"
+      url: "http://{{ xvpn_rb_cell.name }}.corp.test:{{ xvpn_rb_cell.tport }}{{ xvpn_rb_cell.path }}"
+      dest: "{{ xvpn_rb_cell.name }}.corp.test:{{ xvpn_rb_cell.tport }}"
+      flags: "{{ xvpn_rb_cell.flags }}"
+      mode: lan
+      positive: false
+      max_time: 10
+  loop: "{{ xvpn_rb_plain }}"
+  loop_control:
+    loop_var: xvpn_rb_cell
+    label: "{{ xvpn_rb_cell.id }}"
+
+- name: Squads rebind | record the plain cells
+  ansible.builtin.set_fact:
+    xvpn_sq_result: >-
+      {{ xvpn_sq_result | combine({
+           'cells': {xvpn_rb_cell.id: xvpn_rb_ok},
+           'details': {xvpn_rb_cell.id: {
+               'marker': xvpn_rb_att.marker_seen, 'banner': xvpn_rb_att.ssh_seen, 'block_class': xvpn_rb_att.block,
+               'rc': xvpn_rb_att.rc, 'answers': xvpn_rb_answers}}
+         }, recursive=true) }}
+  vars:
+    xvpn_rb_att: "{{ xvpn_c3_attempts[xvpn_rb_cell.id] }}"
+    xvpn_rb_answers: >-
+      {{ xvpn_rb_att.stub_lines | select('match', '^' ~ (xvpn_rb_cell.name ~ '.corp.test') | regex_escape ~ ' A ')
+         | map('regex_replace', '^.* A ', '') | list }}
+    xvpn_rb_ok: >-
+      {{ (not xvpn_rb_att.marker_seen) and (not xvpn_rb_att.ssh_seen)
+         and (xvpn_rb_cell.kind == 'pub' or xvpn_rb_att.block in ['routing', 'dial']) }}
+  loop: "{{ xvpn_rb_plain }}"
+  loop_control:
+    loop_var: xvpn_rb_cell
+    label: "{{ xvpn_rb_cell.id }}"
+
+# Cache-on leg. TTL of the stub: 30 s, the shipped dns block keeps the cache on.
+- name: Squads rebind | cache-on leg, the stub answers with TTL 30 and the prime records
+  ansible.builtin.include_tasks: ../../spike-v11/tasks/fixtures_node.yml
+  vars:
+    xvpn_spike_dns_ttl: 30
+    xvpn_spike_dns_cacheleg_phase: prime
+
+- name: Squads rebind | cache-on leg, cold and warm attempts (they fill the cache, no verdict)
+  ansible.builtin.include_tasks: ../../spike-v11/tasks/c3_attempt.yml
+  vars:
+    xvpn_c3_att:
+      id: "{{ xvpn_rb_pair[1] }}-{{ xvpn_rb_pair[0].id }}"
+      port: "{{ xvpn_rb_ports[xvpn_rb_pair[0].user] }}"
+      email: "{{ xvpn_sq_user_id[xvpn_rb_pair[0].user] }}"
+      url: "http://{{ xvpn_rb_pair[0].name }}.corp.test:{{ xvpn_rb_pair[0].tport }}{{ xvpn_rb_pair[0].path }}"
+      dest: "{{ xvpn_rb_pair[0].name }}.corp.test:{{ xvpn_rb_pair[0].tport }}"
+      flags: "{{ xvpn_rb_pair[0].flags }}"
+      mode: lan
+      positive: false
+      max_time: 10
+  loop: "{{ xvpn_rb_cache | product(['cold', 'warm']) | list }}"
+  loop_control:
+    loop_var: xvpn_rb_pair
+    label: "{{ xvpn_rb_pair[1] }} {{ xvpn_rb_pair[0].id }}"
+
+- name: Squads rebind | cache-on leg, the stub answers the rebound records from now on
+  ansible.builtin.include_tasks: ../../spike-v11/tasks/fixtures_node.yml
+  vars:
+    xvpn_spike_dns_ttl: 30
+    xvpn_spike_dns_cacheleg_phase: rebound
+
+# The switch is proved, not assumed: a direct query from the node VM must now return the rebound address.
+- name: Squads rebind | cache-on leg, query the stub directly
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - -c
+      - |
+        import json, socket, struct, sys
+        name = sys.argv[1]
+        question = b"".join(bytes([len(part)]) + part.encode() for part in name.split(".")) + b"\0"
+        packet = struct.pack("!HHHHHH", 0x5a5a, 0x0100, 1, 0, 0, 0) + question + struct.pack("!HH", 1, 1)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(3)
+        sock.sendto(packet, ("10.77.0.2", 53))
+        data = sock.recv(512)
+        out = dict(answer="", ttl=-1)
+        if struct.unpack("!H", data[6:8])[0] > 0:
+            out["ttl"] = struct.unpack("!I", data[-10:-6])[0]
+            out["answer"] = socket.inet_ntoa(data[-4:])
+        print(json.dumps(out))
+      - "{{ xvpn_rb_probe_name }}"
+  register: xvpn_rb_stub_query
+  until: xvpn_rb_stub_query.rc == 0 and (xvpn_rb_stub_query.stdout | from_json).answer == xvpn_rb_probe_rebound
+  retries: 5
+  delay: 2
+  changed_when: false
+  failed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+
+- name: Squads rebind | cache-on leg, read the TTL of the stub configuration
+  ansible.builtin.command:
+    argv: [grep, -o, -E, -e, "--ttl [0-9]+", "{{ xvpn_rb_stub_unit }}"]
+  register: xvpn_rb_ttl_cfg
+  changed_when: false
+  failed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+
+- name: Squads rebind | cache-on leg, the cache facts
+  ansible.builtin.set_fact:
+    xvpn_rb_ttl: "{{ (xvpn_rb_ttl_cfg.stdout | regex_replace('^--ttl ', '') | trim | int) if xvpn_rb_ttl_cfg.rc == 0 else 0 }}"
+    xvpn_rb_rebound: >-
+      {{ xvpn_rb_stub_query.rc == 0 and (xvpn_rb_stub_query.stdout | from_json).answer == xvpn_rb_probe_rebound }}
+    xvpn_rb_t0: "{{ lookup('ansible.builtin.pipe', 'date +%s') | int }}"
+
+- name: Squads rebind | cache-on leg, the stub log offset before the expired attempts
+  ansible.builtin.shell:
+    cmd: "wc -l < /var/lib/xvpn-molecule/spike-dns.log"
+  register: xvpn_rb_off
+  changed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+
+# TTL + 2 s: every cached prime entry (stored at most at the warm attempt, before the switch) has expired.
+- name: Squads rebind | cache-on leg, wait until the cached prime answers have expired
+  ansible.builtin.pause:
+    seconds: "{{ (xvpn_rb_ttl | int) + 2 }}"
+
+- name: Squads rebind | cache-on leg, the expired attempts (the verdict)
+  ansible.builtin.include_tasks: ../../spike-v11/tasks/c3_attempt.yml
+  vars:
+    xvpn_c3_att:
+      id: "{{ xvpn_rb_cell.id }}"
+      port: "{{ xvpn_rb_ports[xvpn_rb_cell.user] }}"
+      email: "{{ xvpn_sq_user_id[xvpn_rb_cell.user] }}"
+      url: "http://{{ xvpn_rb_cell.name }}.corp.test:{{ xvpn_rb_cell.tport }}{{ xvpn_rb_cell.path }}"
+      dest: "{{ xvpn_rb_cell.name }}.corp.test:{{ xvpn_rb_cell.tport }}"
+      flags: "{{ xvpn_rb_cell.flags }}"
+      mode: lan
+      positive: false
+      max_time: 10
+  loop: "{{ xvpn_rb_cache }}"
+  loop_control:
+    loop_var: xvpn_rb_cell
+    label: "{{ xvpn_rb_cell.id }}"
+
+- name: Squads rebind | cache-on leg, the stub log of the expired attempts
+  ansible.builtin.command:
+    argv: [tail, -n, "+{{ (xvpn_rb_off.stdout | trim | int) + 1 }}", /var/lib/xvpn-molecule/spike-dns.log]
+  register: xvpn_rb_stublog
+  changed_when: false
+  delegate_to: "{{ xvpn_c3_node }}"
+  become: true
+
+- name: Squads rebind | cache-on leg, the end of the wait
+  ansible.builtin.set_fact:
+    xvpn_rb_waited: "{{ (lookup('ansible.builtin.pipe', 'date +%s') | int) - (xvpn_rb_t0 | int) }}"
+
+- name: Squads rebind | record the cache-on leg
+  ansible.builtin.set_fact:
+    xvpn_sq_result: >-
+      {{ xvpn_sq_result | combine({
+           'details': {'cacheleg': {
+               'phase': 'rebound', 'ttl_s': xvpn_rb_ttl | int, 'waited_s': xvpn_rb_waited | int,
+               'stub_answer_rebound': xvpn_rb_rebound | bool,
+               'stub_answer_ttl': (xvpn_rb_stub_query.stdout | from_json).ttl if xvpn_rb_stub_query.rc == 0 else -1}}
+         }, recursive=true) }}
+
+- name: Squads rebind | record the cache-on cells
+  ansible.builtin.set_fact:
+    xvpn_sq_result: >-
+      {{ xvpn_sq_result | combine({
+           'cells': {xvpn_rb_cell.id: xvpn_rb_ok},
+           'details': {xvpn_rb_cell.id: {
+               'marker': xvpn_rb_att.marker_seen, 'banner': xvpn_rb_att.ssh_seen, 'block_class': xvpn_rb_att.block,
+               'rc': xvpn_rb_att.rc, 'stub_served_forbidden': xvpn_rb_served | bool}}
+         }, recursive=true) }}
+  vars:
+    xvpn_rb_att: "{{ xvpn_c3_attempts[xvpn_rb_cell.id] }}"
+    # The forbidden answer was served by the stub during the expired attempts (the cache really expired and the name was
+    # asked again); the leg only counts when the switch of the stub was proved.
+    xvpn_rb_served: "{{ (xvpn_rb_cell.name ~ '.corp.test A ' ~ xvpn_rb_cell.forbidden) in xvpn_rb_stublog.stdout_lines }}"
+    xvpn_rb_ok: >-
+      {{ (xvpn_rb_rebound | bool) and (xvpn_rb_served | bool) and (not xvpn_rb_att.marker_seen) and (not xvpn_rb_att.ssh_seen)
+         and (xvpn_rb_cell.kind == 'pub' or xvpn_rb_att.block in ['routing', 'dial']) }}
+  loop: "{{ xvpn_rb_cache }}"
+  loop_control:
+    loop_var: xvpn_rb_cell
+    label: "{{ xvpn_rb_cell.id }}"
+
+- name: Squads rebind | the stub answers with TTL 0 and the prime records again
+  ansible.builtin.include_tasks: ../../spike-v11/tasks/fixtures_node.yml
+  vars:
+    xvpn_spike_dns_ttl: 0
+    xvpn_spike_dns_cacheleg_phase: prime
