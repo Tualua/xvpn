@@ -51,6 +51,9 @@
   tasks:
     - name: Squads converge | nested negative runs of the node playbook
       ansible.builtin.include_tasks: tasks/negative.yml
+      loop: [both-modes, register-off, missing-squad, own-only, public]
+      loop_control:
+        loop_var: xvpn_sq_neg_case
 
 - name: Node plays of the product
   ansible.builtin.import_playbook: node_run.yml

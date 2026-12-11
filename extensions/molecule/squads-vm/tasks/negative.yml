@@ -1,73 +1,65 @@
 ---
 # Bad inputs stop the node playbook in its first play, before any change (07-11, ROADMAP SC 1 and SC 4, LSQ-01, LSQ-05).
-# Five nested runs of node_run.yml on the controller, each with its own extra-vars file. The task file includes itself
-# once per case (xvpn_sq_neg_case set). Every case writes a record <results dir>/neg-<id>.json with booleans only
+# Five nested runs of node_run.yml on the controller, each with its own extra-vars file. The task file is included
+# once per case (xvpn_sq_neg_case = the case id). Every case writes a record <results dir>/neg-<id>.json with booleans only
 # (record first; verify.yml asserts last). Idempotence stability: converge.yml runs again in the idempotence stage, so
 # every task here reports ok on the re-run: the case files have deterministic content, the checks are changed_when
 # false and the records are write-once (force: false). The fixture usernames come from vars/squads.yml and are scanned
 # in every nested stdout (LSQ-08, T-07-44); only booleans are recorded.
-- name: Squads negatives | the dispatcher
-  when: xvpn_sq_neg_case is not defined
-  block:
-    - name: Squads negatives | define the cases
-      ansible.builtin.set_fact:
-        xvpn_sq_neg_cases:
-          - id: both-modes
-            expect: xvpn_node_lan_cidrs and xvpn_node_lan_squads_enabled
-            extra_vars: {xvpn_node_lan_cidrs: ["10.77.0.0/24"]}
-          - id: register-off
-            expect: "needs xvpn_node_register: true"
-            extra_vars: {xvpn_node_register: false}
-          - id: missing-squad
-            expect: does not exist in the Panel
-            extra_vars: {xvpn_lan_squads: {lan-x: ["10.77.0.0/24"]}}
-          - id: own-only
-            expect: consists only of own addresses
-            extra_vars: {xvpn_lan_squads: {lan-a: ["10.77.0.1/32"]}}
-          - id: public
-            expect: xvpn_node_blocked_cidrs
-            extra_vars: {xvpn_lan_squads: {lan-a: ["8.8.8.0/24"]}}
+# One case per include (converge.yml loops over the case ids with loop_var xvpn_sq_neg_case).
+- name: Squads negatives | define the cases
+  ansible.builtin.set_fact:
+    xvpn_sq_neg_def: "{{ xvpn_sq_neg_defs[xvpn_sq_neg_case] }}"
+  vars:
+    xvpn_sq_neg_defs:
+      both-modes:
+        expect: xvpn_node_lan_cidrs and xvpn_node_lan_squads_enabled
+        extra_vars: {xvpn_node_lan_cidrs: ["10.77.0.0/24"]}
+      register-off:
+        expect: "needs xvpn_node_register: true"
+        extra_vars: {xvpn_node_register: false}
+      missing-squad:
+        expect: does not exist in the Panel
+        extra_vars: {xvpn_lan_squads: {lan-x: ["10.77.0.0/24"]}}
+      own-only:
+        expect: consists only of own addresses
+        extra_vars: {xvpn_lan_squads: {lan-a: ["10.77.0.1/32"]}}
+      public:
+        expect: xvpn_node_blocked_cidrs
+        extra_vars: {xvpn_lan_squads: {lan-a: ["8.8.8.0/24"]}}
 
-    # The write-once baseline of converge.yml exists only after the first node run: before it, the node VM is untouched.
-    - name: Squads negatives | is this the first converge
-      ansible.builtin.stat:
-        path: "{{ xvpn_squads_results_dir }}/restart-count-converge"
-      register: xvpn_sq_neg_baseline
-
-    - name: Squads negatives | run the cases
-      ansible.builtin.include_tasks: negative.yml
-      loop: "{{ xvpn_sq_neg_cases }}"
-      loop_control:
-        loop_var: xvpn_sq_neg_case
-        label: "{{ xvpn_sq_neg_case.id }}"
+# The write-once baseline of converge.yml exists only after the first node run: before it, the node VM is untouched.
+- name: Squads negatives | is this the first converge
+  ansible.builtin.stat:
+    path: "{{ xvpn_squads_results_dir }}/restart-count-converge"
+  register: xvpn_sq_neg_baseline
 
 - name: Squads negatives | one case
-  when: xvpn_sq_neg_case is defined
   block:
-    - name: "Squads negatives | write the extra-vars file | {{ xvpn_sq_neg_case.id }}"
+    - name: "Squads negatives | write the extra-vars file | {{ xvpn_sq_neg_case }}"
       ansible.builtin.copy:
-        content: "{{ xvpn_sq_neg_case.extra_vars | to_nice_json }}\n"
-        dest: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') | default('/tmp', true) }}/squads-neg-{{ xvpn_sq_neg_case.id }}.yml"
+        content: "{{ xvpn_sq_neg_def.extra_vars | to_nice_json }}\n"
+        dest: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') | default('/tmp', true) }}/squads-neg-{{ xvpn_sq_neg_case }}.yml"
         mode: "0600"
       delegate_to: localhost
       become: false
       changed_when: false
 
-    - name: "Squads negatives | nested node run | {{ xvpn_sq_neg_case.id }}"
+    - name: "Squads negatives | nested node run | {{ xvpn_sq_neg_case }}"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../shared/nested_playbook_run.yml"
       vars:
         xvpn_nested_playbook: "{{ playbook_dir }}/node_run.yml"
         xvpn_nested_limit: "{{ groups['remnawave_nodes'][0] }}"
         xvpn_nested_flags:
           - -e
-          - "@{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') | default('/tmp', true) }}/squads-neg-{{ xvpn_sq_neg_case.id }}.yml"
+          - "@{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') | default('/tmp', true) }}/squads-neg-{{ xvpn_sq_neg_case }}.yml"
 
-    - name: "Squads negatives | scan the nested stdout for the fixture usernames | {{ xvpn_sq_neg_case.id }}"
+    - name: "Squads negatives | scan the nested stdout for the fixture usernames | {{ xvpn_sq_neg_case }}"
       ansible.builtin.include_tasks: scan_usernames.yml
       vars:
         xvpn_sq_scan_text: "{{ xvpn_nested.stdout }}"
 
-    - name: "Squads negatives | read the node VM state | {{ xvpn_sq_neg_case.id }}"
+    - name: "Squads negatives | read the node VM state | {{ xvpn_sq_neg_case }}"
       ansible.builtin.command:
         argv: [getent, passwd, rw-node]
       delegate_to: "{{ groups['remnawave_nodes'][0] }}"
@@ -75,16 +67,16 @@
       changed_when: false
       failed_when: false
 
-    - name: "Squads negatives | stat the edge home on the node VM | {{ xvpn_sq_neg_case.id }}"
+    - name: "Squads negatives | stat the edge home on the node VM | {{ xvpn_sq_neg_case }}"
       ansible.builtin.stat:
         path: /home/rw-edge
       delegate_to: "{{ groups['remnawave_nodes'][0] }}"
       register: xvpn_sq_neg_home
 
-    - name: "Squads negatives | record the case | {{ xvpn_sq_neg_case.id }}"
+    - name: "Squads negatives | record the case | {{ xvpn_sq_neg_case }}"
       ansible.builtin.copy:
         content: "{{ xvpn_sq_neg_record | to_nice_json }}\n"
-        dest: "{{ xvpn_squads_results_dir }}/neg-{{ xvpn_sq_neg_case.id }}.json"
+        dest: "{{ xvpn_squads_results_dir }}/neg-{{ xvpn_sq_neg_case }}.json"
         owner: root
         group: root
         mode: "0600"
@@ -94,11 +86,11 @@
         xvpn_sq_neg_first_play: >-
           {{ xvpn_nested_failed | length > 0
              and (xvpn_nested_failed | reject('match', '^Node LAN squads check \(read-only\) / ') | list | length) == 0 }}
-        xvpn_sq_neg_message: "{{ xvpn_sq_neg_case.expect in (xvpn_nested_failed | join(' ')) }}"
+        xvpn_sq_neg_message: "{{ xvpn_sq_neg_def.expect in (xvpn_nested_failed | join(' ')) }}"
         xvpn_sq_neg_no_changes: "{{ xvpn_nested_changed_tasks | length == 0 }}"
         xvpn_sq_neg_no_panel_call: >-
           {{ 'read the membership and the access report' not in xvpn_nested.stdout
-             if xvpn_sq_neg_case.id == 'register-off' else true }}
+             if xvpn_sq_neg_case == 'register-off' else true }}
         xvpn_sq_neg_node_untouched: >-
           {{ xvpn_sq_neg_baseline.stat.exists
              or (xvpn_sq_neg_user.rc | int == 2 and not xvpn_sq_neg_home.stat.exists) }}
