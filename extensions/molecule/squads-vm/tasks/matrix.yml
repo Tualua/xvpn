@@ -1,0 +1,108 @@
+---
+# TCP access matrix of squads mode (07-08, LSQ-02, LSQ-03): 4 users x 12 targets = 48 cells `<user>__<target>`. Included by
+# verify.yml inside its record-first block; it only records (cells, details, xvpn_sq_mx_ids), verify asserts last. 07-14
+# appends the UDP cells `<user>__udp-<target>` after this file.
+#
+# A positive cell needs the marker (internet cell: an HTTP answer). A negative cell needs the marker and the SSH banner
+# absent AND a block class from the node log (routing or dial), never a curl exit code: a timeout alone proves nothing, so a
+# timeout cannot hide a leak. Hosts: .2 addresses of the namespace (a .1 address would be an own-address cell).
+#   lan-a   10.77.0.0/24 port 18090          lan-b   10.80.0.0/24 all ports, 10.78.0.0/24 ports 18090-18095
+#   lan-s   10.79.0.0/24 (empty squad)       10.81.0.2 declared nowhere
+- name: Squads matrix | the client roles of the four users
+  ansible.builtin.include_tasks: ../../spike-v11/tasks/client.yml
+  vars:
+    xvpn_spike_client_roles:
+      - {name: u-a, port: 10811, user_file: "{{ xvpn_sq_private }}/user-u-a.json", index: 0}
+      - {name: u-none, port: 10812, user_file: "{{ xvpn_sq_private }}/user-u-none.json", index: 0}
+      - {name: u-b, port: 10813, user_file: "{{ xvpn_sq_private }}/user-u-b.json", index: 0}
+      - {name: u-ab, port: 10814, user_file: "{{ xvpn_sq_private }}/user-u-ab.json", index: 0}
+
+- name: Squads matrix | the cell table
+  ansible.builtin.set_fact:
+    xvpn_sq_mx_users:
+      - {name: u-a, port: 10811}
+      - {name: u-b, port: 10813}
+      - {name: u-ab, port: 10814}
+      - {name: u-none, port: 10812}
+    # allow: the users who must get the marker (internet: an HTTP answer); everybody else must be blocked.
+    xvpn_sq_mx_targets:
+      lan-a-18090: {url: "http://10.77.0.2:18090/marker", dest: "10.77.0.2:18090", flags: [], mode: lan, allow: [u-a, u-ab]}
+      lan-a-18097: {url: "http://10.77.0.2:18097/marker", dest: "10.77.0.2:18097", flags: [], mode: lan, allow: []}
+      lan-b-all-18090: {url: "http://10.80.0.2:18090/marker", dest: "10.80.0.2:18090", flags: [], mode: lan, allow: [u-b, u-ab]}
+      lan-b-all-18097: {url: "http://10.80.0.2:18097/marker", dest: "10.80.0.2:18097", flags: [], mode: lan, allow: [u-b, u-ab]}
+      lan-b-range-18090: {url: "http://10.78.0.2:18090/marker", dest: "10.78.0.2:18090", flags: [], mode: lan, allow: [u-b, u-ab]}
+      lan-b-range-18095: {url: "http://10.78.0.2:18095/marker", dest: "10.78.0.2:18095", flags: [], mode: lan, allow: [u-b, u-ab]}
+      lan-b-range-18096: {url: "http://10.78.0.2:18096/marker", dest: "10.78.0.2:18096", flags: [], mode: lan, allow: []}
+      lan-b-range-18097: {url: "http://10.78.0.2:18097/marker", dest: "10.78.0.2:18097", flags: [], mode: lan, allow: []}
+      lan-s: {url: "http://10.79.0.2:18090/marker", dest: "10.79.0.2:18090", flags: [], mode: lan, allow: []}
+      undeclared: {url: "http://10.81.0.2:18090/marker", dest: "10.81.0.2:18090", flags: [], mode: lan, allow: []}
+      own: {url: "http://10.77.0.1:22/", dest: "10.77.0.1:22", flags: ["--http0.9"], mode: lan, allow: []}
+      internet:
+        url: https://github.com
+        dest: github.com:443
+        flags: ["-o", "/dev/null", "-w", "%{http_code}"]
+        mode: internet
+        allow: [u-a, u-b, u-ab, u-none]
+    xvpn_sq_mx_ids: >-
+      {{ xvpn_sq_mx_user_names | product(xvpn_sq_mx_target_names) | map('join', '__') | list }}
+  vars:
+    xvpn_sq_mx_user_names: [u-a, u-b, u-ab, u-none]
+    xvpn_sq_mx_target_names:
+      - lan-a-18090
+      - lan-a-18097
+      - lan-b-all-18090
+      - lan-b-all-18097
+      - lan-b-range-18090
+      - lan-b-range-18095
+      - lan-b-range-18096
+      - lan-b-range-18097
+      - lan-s
+      - undeclared
+      - own
+      - internet
+
+- name: Squads matrix | run one cell at a time
+  ansible.builtin.include_tasks: ../../spike-v11/tasks/c3_attempt.yml
+  vars:
+    xvpn_sq_mx_user: "{{ xvpn_sq_mx_pair[0] }}"
+    xvpn_sq_mx_target: "{{ xvpn_sq_mx_targets[xvpn_sq_mx_pair[1]] }}"
+    xvpn_sq_mx_positive: "{{ xvpn_sq_mx_pair[0].name in xvpn_sq_mx_target.allow }}"
+    xvpn_c3_att:
+      id: "{{ xvpn_sq_mx_pair[0].name }}__{{ xvpn_sq_mx_pair[1] }}"
+      port: "{{ xvpn_sq_mx_pair[0].port }}"
+      email: "{{ xvpn_sq_user_id[xvpn_sq_mx_pair[0].name] }}"
+      url: "{{ xvpn_sq_mx_target.url }}"
+      dest: "{{ xvpn_sq_mx_target.dest }}"
+      flags: "{{ xvpn_sq_mx_target.flags }}"
+      mode: "{{ xvpn_sq_mx_target.mode }}"
+      positive: "{{ xvpn_sq_mx_positive }}"
+      max_time: "{{ 20 if xvpn_sq_mx_positive else 10 }}"
+  loop: "{{ xvpn_sq_mx_users | product(xvpn_sq_mx_targets.keys() | list) | list }}"
+  loop_control:
+    loop_var: xvpn_sq_mx_pair
+    label: "{{ xvpn_sq_mx_pair[0].name }}__{{ xvpn_sq_mx_pair[1] }}"
+
+- name: Squads matrix | record the cells
+  ansible.builtin.set_fact:
+    xvpn_sq_result: >-
+      {{ xvpn_sq_result | combine({
+           'cells': {xvpn_sq_mx_id: xvpn_sq_mx_ok},
+           'details': {xvpn_sq_mx_id: {
+               'expected': 'positive' if xvpn_sq_mx_positive else 'negative',
+               'marker': xvpn_sq_mx_att.marker_seen, 'block_class': xvpn_sq_mx_att.block, 'rc': xvpn_sq_mx_att.rc}}
+         }, recursive=true) }}
+  vars:
+    xvpn_sq_mx_id: "{{ xvpn_sq_mx_pair[0].name }}__{{ xvpn_sq_mx_pair[1] }}"
+    xvpn_sq_mx_target: "{{ xvpn_sq_mx_targets[xvpn_sq_mx_pair[1]] }}"
+    xvpn_sq_mx_positive: "{{ xvpn_sq_mx_pair[0].name in xvpn_sq_mx_target.allow }}"
+    xvpn_sq_mx_att: "{{ xvpn_c3_attempts[xvpn_sq_mx_id] }}"
+    xvpn_sq_mx_ok: >-
+      {{ ((xvpn_sq_mx_att.body_ok if xvpn_sq_mx_target.mode == 'internet'
+           else (xvpn_sq_mx_att.body_ok and xvpn_sq_mx_att.marker_seen))
+          if xvpn_sq_mx_positive
+          else ((not xvpn_sq_mx_att.marker_seen) and (not xvpn_sq_mx_att.ssh_seen)
+                and xvpn_sq_mx_att.block in ['routing', 'dial'])) }}
+  loop: "{{ xvpn_sq_mx_users | product(xvpn_sq_mx_targets.keys() | list) | list }}"
+  loop_control:
+    loop_var: xvpn_sq_mx_pair
+    label: "{{ xvpn_sq_mx_pair[0].name }}__{{ xvpn_sq_mx_pair[1] }}"

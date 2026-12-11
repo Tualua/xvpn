@@ -1,0 +1,124 @@
+---
+# LAN fixtures of the squads access matrix (07-08), node VM, idempotent, TEST STAND ONLY. Everything runs on the node VM and
+# is delegated to it from the Panel-host play of converge.yml, BEFORE the negatives and the node converge, so the own-address
+# set of the node (every interface address as /32) is identical in converge, idempotence and the nested runs.
+#
+# The node-vm prepare stage provides 10.77.0.0/24 and 10.78.0.0/24 and an HTTP listener on `::`:18090 inside the namespace
+# xvpn-lan (it serves every namespace address). This file adds the sentinel subnet 10.79.0.0/24 and the subnets 10.80.0.0/24
+# and 10.81.0.0/24 (the phase 6 spike fixtures are not included: their DNS stub and stream units need helper files that only
+# the Panel VM carries on this stand) plus marker listeners on the extra ports. The namespace side joins the namespace
+# through NetworkNamespacePath, never through `ip netns exec` (SELinux ifconfig_t cannot bind there). 10.80.0.1 and
+# 10.81.0.1 sit on xvlan0 and therefore join the own set: cells target the namespace-side `.2` hosts.
+- name: Squads fixtures LAN | the listener table
+  ansible.builtin.set_fact:
+    xvpn_sq_fx_listeners:
+      - {ip: 10.77.0.2, port: 18097, unit: xvpn-molecule-squads-http-18097-10-77-0-2.service}
+      - {ip: 10.78.0.2, port: 18095, unit: xvpn-molecule-squads-http-18095-10-78-0-2.service}
+      - {ip: 10.78.0.2, port: 18096, unit: xvpn-molecule-squads-http-18096-10-78-0-2.service}
+      - {ip: 10.78.0.2, port: 18097, unit: xvpn-molecule-squads-http-18097-10-78-0-2.service}
+      - {ip: 10.80.0.2, port: 18097, unit: xvpn-molecule-squads-http-18097-10-80-0-2.service}
+
+- name: Squads fixtures LAN | the extra subnets, node side
+  ansible.builtin.copy:
+    content: |
+      # TEST STAND ONLY
+      [Unit]
+      Description=xvpn molecule squads subnets, node side
+      Requires=xvpn-molecule-lan-nsconf.service
+      After=xvpn-molecule-lan-nsconf.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/ip addr replace 10.79.0.1/24 dev xvlan0
+      ExecStart=/usr/sbin/ip addr replace 10.80.0.1/24 dev xvlan0
+      ExecStart=/usr/sbin/ip addr replace 10.81.0.1/24 dev xvlan0
+      [Install]
+      WantedBy=multi-user.target
+    dest: /etc/systemd/system/xvpn-molecule-squads-net.service
+    owner: root
+    group: root
+    mode: "0644"
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
+- name: Squads fixtures LAN | the extra subnets, namespace side
+  ansible.builtin.copy:
+    content: |
+      # TEST STAND ONLY
+      [Unit]
+      Description=xvpn molecule squads subnets, namespace side
+      Requires=xvpn-molecule-lan-nsconf.service
+      After=xvpn-molecule-lan-nsconf.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      NetworkNamespacePath=/run/netns/xvpn-lan
+      ExecStart=/usr/sbin/ip addr replace 10.79.0.2/24 dev xvlan1
+      ExecStart=/usr/sbin/ip addr replace 10.80.0.2/24 dev xvlan1
+      ExecStart=/usr/sbin/ip addr replace 10.81.0.2/24 dev xvlan1
+      [Install]
+      WantedBy=multi-user.target
+    dest: /etc/systemd/system/xvpn-molecule-squads-nsnet.service
+    owner: root
+    group: root
+    mode: "0644"
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
+# One listener per (address, port) outside the 18090 wildcard listener, same marker body as the node-vm stand.
+- name: Squads fixtures LAN | the marker listeners of the extra ports
+  ansible.builtin.copy:
+    content: |
+      # TEST STAND ONLY
+      [Unit]
+      Description=xvpn molecule squads marker listener {{ item.ip }}:{{ item.port }}
+      Requires=xvpn-molecule-squads-nsnet.service
+      After=xvpn-molecule-squads-nsnet.service
+      [Service]
+      NetworkNamespacePath=/run/netns/xvpn-lan
+      ExecStart=/usr/bin/python3 -m http.server {{ item.port }} --bind {{ item.ip }} --directory /var/lib/xvpn-molecule/lan
+      Restart=on-failure
+      [Install]
+      WantedBy=multi-user.target
+    dest: "/etc/systemd/system/{{ item.unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ xvpn_sq_fx_listeners }}"
+  loop_control:
+    label: "{{ item.ip }}:{{ item.port }}"
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
+- name: Squads fixtures LAN | start the subnet and listener units
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: "{{ ['xvpn-molecule-squads-nsnet.service', 'xvpn-molecule-squads-net.service'] + (xvpn_sq_fx_listeners | map(attribute='unit') | list) }}"
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true
+
+# Every fixture host answers the marker from the node itself before any client cell runs.
+- name: Squads fixtures LAN | the fixture hosts answer from the node
+  ansible.builtin.command:
+    argv: [curl, -sS, --max-time, "5", "http://{{ item }}/marker"]
+  loop:
+    - 10.77.0.2:18090
+    - 10.78.0.2:18090
+    - 10.79.0.2:18090
+    - 10.80.0.2:18090
+    - 10.81.0.2:18090
+    - 10.77.0.2:18097
+    - 10.78.0.2:18095
+    - 10.78.0.2:18096
+    - 10.78.0.2:18097
+    - 10.80.0.2:18097
+  register: xvpn_sq_fx_probe
+  until: xvpn_sq_fx_probe.rc == 0 and (xvpn_sq_fx_probe.stdout | trim) == 'xvpn-lan-host-ok'
+  retries: 10
+  delay: 2
+  changed_when: false
+  delegate_to: "{{ groups['remnawave_nodes'][0] }}"
+  become: true

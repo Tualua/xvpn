@@ -42,13 +42,18 @@
           ansible.builtin.fail:
             msg: "Squads fixtures failed at '{{ ansible_failed_task.name | default('') }}'"
 
-# Bad inputs stop the node playbook in its first play before any change (07-11). The idempotence stage runs this play again;
+# The LAN fixtures of the matrix (07-08) come first. Bad inputs stop the node playbook in its first play before any
+# change (07-11). The idempotence stage runs this play again;
 # every task of it stays ok on the re-run.
 - name: Squads negatives on the Panel VM
   hosts: remnawave_panel
   become: true
   gather_facts: false
   tasks:
+    # 07-08: the extra LAN subnets and listeners of the access matrix exist before the node converge reads its own addresses.
+    - name: Squads converge | LAN fixtures of the access matrix
+      ansible.builtin.include_tasks: tasks/fixtures_squads.yml
+
     - name: Squads converge | nested negative runs of the node playbook
       ansible.builtin.include_tasks: tasks/negative.yml
       loop: [both-modes, register-off, missing-squad, own-only, public]

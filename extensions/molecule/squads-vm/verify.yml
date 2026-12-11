@@ -143,16 +143,6 @@
                 mode: lan
                 positive: false
                 max_time: 10
-              - id: u-none__internet
-                kind: internet
-                user: u-none
-                port: 10812
-                url: https://github.com
-                dest: github.com:443
-                flags: ["-o", "/dev/null", "-w", "%{http_code}"]
-                mode: internet
-                positive: false
-                max_time: 15
 
         - name: Squads verify | run one cell at a time
           ansible.builtin.include_tasks: ../spike-v11/tasks/c3_attempt.yml
@@ -579,6 +569,10 @@
                  and xvpn_sq_result.cells.report_no_usernames_in_stdout | bool }}
           no_log: true
 
+        # 07-08: the TCP access matrix (48 cells). Records only; the assert below checks every cell.
+        - name: Squads verify | the TCP access matrix
+          ansible.builtin.include_tasks: tasks/matrix.yml
+
         # Assert last: every record above is already in the results object.
         - name: Squads verify | assert the tracer cells and the asserted contracts
           ansible.builtin.assert:
@@ -598,6 +592,8 @@
               - xvpn_sq_result.cells.report_no_usernames_in_stdout | bool
               - xvpn_sq_result.cells.report_no_usernames_in_any_stdout | bool
               - xvpn_sq_result.cells.report_default_dir | bool
+              - xvpn_sq_mx_ids | length == 48
+              - (xvpn_sq_mx_ids | map('extract', xvpn_sq_result.cells) | map('bool') | unique | list) == [true]
             fail_msg: >-
               squads verify failed: selinux={{ xvpn_sq_result.stand.selinux }}, cells={{ xvpn_sq_result.cells }},
               contracts={{ xvpn_sq_result.contracts }}
