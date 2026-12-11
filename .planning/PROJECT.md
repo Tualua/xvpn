@@ -45,12 +45,13 @@
 - ✓ Эксплуатация: бэкапы Postgres по таймеру с ротацией и restore (в т.ч. на новый хост), обновление сменой тега с автоматическим дампом и rollback, оповещения (OnFailure-хук и ежедневная проверка сертификатов) на webhook — v1.0 (Phase 5)
 - ✓ Hardening хоста: SSH drop-in с guard'ом key-сессии, fail2ban + firewalld, dnf-automatic security; каждый компонент отключаем; SELinux enforcing сохранён — v1.0 (Phase 5)
 - ✓ Качество и публикация: Molecule container/VM/node-VM на ansible-core 2.21 и 2.22, gitleaks-гейт, идемпотентность `changed=0` (CI и реальный Panel-хост), README, docs/en+ru, примеры inventory, справочник переменных из argument_specs — v1.0 (Phase 5)
+- ✓ Подсети LAN назначаются по internal squad'ам: глобальная карта `squad → CIDR/порты`, правила `user`+`ip` на `DIRECT-<squad>` в едином инбаунде 443; TCP и UDP, DNS-rebinding закрыт; доказано на VM alma10/rocky10/oracle10 (SELinux enforcing) — v1.1 (Phase 7)
+- ✓ Пользователь без LAN-squad'а получает только интернет (deny по умолчанию, sentinel `xvpn:noone` для пустых squad'ов) — v1.1 (Phase 7)
+- ✓ Режим `xvpn_node_lan_cidrs` сохранён и взаимоисключающ с режимом по squad'ам; v1.0-inventory даёт changed=0 на VM-тире — v1.1 (Phase 7)
+- ✓ Ручное членство в Panel работает без AD: изменение состава применяется следующим прогоном одним рестартом Xray; отчёт о членстве на контроллере (0600) — v1.1 (Phase 7)
 
 ### Active
 
-- [ ] Подсети LAN назначаются по internal squad'ам: клиент получает только подсети своих squad'ов, правила по `user` в едином инбаунде 443 — v1.1
-- [ ] Пользователь без LAN-squad'а не имеет доступа в LAN (deny по умолчанию) — v1.1
-- [ ] Режим общего набора `xvpn_node_lan_cidrs` сохранён и взаимоисключающ с режимом по squad'ам — v1.1
 - [ ] Синхронизация пользователей и членства в squad'ах из Active Directory по таймеру на Panel-хосте, с отложенным удалением ушедших — v1.1
 
 Отложено (backlog, вне v1.1):
@@ -117,6 +118,9 @@
 | Disable пользователя отклоняет новые подключения, открытая сессия живёт до обрыва (ADS-04 переформулирован) | NET_ADMIN сессию не рвёт, рестарт Xray рвёт всех клиентов ноды (решение пользователя 2026-12-09) | ✓ Принято — Phase 6 |
 | Вложенные группы AD раскрываются на клиенте; серверный фильтр 1941 не используется, 803 остаётся | Фильтр 1941 на Samba нестабилен (true/false/false); DSGN-04 закрыт override'ом (решение пользователя 2026-12-09) | ✓ Принято — Phase 6 |
 | Samba AD фикстура в CI под root podman, только в тестах (никогда в `roles/`) | Rootless smbd паникует при provision (7 прогонов); решения пользователя 2026-12-09 (план 08 и 10) | ✓ Принято — Phase 6 |
+| Правила squad'ов вычисляет одна функция `lan_rules.build_squad_blocks`: её зовут и шаблон роли (фильтр `node_lan_squads_blocks`), и модуль `remnawave_config_profile` (`enforce_lan_squads`); будущая синхронизация AD использует её же | Шаблон и модуль не расходятся; override не может ослабить own BLOCK, squad-правила, IPIfNonMatch/routeOnly | ✓ Good — Phase 7 |
+| UDP подчиняется той же декларации портов, что и TCP (finalRules без `network`) | Xray пишет BLOCK-строку и для UDP, негативы классифицируются по логу ноды | ✓ Good — Phase 7 (07-14) |
+| 1000 участников в squad: PATCH принят, разрыв потока 1,6–1,8 с при бюджете 10 с, профиль ~16 КБ | Измерение каждого прогона squads-vm (07-09) на трёх ОС | ✓ Good — Phase 7 |
 
 ## Evolution
 
@@ -136,4 +140,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-09 after Phase 6*
+*Last updated: 2026-12-11 after Phase 7*

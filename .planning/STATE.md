@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-09)
+See: .planning/PROJECT.md (updated 2026-12-11)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** Phase 07 — LAN-доступ по squad'ам на ноде
+**Current focus:** Phase 8 — Ядро синхронизации с AD
 
 ## Current Position
 
@@ -163,6 +163,8 @@ Recent decisions affecting current work:
 - [Roadmap v1.1]: Карта squad → CIDR только глобальная, без per-node opt-in (решение пользователя; SUMMARY C2 в части opt-in не применяется, LSQ-F1 отложен)
 - [Roadmap v1.1]: Синхронизация управляет только squad'ами из карты + базовым squad'ом (C8); dry-run по умолчанию; логика с защитами (Phase 8) до развёртывания таймера (Phase 9)
 - [Roadmap v1.1]: Research flags: Phase 6 YES (живой спайк), Phase 7 NO, Phase 8 YES (специфика AD), Phase 9 YES (rootless .build + timer под SELinux)
+- [Phase 07]: Режим по squad'ам закрыт на alma10/rocky10/oracle10 (squads-vm 48781612563, node-vm 48781620283); Phase 8 должна вызывать `lan_rules.build_squad_blocks` и модуль `remnawave_lan_squad_members` (числовой `id` пользователя, курсор `users/stream`)
+- [Phase 07]: Code review WR-01..03 открыты (имя squad с `#` ловится поздно, курсор не URL-кодируется, модуль не повторяет pre-flight CIDR/портов) — закрыть до публикации v1.1
 
 - [Roadmap]: Coarse vertical MVP, 5 phases; research's 8 horizontal phases compressed (self-steal node + API registration merged into Phase 3; ops + hardening + CI/docs merged into Phase 5)
 - [Roadmap]: Molecule container tier + VM tier (EL10, SELinux enforcing) built in Phase 1; every later phase is verified on it
@@ -275,6 +277,7 @@ None yet.
 - [Phase 4] Closed 2026-11-30: UAT 14/14, VERIFICATION passed, SECURITY 22/22, all 15 review findings fixed, CI green on 7726442 (incl. molecule-node-vm 46403186506).
 - [Phase 6] Closed 2026-12-09: VERIFICATION passed (DSGN-04 override: Samba filter 1941 unstable, client-side expansion chosen); SECURITY 46/46 closed, threats_open 0 (ASVS L1, 5 accepted risks incl. root-podman Samba fixture); review disposition: WR-01/03/04 fixed, WR-02/05 skipped (need a VM run), IN-01..05 open — resolve before reusing the helpers in Phases 7/9.
 - [Phase 4] 04-SECURITY.md: 22/22 threats closed (ASVS L1); the auditor observation (DNS path in an override on a node without LAN DNS) is closed by quick task 261130-fwi.
+- [Phase 7] Closed 2026-12-11: VERIFICATION passed 5/5 (squads-vm 48781612563 on alma10/rocky10/oracle10, node-vm 48781620283), SECURITY 45/45 closed, threats_open 0 (2 accepted risks); review disposition: WR-01..03 and IN-01..03 open — resolve before v1.1 publication.
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
 
 ### Quick Tasks Completed
@@ -314,7 +317,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-11T13:47:34.511Z
-Stopped at: Phase 07 complete, ready to plan Phase 8
+Stopped at: Phase 7 complete, ready to plan Phase 8
 Resume file: None
 
 ## Operator Next Steps
