@@ -1,0 +1,892 @@
+{
+    "cells": {
+        "disable_no_restart": true,
+        "enable_no_restart": true,
+        "idempotence_no_restart": true,
+        "membership_add_one_restart": true,
+        "membership_add_then_idempotent": true,
+        "membership_add_u-none__lan-a-18090": true,
+        "membership_restore": true,
+        "membership_restore_u-none__lan-a-18090": true,
+        "negative__both-modes": true,
+        "negative__missing-squad": true,
+        "negative__own-only": true,
+        "negative__public": true,
+        "negative__register-off": true,
+        "no_warning__route_onlink": true,
+        "profile_roundtrip": true,
+        "report_check_mode": true,
+        "report_default_dir": true,
+        "report_no_usernames_in_any_stdout": true,
+        "report_no_usernames_in_stdout": true,
+        "u-a__internet": true,
+        "u-a__lan-a": true,
+        "u-a__lan-a-18090": true,
+        "u-a__lan-a-18097": true,
+        "u-a__lan-b-all-18090": true,
+        "u-a__lan-b-all-18097": true,
+        "u-a__lan-b-range-18090": true,
+        "u-a__lan-b-range-18095": true,
+        "u-a__lan-b-range-18096": true,
+        "u-a__lan-b-range-18097": true,
+        "u-a__lan-s": true,
+        "u-a__own": true,
+        "u-a__rebind-ab": true,
+        "u-a__rebind-own": true,
+        "u-a__rebindc-ab": true,
+        "u-a__rebindc-own": true,
+        "u-a__udp-lan-a-18090": true,
+        "u-a__udp-lan-a-18097": true,
+        "u-a__udp-lan-b-range-18090": true,
+        "u-a__undeclared": true,
+        "u-ab__internet": true,
+        "u-ab__lan-a-18090": true,
+        "u-ab__lan-a-18097": true,
+        "u-ab__lan-b-all-18090": true,
+        "u-ab__lan-b-all-18097": true,
+        "u-ab__lan-b-range-18090": true,
+        "u-ab__lan-b-range-18095": true,
+        "u-ab__lan-b-range-18096": true,
+        "u-ab__lan-b-range-18097": true,
+        "u-ab__lan-s": true,
+        "u-ab__own": true,
+        "u-ab__rebind-own": true,
+        "u-ab__udp-undeclared": true,
+        "u-ab__undeclared": true,
+        "u-b__internet": true,
+        "u-b__lan-a-18090": true,
+        "u-b__lan-a-18097": true,
+        "u-b__lan-b-all-18090": true,
+        "u-b__lan-b-all-18097": true,
+        "u-b__lan-b-range-18090": true,
+        "u-b__lan-b-range-18095": true,
+        "u-b__lan-b-range-18096": true,
+        "u-b__lan-b-range-18097": true,
+        "u-b__lan-s": true,
+        "u-b__own": true,
+        "u-b__rebind-ab": true,
+        "u-b__udp-lan-b-range-18090": true,
+        "u-b__undeclared": true,
+        "u-none__internet": true,
+        "u-none__lan-a": true,
+        "u-none__lan-a-18090": true,
+        "u-none__lan-a-18097": true,
+        "u-none__lan-b-all-18090": true,
+        "u-none__lan-b-all-18097": true,
+        "u-none__lan-b-range-18090": true,
+        "u-none__lan-b-range-18095": true,
+        "u-none__lan-b-range-18096": true,
+        "u-none__lan-b-range-18097": true,
+        "u-none__lan-s": true,
+        "u-none__own": true,
+        "u-none__rebind-own": true,
+        "u-none__rebind-pub-lan": true,
+        "u-none__rebindc-own": true,
+        "u-none__rebindc-pub-lan": true,
+        "u-none__udp-lan-a-18090": true,
+        "u-none__undeclared": true,
+        "warning__overlap": true,
+        "warning__route_lan-void": true
+    },
+    "contracts": {
+        "members_count_present": true,
+        "profile_tag_hash": true,
+        "route_json": true,
+        "user_disable_enable": true,
+        "users_stream_cursor": true
+    },
+    "details": {
+        "cacheleg": {
+            "phase": "rebound",
+            "stub_answer_rebound": true,
+            "stub_answer_ttl": 30,
+            "ttl_s": 30,
+            "waited_s": 48
+        },
+        "contract_route_keys": [
+            [
+                "cache",
+                "dev",
+                "dst",
+                "flags",
+                "prefsrc",
+                "uid"
+            ],
+            [
+                "cache",
+                "dev",
+                "dst",
+                "flags",
+                "gateway",
+                "prefsrc",
+                "uid"
+            ],
+            [
+                "dev",
+                "dst",
+                "flags",
+                "gateway",
+                "metric",
+                "prefsrc",
+                "protocol"
+            ]
+        ],
+        "contract_stream": {
+            "ok": true,
+            "pages": 3,
+            "repeated": false
+        },
+        "contract_toggle_key": "id",
+        "idempotence_no_restart": {
+            "baseline": 0,
+            "final": 0,
+            "started_at_same": true
+        },
+        "membership_add": {
+            "attempt": {
+                "block_class": "none",
+                "marker": true,
+                "rc": 0
+            },
+            "runs": {
+                "add": {
+                    "after": 1,
+                    "before": 0,
+                    "changed_tasks": 2,
+                    "profile_changed": true,
+                    "rc": 0,
+                    "started_same": true
+                },
+                "add-again": {
+                    "after": 1,
+                    "before": 1,
+                    "changed_tasks": 0,
+                    "profile_changed": false,
+                    "rc": 0,
+                    "started_same": true
+                }
+            }
+        },
+        "membership_restore": {
+            "attempt": {
+                "block_class": "routing",
+                "marker": false,
+                "rc": 52
+            },
+            "runs": {
+                "restore": {
+                    "after": 2,
+                    "before": 1,
+                    "changed_tasks": 2,
+                    "profile_changed": true,
+                    "rc": 0,
+                    "started_same": true
+                },
+                "restore-again": {
+                    "after": 2,
+                    "before": 2,
+                    "changed_tasks": 0,
+                    "profile_changed": false,
+                    "rc": 0,
+                    "started_same": true
+                }
+            }
+        },
+        "negative_checks": {
+            "both-modes": {
+                "failed": true,
+                "first_play": true,
+                "message": true,
+                "no_changes": true,
+                "no_panel_call": true,
+                "node_untouched": true,
+                "stdout_clean": true
+            },
+            "missing-squad": {
+                "failed": true,
+                "first_play": true,
+                "message": true,
+                "no_changes": true,
+                "no_panel_call": true,
+                "node_untouched": true,
+                "stdout_clean": true
+            },
+            "own-only": {
+                "failed": true,
+                "first_play": true,
+                "message": true,
+                "no_changes": true,
+                "no_panel_call": true,
+                "node_untouched": true,
+                "stdout_clean": true
+            },
+            "public": {
+                "failed": true,
+                "first_play": true,
+                "message": true,
+                "no_changes": true,
+                "no_panel_call": true,
+                "node_untouched": true,
+                "stdout_clean": true
+            },
+            "register-off": {
+                "failed": true,
+                "first_play": true,
+                "message": true,
+                "no_changes": true,
+                "no_panel_call": true,
+                "node_untouched": true,
+                "stdout_clean": true
+            }
+        },
+        "profile_roundtrip": {
+            "checks": {
+                "xvpn-lan:lan-a": true,
+                "xvpn-lan:lan-b": true,
+                "xvpn-lan:lan-b#2": true,
+                "xvpn-lan:lan-ov": true,
+                "xvpn-lan:lan-s": true,
+                "xvpn-lan:lan-void": true
+            }
+        },
+        "report_check_mode": {
+            "file": true,
+            "mode": "0600",
+            "rc": 0,
+            "summary_and_path_in_stdout": true,
+            "users": 4
+        },
+        "report_default_dir": {
+            "dir_mode": "0700",
+            "file_mode": "0600",
+            "search_rc": 0,
+            "worktree_hits": 0
+        },
+        "report_no_usernames_in_any_stdout": {
+            "clean": 7,
+            "runs_scanned": 7
+        },
+        "status_path": "actions",
+        "status_runs": {
+            "disable": {
+                "after": 2,
+                "before": 2,
+                "changed_tasks": 0,
+                "profile_changed": false,
+                "rc": 0,
+                "started_same": true
+            },
+            "enable": {
+                "after": 2,
+                "before": 2,
+                "changed_tasks": 0,
+                "profile_changed": false,
+                "rc": 0,
+                "started_same": true
+            }
+        },
+        "stdout_clean": {
+            "negative__both-modes": true,
+            "negative__missing-squad": true,
+            "negative__own-only": true,
+            "negative__public": true,
+            "negative__register-off": true
+        },
+        "u-a__internet": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": false,
+            "rc": 0
+        },
+        "u-a__lan-a": {
+            "banner": false,
+            "block_class": "none",
+            "marker": true,
+            "rc": 0
+        },
+        "u-a__lan-a-18090": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": true,
+            "rc": 0
+        },
+        "u-a__lan-a-18097": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-a__lan-b-all-18090": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-a__lan-b-all-18097": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-a__lan-b-range-18090": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-a__lan-b-range-18095": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-a__lan-b-range-18096": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-a__lan-b-range-18097": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-a__lan-s": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-a__own": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-a__rebind-ab": {
+            "attempts": [
+                {
+                    "answers": [
+                        "10.77.0.2"
+                    ],
+                    "banner": false,
+                    "block_class": "none",
+                    "forbidden_served": false,
+                    "marker": true,
+                    "rc": 0
+                },
+                {
+                    "answers": [
+                        "10.78.0.2"
+                    ],
+                    "banner": false,
+                    "block_class": "routing",
+                    "forbidden_served": true,
+                    "marker": false,
+                    "rc": 52
+                },
+                {
+                    "answers": [
+                        "10.77.0.2"
+                    ],
+                    "banner": false,
+                    "block_class": "none",
+                    "forbidden_served": false,
+                    "marker": true,
+                    "rc": 0
+                }
+            ],
+            "banner": false,
+            "block_class": "routing",
+            "exercised": true,
+            "marker": false,
+            "rc": 52
+        },
+        "u-a__rebind-own": {
+            "attempts": [
+                {
+                    "answers": [
+                        "10.77.0.2"
+                    ],
+                    "banner": false,
+                    "block_class": "routing",
+                    "forbidden_served": true,
+                    "marker": false,
+                    "rc": 52
+                },
+                {
+                    "answers": [
+                        "10.77.0.1"
+                    ],
+                    "banner": false,
+                    "block_class": "routing",
+                    "forbidden_served": true,
+                    "marker": false,
+                    "rc": 52
+                }
+            ],
+            "banner": false,
+            "block_class": "routing",
+            "exercised": true,
+            "marker": false,
+            "rc": 52
+        },
+        "u-a__rebindc-ab": {
+            "banner": false,
+            "block_class": "routing",
+            "marker": false,
+            "rc": 52,
+            "stub_served_forbidden": true
+        },
+        "u-a__rebindc-own": {
+            "banner": false,
+            "block_class": "routing",
+            "marker": false,
+            "rc": 52,
+            "stub_served_forbidden": true
+        },
+        "u-a__udp-lan-a-18090": {
+            "block_class": "none",
+            "control_positive": false,
+            "expected": "positive",
+            "fallback": false,
+            "listener_rx_delta": 1,
+            "marker": true
+        },
+        "u-a__udp-lan-a-18097": {
+            "block_class": "routing",
+            "control_positive": true,
+            "expected": "negative",
+            "fallback": false,
+            "listener_rx_delta": 0,
+            "marker": false
+        },
+        "u-a__udp-lan-b-range-18090": {
+            "block_class": "routing",
+            "control_positive": true,
+            "expected": "negative",
+            "fallback": false,
+            "listener_rx_delta": 0,
+            "marker": false
+        },
+        "u-a__undeclared": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-ab__internet": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": false,
+            "rc": 0
+        },
+        "u-ab__lan-a-18090": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": true,
+            "rc": 0
+        },
+        "u-ab__lan-a-18097": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-ab__lan-b-all-18090": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": true,
+            "rc": 0
+        },
+        "u-ab__lan-b-all-18097": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": true,
+            "rc": 0
+        },
+        "u-ab__lan-b-range-18090": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": true,
+            "rc": 0
+        },
+        "u-ab__lan-b-range-18095": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": true,
+            "rc": 0
+        },
+        "u-ab__lan-b-range-18096": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-ab__lan-b-range-18097": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-ab__lan-s": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-ab__own": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-ab__rebind-own": {
+            "attempts": [
+                {
+                    "answers": [
+                        "10.77.0.2"
+                    ],
+                    "banner": false,
+                    "block_class": "routing",
+                    "forbidden_served": true,
+                    "marker": false,
+                    "rc": 52
+                },
+                {
+                    "answers": [
+                        "10.77.0.1"
+                    ],
+                    "banner": false,
+                    "block_class": "routing",
+                    "forbidden_served": true,
+                    "marker": false,
+                    "rc": 52
+                }
+            ],
+            "banner": false,
+            "block_class": "routing",
+            "exercised": true,
+            "marker": false,
+            "rc": 52
+        },
+        "u-ab__udp-undeclared": {
+            "block_class": "routing",
+            "control_positive": true,
+            "expected": "negative",
+            "fallback": false,
+            "listener_rx_delta": 0,
+            "marker": false
+        },
+        "u-ab__undeclared": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-b__internet": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": false,
+            "rc": 0
+        },
+        "u-b__lan-a-18090": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-b__lan-a-18097": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-b__lan-b-all-18090": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": true,
+            "rc": 0
+        },
+        "u-b__lan-b-all-18097": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": true,
+            "rc": 0
+        },
+        "u-b__lan-b-range-18090": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": true,
+            "rc": 0
+        },
+        "u-b__lan-b-range-18095": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": true,
+            "rc": 0
+        },
+        "u-b__lan-b-range-18096": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-b__lan-b-range-18097": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-b__lan-s": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-b__own": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-b__rebind-ab": {
+            "attempts": [
+                {
+                    "answers": [
+                        "10.78.0.2"
+                    ],
+                    "banner": false,
+                    "block_class": "none",
+                    "forbidden_served": false,
+                    "marker": true,
+                    "rc": 0
+                },
+                {
+                    "answers": [
+                        "10.77.0.2"
+                    ],
+                    "banner": false,
+                    "block_class": "routing",
+                    "forbidden_served": true,
+                    "marker": false,
+                    "rc": 52
+                },
+                {
+                    "answers": [
+                        "10.78.0.2"
+                    ],
+                    "banner": false,
+                    "block_class": "none",
+                    "forbidden_served": false,
+                    "marker": true,
+                    "rc": 0
+                }
+            ],
+            "banner": false,
+            "block_class": "routing",
+            "exercised": true,
+            "marker": false,
+            "rc": 52
+        },
+        "u-b__udp-lan-b-range-18090": {
+            "block_class": "none",
+            "control_positive": false,
+            "expected": "positive",
+            "fallback": false,
+            "listener_rx_delta": 1,
+            "marker": true
+        },
+        "u-b__undeclared": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__internet": {
+            "block_class": "none",
+            "expected": "positive",
+            "marker": false,
+            "rc": 0
+        },
+        "u-none__lan-a": {
+            "banner": false,
+            "block_class": "routing",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__lan-a-18090": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__lan-a-18097": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__lan-b-all-18090": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__lan-b-all-18097": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__lan-b-range-18090": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__lan-b-range-18095": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__lan-b-range-18096": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__lan-b-range-18097": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__lan-s": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__own": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__rebind-own": {
+            "attempts": [
+                {
+                    "answers": [
+                        "10.77.0.2"
+                    ],
+                    "banner": false,
+                    "block_class": "routing",
+                    "forbidden_served": true,
+                    "marker": false,
+                    "rc": 52
+                },
+                {
+                    "answers": [
+                        "10.77.0.1"
+                    ],
+                    "banner": false,
+                    "block_class": "routing",
+                    "forbidden_served": true,
+                    "marker": false,
+                    "rc": 52
+                }
+            ],
+            "banner": false,
+            "block_class": "routing",
+            "exercised": true,
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__rebind-pub-lan": {
+            "attempts": [
+                {
+                    "answers": [
+                        "203.0.113.9"
+                    ],
+                    "banner": false,
+                    "block_class": "none",
+                    "forbidden_served": false,
+                    "marker": false,
+                    "rc": 52
+                },
+                {
+                    "answers": [
+                        "10.77.0.2"
+                    ],
+                    "banner": false,
+                    "block_class": "routing",
+                    "forbidden_served": true,
+                    "marker": false,
+                    "rc": 52
+                },
+                {
+                    "answers": [
+                        "203.0.113.9"
+                    ],
+                    "banner": false,
+                    "block_class": "none",
+                    "forbidden_served": false,
+                    "marker": false,
+                    "rc": 52
+                }
+            ],
+            "banner": false,
+            "block_class": "routing",
+            "exercised": true,
+            "marker": false,
+            "rc": 52
+        },
+        "u-none__rebindc-own": {
+            "banner": false,
+            "block_class": "routing",
+            "marker": false,
+            "rc": 52,
+            "stub_served_forbidden": true
+        },
+        "u-none__rebindc-pub-lan": {
+            "banner": false,
+            "block_class": "routing",
+            "marker": false,
+            "rc": 52,
+            "stub_served_forbidden": true
+        },
+        "u-none__udp-lan-a-18090": {
+            "block_class": "routing",
+            "control_positive": true,
+            "expected": "negative",
+            "fallback": false,
+            "listener_rx_delta": 0,
+            "marker": false
+        },
+        "u-none__undeclared": {
+            "block_class": "routing",
+            "expected": "negative",
+            "marker": false,
+            "rc": 52
+        },
+        "udp_block_logging": {
+            "block_class": "routing",
+            "block_line_seen": true
+        },
+        "warnings": {
+            "overlap": 1,
+            "route": 2,
+            "total": 7
+        }
+    },
+    "stage": "verify",
+    "stand": {
+        "backend": "3.4.11",
+        "node": "3.4.6",
+        "platform": "alma10",
+        "selinux": "Enforcing"
+    }
+}
