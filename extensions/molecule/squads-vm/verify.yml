@@ -358,6 +358,51 @@
                  and xvpn_sq_route_parsed[2][0].gateway is defined }}
             xvpn_sq_route_keys: "{{ xvpn_sq_route_parsed | select() | map('first') | map('list') | map('sort') | list }}"
 
+        # 07-12 (A3, A4, A5): the stored node profile keeps the rule tags with the hash, the port strings and the sorted user lists.
+        - name: Squads verify | record the profile round-trip
+          ansible.builtin.set_fact:
+            xvpn_sq_result: >-
+              {{ xvpn_sq_result | combine({
+                   'cells': {'profile_roundtrip': (xvpn_sq_rt_checks | length == 6) and ((xvpn_sq_rt_checks.values() | select | list | length) == 6)},
+                   'details': {'profile_roundtrip': {'checks': xvpn_sq_rt_checks}}
+                 }, recursive=true) }}
+          vars:
+            xvpn_sq_rt_profile: >-
+              {{ (xvpn_sq_profile_raw.content | b64decode | from_json) if xvpn_sq_profile_raw.content is defined else {} }}
+            xvpn_sq_rt_rules: "{{ ((xvpn_sq_rt_profile.config | default({})).routing | default({})).rules | default([], true) }}"
+            xvpn_sq_rt_tagged: "{{ xvpn_sq_rt_rules | selectattr('ruleTag', 'defined') | list }}"
+            xvpn_sq_rt_by_tag: "{{ dict(xvpn_sq_rt_tagged | map(attribute='ruleTag') | zip(xvpn_sq_rt_tagged)) }}"
+            xvpn_sq_rt_expect_rules:
+              "xvpn-lan:lan-a": {squad: lan-a, port: "18090"}
+              "xvpn-lan:lan-b": {squad: lan-b, port: ""}
+              "xvpn-lan:lan-b#2": {squad: lan-b, port: "18090-18095"}
+              "xvpn-lan:lan-s": {squad: lan-s, port: ""}
+              "xvpn-lan:lan-void": {squad: lan-void, port: ""}
+              "xvpn-lan:lan-ov": {squad: lan-ov, port: ""}
+            xvpn_sq_rt_users_raw: >-
+              {%- set ns = namespace(d={}) -%}
+              {%- for s in ['lan-a', 'lan-b', 'lan-s', 'lan-void', 'lan-ov'] -%}
+              {%- set ids = [] -%}
+              {%- for u in xvpn_squads_users -%}
+              {%- if s in u.squads -%}{%- set _ = ids.append(xvpn_sq_user_id[u.name] | int) -%}{%- endif -%}
+              {%- endfor -%}
+              {%- set ns.d = ns.d | combine({s: ((ids | sort | map('string') | list) or ['xvpn:noone'])}) -%}
+              {%- endfor -%}
+              {{ ns.d | to_json }}
+            xvpn_sq_rt_users: "{{ xvpn_sq_rt_users_raw if xvpn_sq_rt_users_raw is not string else xvpn_sq_rt_users_raw | from_json }}"
+            xvpn_sq_rt_checks_raw: >-
+              {%- set ns = namespace(d={}) -%}
+              {%- for tag, exp in xvpn_sq_rt_expect_rules.items() -%}
+              {%- set r = xvpn_sq_rt_by_tag.get(tag, {}) -%}
+              {%- set ok = (r | length > 0)
+                  and ((r.get('user', []) | map('string') | list) == xvpn_sq_rt_users[exp.squad])
+                  and ((r.get('port', '') | string) == exp.port) -%}
+              {%- set ns.d = ns.d | combine({tag: ok}) -%}
+              {%- endfor -%}
+              {{ ns.d | to_json }}
+            xvpn_sq_rt_checks: "{{ xvpn_sq_rt_checks_raw if xvpn_sq_rt_checks_raw is not string else xvpn_sq_rt_checks_raw | from_json }}"
+          no_log: true
+
         # 07-11: the negatives of converge.yml (records written there), the check-mode report, the default report directory and
         # the all-stdout username scan. Booleans and counts only; no username, path content or stdout is recorded.
         - name: Squads verify | read the records of the negative runs
@@ -469,6 +514,28 @@
             xvpn_sq_chk_ok: >-
               {{ (xvpn_sq_chk_rc | int) == 0 and xvpn_sq_chk_stat.stat.exists and xvpn_sq_chk_stat.stat.mode | default('') == '0600'
                  and xvpn_sq_chk_keys_ok | bool and xvpn_sq_chk_path_line | bool }}
+          no_log: true
+
+        # 07-12 (LSQ-07): the warning cells from the stdout of the nested --check run above (xvpn_nested still holds it).
+        # A2 was decided from the recorded contract of 07-07 (route_json true), so the filter is not touched here.
+        - name: Squads verify | record the warning cells of the check run
+          ansible.builtin.set_fact:
+            xvpn_sq_result: >-
+              {{ xvpn_sq_result | combine({
+                   'cells': {
+                     'warning__route_lan-void': xvpn_sq_w_route | select('search', '10[.]98[.]0[.]0/24') | list | length > 0,
+                     'no_warning__route_onlink': xvpn_sq_w_route | select('search', '10[.](77|78|79|80)[.]0[.]0/24') | list | length == 0,
+                     'warning__overlap': xvpn_sq_w_overlap | length > 0},
+                   'details': {'warnings': {
+                       'total': xvpn_sq_w_all | length, 'route': xvpn_sq_w_route | length, 'overlap': xvpn_sq_w_overlap | length}}
+                 }, recursive=true) }}
+          vars:
+            xvpn_sq_w_all: "{{ xvpn_nested.stdout | regex_findall('WARNING: [^\"]+') | unique | list }}"
+            xvpn_sq_w_route: >-
+              {{ xvpn_sq_w_all | select('search', 'has no route from the node|routed through the default gateway|could not parse the output of ip route get')
+                 | list }}
+            xvpn_sq_w_overlap: >-
+              {{ xvpn_sq_w_all | select('search', 'of lan-ov overlaps .* of lan-void:') | list }}
           no_log: true
 
         # D-12: the converge run without an explicit directory wrote the report under the controller user home.
@@ -597,6 +664,10 @@
               - xvpn_sq_result.cells.report_no_usernames_in_stdout | bool
               - xvpn_sq_result.cells.report_no_usernames_in_any_stdout | bool
               - xvpn_sq_result.cells.report_default_dir | bool
+              - xvpn_sq_result.cells['warning__route_lan-void'] | bool
+              - xvpn_sq_result.cells['no_warning__route_onlink'] | bool
+              - xvpn_sq_result.cells['warning__overlap'] | bool
+              - xvpn_sq_result.cells.profile_roundtrip | bool
               - xvpn_sq_mx_ids | length == 48
               - (xvpn_sq_mx_ids | map('extract', xvpn_sq_result.cells) | map('bool') | unique | list) == [true]
               - xvpn_sq_udp_ids | length == 6
