@@ -33,7 +33,11 @@ def squad_tag(name):
     """The only sanitizer of a squad name for outbound and rule tags."""
     if not isinstance(name, str) or not name.strip():
         raise ValueError("a squad name must be a non-empty string, got %r" % (name,))
-    return re.sub(r"\s+", "_", name.strip())
+    tag = re.sub(r"\s+", "_", name.strip())
+    # '#' separates the port-group suffix of a ruleTag and ':' its prefix, so neither may appear in a tag.
+    if not re.fullmatch(r"[\w.\-]+", tag):
+        raise ValueError("squad name %r may contain only letters, digits, '_', '.', '-' and whitespace" % (name,))
+    return tag
 
 
 _V6_MSG = "IPv6 LAN subnets are not supported in v1"

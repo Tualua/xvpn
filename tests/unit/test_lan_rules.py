@@ -137,6 +137,17 @@ class TagsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             lr.squad_tag("  ")
 
+    def test_unsafe_squad_names_rejected(self):
+        for bad in ("a#b", "a:b", 'a"b', "a/b"):
+            with self.assertRaises(ValueError, msg=bad):
+                lr.squad_tag(bad)
+            with self.assertRaises(ValueError, msg=bad):
+                lr.normalize_squads({bad: ["10.1.0.0/24"]})
+            self.assertTrue(
+                lr.declaration_problems({bad: ["10.1.0.0/24"]}, ["10.0.0.0/8"], []), msg=bad
+            )
+        self.assertEqual(lr.squad_tag("lan-hq_1.x"), "lan-hq_1.x")
+
     def test_order_independent(self):
         a = {"b": ["10.2.0.0/24", "10.1.0.0/24"], "a": [{"cidr": "10.3.0.0/24", "ports": "22"}, "10.4.0.0/24"]}
         b = {"a": ["10.4.0.0/24", {"ports": "22", "cidr": "10.3.0.0/24"}], "b": ["10.1.0.0/24", "10.2.0.0/24"]}
