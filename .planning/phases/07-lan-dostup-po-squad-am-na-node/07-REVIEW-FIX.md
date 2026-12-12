@@ -36,7 +36,7 @@ Verification ran in the main checkout (no worktree; edits and commits were made 
 **Commit:** 8177c28
 **Applied fix:** The cursor is passed through `quote(cursor, safe="")`. The fake Panel gained `users_cursor_prefix` (an opaque cursor containing `+/=&#`) and rejects a mismatched cursor, and a new test paginates with it.
 
-### WR-03: The squads-mode module does not validate ports and CIDRs against the same rules as the role pre-flight
+### WR-03: The squads-mode module does not validate that ports and CIDRs satisfy the same rules as the role pre-flight
 
 **Files modified:** `plugins/modules/remnawave_config_profile.py`, `tests/unit/test_config_profile.py`
 **Commit:** 8989790
