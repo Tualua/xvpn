@@ -867,6 +867,16 @@ def main():
                     msg="xvpn_node_lan_cidrs and xvpn_node_lan_squads_enabled are mutually exclusive on one node: "
                     "use either the shared LAN set or the LAN squads"
                 )
+            # The same rules as the role pre-flight: the module is public API and must not trust its caller
+            # (IPv6, public ranges, loopback, link-local and cloud metadata must never become a squad subnet).
+            try:
+                declared_problems = lan_rules.declaration_problems(
+                    p["lan_squads"], p["required_block_cidrs"], p["required_own_cidrs"]
+                )
+            except ValueError as exc:
+                declared_problems = [str(exc)]
+            if declared_problems:
+                module.fail_json(msg="xvpn_lan_squads: %s" % "; ".join(declared_problems))
             try:
                 squads = lan_rules.normalize_squads(p["lan_squads"])
                 lists = dict(

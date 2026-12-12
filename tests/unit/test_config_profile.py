@@ -1009,6 +1009,12 @@ class LanSquadsTest(unittest.TestCase):
         res = self.refused(text="xvpn_node_lan_cidrs", required_lan_cidrs=["10.1.0.0/16"])
         self.assertIn("xvpn_node_lan_squads_enabled", res["msg"])
 
+    def test_unsafe_squad_subnets_refused_by_module(self):
+        for bad in ("169.254.169.0/24", "8.8.8.0/24", "127.0.0.0/24", "fd00::/64"):
+            with self.subTest(bad=bad):
+                res = self.refused(text="xvpn_lan_squads", lan_squads={"lan-a": [bad]})
+                self.assertIn("lan-a", res["msg"])
+
     def test_squads_need_own(self):
         self.refused(text="required_own_cidrs", required_own_cidrs=[])
 
@@ -1094,13 +1100,13 @@ class LanSquadsTest(unittest.TestCase):
     def test_squads_cr01_domain_strategy(self):
         cfg = squads_config()
         cfg["routing"]["domainStrategy"] = "AsIs"
-        res = self.refused(cfg, "domainStrategy", required_block_cidrs=[])
+        res = self.refused(cfg, "domainStrategy")
         self.assertIn("IPIfNonMatch", res["msg"])
 
     def test_squads_cr01_route_only(self):
         cfg = squads_config()
         cfg["inbounds"][0]["sniffing"] = {"enabled": True, "destOverride": ["http", "tls"]}
-        self.refused(cfg, "routeOnly", required_block_cidrs=[])
+        self.refused(cfg, "routeOnly")
 
     # --- DNS and ceiling ---
 
