@@ -139,7 +139,7 @@ def read_users(module, client):
         if nxt is None or nxt == "":
             module.fail_json(msg="Panel contract: users/stream says hasMore but returned no nextCursor")
         nxt = str(nxt)
-        if nxt in seen_cursors or nxt == cursor:
+        if nxt in seen_cursors:
             module.fail_json(msg="Panel contract: users/stream repeated the cursor %s" % nxt)
         seen_cursors.add(nxt)
         cursor = nxt
@@ -173,6 +173,8 @@ def main():
         )
     squad_uuids = dict((s["name"], panel_squads[s["name"]]["uuid"]) for s in squads)
     node_squad_uuids = [panel_squads[n]["uuid"] for n in p["node_squads"] if n in panel_squads]
+    # The role creates a missing non-default node squad later (register.yml), so on a first run it does not exist yet.
+    absent_node_squads = [n for n in p["node_squads"] if n not in panel_squads]
 
     users = read_users(module, client)
     squad_users = lan_user_rules(users, squad_uuids)
@@ -208,7 +210,13 @@ def main():
             "xvpn_lan_squads: all declared squads are empty, LAN is reachable by nobody on node %s" % node
         )
     no_access = sorted(i for i in unique if not orphans.get(int(i), False))
-    if no_access:
+    if absent_node_squads:
+        warnings.append(
+            "xvpn_node_squads: squad %s does not exist in the Panel yet (the role creates it at registration; "
+            "check the name for a typo); LAN members cannot be checked for access to node %s until then"
+            % (", ".join("'%s'" % n for n in absent_node_squads), node)
+        )
+    elif no_access:
         warnings.append(
             "xvpn_lan_squads: %d LAN member(s) are in no squad of xvpn_node_squads and have no access to node %s"
             % (len(no_access), node)

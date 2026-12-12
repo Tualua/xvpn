@@ -170,6 +170,14 @@ class LanSquadMembersTest(unittest.TestCase):
         self.assertTrue(any("1 LAN member(s)" in w for w in texts(res)), texts(res))
         self.assertEqual(res["summary"]["lan-a"]["without_node_access"], 1)
 
+    def test_warning_node_squad_not_created_yet(self):
+        with FakePanel() as fake:
+            a, d = self.basic(fake)
+            res = run_module(self.args(fake, node_squads=["Default-Squad", "node-new"], node_name="n1"))
+        self.assertFalse(res.get("failed"), res)
+        self.assertTrue(any("'node-new' does not exist in the Panel yet" in w for w in texts(res)), texts(res))
+        self.assertFalse(any("have no access" in w for w in texts(res)), texts(res))
+
     def test_warning_overlap(self):
         with FakePanel() as fake:
             a = fake.seed_squad("lan-a")
