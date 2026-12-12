@@ -3,46 +3,50 @@ phase: 07-lan-dostup-po-squad-am-na-node
 fixed_at: 2026-12-12T00:00:00Z
 review_path: /workspaces/xvpn/.planning/phases/07-lan-dostup-po-squad-am-na-node/07-REVIEW.md
 iteration: 1
-findings_in_scope: 3
-fixed: 3
+findings_in_scope: 4
+fixed: 4
 skipped: 0
 status: all_fixed
 ---
 
-# Phase 07: Code Review Fix Report
+# Phase 7: Code Review Fix Report
 
 **Fixed at:** 2026-12-12
-**Source review:** 07-REVIEW.md
+**Source review:** /workspaces/xvpn/.planning/phases/07-lan-dostup-po-squad-am-na-node/07-REVIEW.md
 **Iteration:** 1
 
 **Summary:**
-- Findings in scope: 3
-- Fixed: 3
+- Findings in scope: 4
+- Fixed: 4
 - Skipped: 0
 
-Verification ran in the main checkout (no worktree; edits and commits were made directly on `main`). `scripts/check.sh` exited 0 before each commit. Nothing was pushed.
+**Verification:** `scripts/check.sh` ran in the main checkout (no worktree: its gates need the repo environment) and exited 0 (full unit suite included). The IN-02 change was checked on its own before its commit. The IN-01, IN-03 and IN-04 changes were checked together in one run, then committed separately by file.
 
 ## Fixed Issues
 
-### WR-01: A squad name containing `#` passes declaration validation but breaks every run
+### IN-01: The squad-membership read warns spuriously on the first run (node squad not yet created)
 
-**Files modified:** `plugins/module_utils/lan_rules.py`, `tests/unit/test_lan_rules.py`
-**Commit:** bc35072
-**Applied fix:** `squad_tag` now accepts only `[\w.\-]+` after whitespace collapse (unicode letters allowed) and raises `ValueError` otherwise. The role pre-flight (`declaration_problems`), `normalize_squads` and both modules share it. Added a unit test for `#`, `:`, `"` and `/`.
+**Files modified:** `plugins/modules/remnawave_lan_squad_members.py`, `tests/unit/test_lan_squad_members.py`
+**Commit:** 2fca47e
+**Applied fix:** Node squads from `xvpn_node_squads` that are missing in the Panel now produce a distinct warning ("does not exist in the Panel yet ... check the name for a typo"). The misleading "no access to node X" warning is suppressed while any node squad is absent. Added `test_warning_node_squad_not_created_yet`.
 
-### WR-02: The pagination cursor is not URL-encoded
+### IN-02: The two-LAN-modes refusal is implemented three times
 
-**Files modified:** `plugins/modules/remnawave_lan_squad_members.py`, `tests/unit/fake_panel.py`, `tests/unit/test_lan_squad_members.py`
-**Commit:** 8177c28
-**Applied fix:** The cursor is passed through `quote(cursor, safe="")`. The fake Panel gained `users_cursor_prefix` (an opaque cursor containing `+/=&#`) and rejects a mismatched cursor, and a new test paginates with it.
+**Files modified:** `roles/node/tasks/main.yml`
+**Commit:** 01902e4
+**Applied fix:** Removed the `Node | refuse two LAN modes` assert from `main.yml` (necessity finding). `lan.yml` runs on every present run and includes `lan_squads.yml` whenever the flag is on, and that file asserts the same condition with the same message. The playbook's first play reaches the check through `tasks_from: lan`. The module copy stays as public API. No host change happens between the removed assert and `lan.yml`, so the refusal is not weakened. Status: fixed, requires human verification (code removal).
 
-### WR-03: The squads-mode module does not validate that ports and CIDRs satisfy the same rules as the role pre-flight
+### IN-03: Smaller code-quality items in the new library
+
+**Files modified:** `plugins/module_utils/lan_rules.py`, `tests/unit/test_lan_rules.py`, `plugins/modules/remnawave_lan_squad_members.py`
+**Commit:** 79ad160 (lan_rules), 2fca47e (the `nxt == cursor` removal, included in the IN-01 commit because both touch the same file)
+**Applied fix:** `declaration_problems` now validates `blocked` entries one by one and returns a problem that names the malformed entry in `xvpn_node_blocked_cidrs`. The redundant `nxt == cursor` clause is gone. Added `test_malformed_blocked_entry_is_named`.
+
+### IN-04: Squads mode in the module needs a non-empty `required_block_cidrs` and reports a misleading error otherwise
 
 **Files modified:** `plugins/modules/remnawave_config_profile.py`, `tests/unit/test_config_profile.py`
-**Commit:** 8989790
-**Applied fix:** In squads mode the module now runs `lan_rules.declaration_problems(lan_squads, required_block_cidrs, required_own_cidrs)` and fails on any problem (IPv6, public range, loopback, link-local, 0/8, own-only subnet). Added a test for rejected subnets. Two existing CR-01 tests (`domainStrategy`, `routeOnly`) passed `required_block_cidrs=[]`, which the new check now rejects earlier. They now use the default block list and still assert their original refusals.
-
-Status: fixed: requires human verification (validation logic: confirm that rejecting squads when `required_block_cidrs` is empty is the intended contract for direct module users).
+**Commit:** fd82728
+**Applied fix:** In squads mode, an empty `required_block_cidrs` or `required_own_cidrs` is refused up front with an explicit message, before `declaration_problems`. Fail-closed behaviour is kept. The `lan_squads` option doc now states the requirement. Added two tests: empty block list, and both lists empty. Both assert the old misleading message is gone.
 
 ---
 
