@@ -1018,6 +1018,14 @@ class LanSquadsTest(unittest.TestCase):
     def test_squads_need_own(self):
         self.refused(text="required_own_cidrs", required_own_cidrs=[])
 
+    def test_squads_need_block_cidrs_explicit_error(self):
+        res = self.refused(text="non-empty required_block_cidrs", required_block_cidrs=[])
+        self.assertNotIn("not inside a private or reserved range", res["msg"])
+
+    def test_squads_with_both_empty_report_the_requirement_first(self):
+        res = self.refused(text="non-empty required_block_cidrs", required_block_cidrs=[], required_own_cidrs=[])
+        self.assertNotIn("not inside a private or reserved range", res["msg"])
+
     # --- enforce refusals ---
 
     def test_own_block_not_first(self):

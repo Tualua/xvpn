@@ -124,7 +124,8 @@ options:
         the module works in squads mode, normalizes the map with the shared C(lan_rules) library, injects the user
         lists into the C(xvpn-lan:*) rules BEFORE the comparison (an unchanged membership never PATCHes) and refuses
         any profile whose squad rules, C(DIRECT-*) outbounds or plain C(DIRECT) outbound differ from the declaration.
-      - Mutually exclusive with a non-empty O(required_lan_cidrs); needs O(required_own_cidrs).
+      - Mutually exclusive with a non-empty O(required_lan_cidrs); needs a non-empty O(required_block_cidrs) and
+        O(required_own_cidrs) (an empty one is refused).
     type: dict
     default: {}
   lan_squad_users:
@@ -866,6 +867,12 @@ def main():
                 module.fail_json(
                     msg="xvpn_node_lan_cidrs and xvpn_node_lan_squads_enabled are mutually exclusive on one node: "
                     "use either the shared LAN set or the LAN squads"
+                )
+            if not p["required_block_cidrs"] or not p["required_own_cidrs"]:
+                module.fail_json(
+                    msg="lan_squads needs a non-empty required_block_cidrs and a non-empty required_own_cidrs: "
+                    "the squad subnets are checked against the blocked ranges and the own addresses of the node "
+                    "must be blocked before any LAN access is declared"
                 )
             # The same rules as the role pre-flight: the module is public API and must not trust its caller
             # (IPv6, public ranges, loopback, link-local and cloud metadata must never become a squad subnet).
