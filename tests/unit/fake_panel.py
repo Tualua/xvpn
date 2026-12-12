@@ -67,6 +67,7 @@ class FakePanel(object):
         self.users_page_size = None
         self.users_cursor_param = "cursor"
         self.users_break = None  # "repeat_cursor" | "no_cursor"
+        self.users_cursor_prefix = ""  # opaque cursor text before the id, e.g. "a+b/=&#" (must be URL-encoded)
         self.panel_version = "3.4.11"
         self._errors = []
         self.hang = False
@@ -159,12 +160,17 @@ class FakePanel(object):
         size = int(query.get("size", ["250"])[0])
         if self.users_page_size:
             size = min(size, self.users_page_size)
-        after = int(query[self.users_cursor_param][0]) if self.users_cursor_param in query else -1
+        after = -1
+        if self.users_cursor_param in query:
+            raw_cursor = query[self.users_cursor_param][0]
+            if not raw_cursor.startswith(self.users_cursor_prefix):
+                return 400, {"message": "bad cursor %r" % raw_cursor}
+            after = int(raw_cursor[len(self.users_cursor_prefix):])
         ordered = sorted(self.users, key=lambda u: u["id"] if isinstance(u["id"], int) else 0)
         rest = [u for u in ordered if (u["id"] if isinstance(u["id"], int) else 0) > after]
         page = rest[:size]
         more = len(rest) > size
-        cursor = str(page[-1]["id"]) if page and more else None
+        cursor = self.users_cursor_prefix + str(page[-1]["id"]) if page and more else None
         if self.users_break == "repeat_cursor":
             more, cursor = True, "1"
         elif self.users_break == "no_cursor":

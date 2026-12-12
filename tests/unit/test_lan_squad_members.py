@@ -100,6 +100,17 @@ class LanSquadMembersTest(unittest.TestCase):
         self.assertEqual(len(res["squad_users"]["lan-a"]), 1250)
         self.assertEqual(res["squad_users"]["lan-a"][:3], ["1", "3", "5"])
 
+    def test_pagination_cursor_is_url_encoded(self):
+        with FakePanel() as fake:
+            a = fake.seed_squad("lan-a")
+            for i in range(1, 6):
+                fake.seed_user(i, "u%d" % i, squad_uuids=[a["uuid"]])
+            fake.users_page_size = 2
+            fake.users_cursor_prefix = "a+b/=&#"
+            res = run_module(self.args(fake))
+        self.assertFalse(res.get("failed"), res)
+        self.assertEqual(res["squad_users"]["lan-a"], ["1", "2", "3", "4", "5"])
+
     def test_repeated_cursor_fails(self):
         with FakePanel() as fake:
             self.basic(fake)

@@ -88,6 +88,7 @@ report:
 import math
 
 from ansible.module_utils.basic import AnsibleModule
+from ansible.module_utils.six.moves.urllib.parse import quote
 from ansible_collections.xvpn.remnawave.plugins.module_utils.lan_rules import (
     MEMBER_CEILING,
     declaration_warnings,
@@ -123,7 +124,7 @@ def read_users(module, client):
             )
         path = "/api/users/stream?size=%d" % PAGE_SIZE
         if cursor is not None:
-            path += "&%s=%s" % (USERS_STREAM_CURSOR_PARAM, cursor)
+            path += "&%s=%s" % (USERS_STREAM_CURSOR_PARAM, quote(cursor, safe=""))
         data = client.get(path) or {}
         for user in data.get("users") or []:
             uid = user.get("id") if isinstance(user, dict) else None
