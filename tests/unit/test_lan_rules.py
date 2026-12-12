@@ -185,6 +185,12 @@ class DeclarationTest(unittest.TestCase):
         got = problems({"lan-a": ["10.77.0.0/31"]}, own=["10.77.0.0/31"])
         self.assertEqual(len(got), 1)
 
+    def test_malformed_blocked_entry_is_named(self):
+        got = lr.declaration_problems({"lan-a": ["10.77.0.0/24"]}, ["10.0.0.0/8", "bogus"], OWN)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("xvpn_node_blocked_cidrs", got[0])
+        self.assertIn("bogus", got[0])
+
     def test_individual_rejections(self):
         cases = {
             "8.8.8.0/24": "is not inside a private or reserved range of xvpn_node_blocked_cidrs",

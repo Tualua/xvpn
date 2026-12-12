@@ -298,7 +298,15 @@ def declaration_problems(raw_map, blocked, own):
     """Problems of the RAW xvpn_lan_squads map, each starting with xvpn_lan_squads.<squad>: (D-07)."""
     if not isinstance(raw_map, dict) or not raw_map:
         return ["xvpn_lan_squads must be a non-empty map of squad name to a list of subnets, got %r" % (raw_map,)]
-    blocked_nets = [ipaddress.ip_network(str(b).strip(), strict=False) for b in blocked]
+    blocked_nets = []
+    blocked_problems = []
+    for b in blocked:
+        try:
+            blocked_nets.append(ipaddress.ip_network(str(b).strip(), strict=False))
+        except ValueError:
+            blocked_problems.append("xvpn_node_blocked_cidrs: %r is not a network CIDR" % (b,))
+    if blocked_problems:
+        return blocked_problems
     own_by_version = {4: _collapsed(own, 4), 6: _collapsed(own, 6)}
     problems = []
     tags = {}
