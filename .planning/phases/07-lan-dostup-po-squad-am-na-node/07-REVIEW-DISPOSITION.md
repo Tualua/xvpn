@@ -5,30 +5,44 @@ titles: json
 findings:
   - id: WR-01
     severity: warning
-    disposition: open
-    title: "Имя squad с `#` проходит pre-flight роли, но ломает каждый запуск модуля (fail-closed, но поздно)"
+    disposition: fixed
+    title: "A squad name containing `#` passes declaration validation but breaks every run"
   - id: WR-02
     severity: warning
-    disposition: open
-    title: "Курсор пагинации users/stream не URL-кодируется"
+    disposition: fixed
+    title: "The pagination cursor is not URL-encoded"
   - id: WR-03
     severity: warning
     disposition: open
-    title: "Модуль remnawave_config_profile в squads-режиме не повторяет проверки CIDR/портов из pre-flight роли"
+    title: "The squads-mode module does not validate that ports and CIDRs satisfy the same rules as the role pre-flight"
   - id: IN-01
     severity: info
     disposition: open
-    title: "Ложное предупреждение на первом запуске, пока node-squad ещё не создан"
+    title: "The squad-membership read warns spuriously on the first run (node squad not yet created)"
   - id: IN-02
     severity: info
     disposition: open
-    title: "Отказ от двух LAN-режимов реализован трижды"
+    title: "The two-LAN-modes refusal is implemented three times"
   - id: IN-03
     severity: info
     disposition: open
-    title: "Мелкие замечания по качеству в lan_rules.py и remnawave_lan_squad_members.py"
+    title: "Smaller code-quality items in the new library"
+open: 4
+total: 6
+recorded: 2026-12-12T08:49:48.918Z
 ---
 
-# Phase 07 — Review disposition
+# Phase 07: Code Review Disposition
 
-Ledger for `07-REVIEW.md` (0 critical, 3 warning, 3 info). Every finding starts `open`; `/gsd:code-review 07 --fix` or a follow-up plan updates the rows.
+| Finding | Severity | Disposition | Source |
+|---------|----------|-------------|--------|
+| WR-01 | warning | fixed | 07-REVIEW-FIX.md |
+| WR-02 | warning | fixed | 07-REVIEW-FIX.md |
+| WR-03 | warning | open | - |
+| IN-01 | info | open | - |
+| IN-02 | info | open | - |
+| IN-03 | info | open | - |
+
+Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
+Set `deferred` by hand and put the reason in the Source cell; both are preserved. A `|` in the reason is kept as prose and escaped on the next run.
+Re-running the gate keeps every row it can. A row the current review no longer reports is kept and its Source cell flagged, so a finding does not leave this record silently. ONE exception: when a finding id is REUSED by a different finding, the earlier decision cannot keep a row — the id is taken — and it is dropped. A RECORDED decision (anything but `open`) is named on the console when that happens; a row still at `open` is replaced silently, because `open` records no decision to lose.
