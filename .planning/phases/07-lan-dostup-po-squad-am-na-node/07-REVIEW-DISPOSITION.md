@@ -3,6 +3,22 @@ phase: 07
 review: 07-REVIEW.md
 titles: json
 findings:
+  - id: IN-01
+    severity: info
+    disposition: fixed
+    title: "The squad-membership read warns spuriously on the first run (node squad not yet created)"
+  - id: IN-02
+    severity: info
+    disposition: fixed
+    title: "The two-LAN-modes refusal is implemented three times"
+  - id: IN-03
+    severity: info
+    disposition: fixed
+    title: "Smaller code-quality items in the new library"
+  - id: IN-04
+    severity: info
+    disposition: fixed
+    title: "Squads mode in the module needs a non-empty `required_block_cidrs` and reports a misleading error otherwise"
   - id: WR-01
     severity: warning
     disposition: fixed
@@ -15,33 +31,22 @@ findings:
     severity: warning
     disposition: fixed
     title: "The squads-mode module does not validate that ports and CIDRs satisfy the same rules as the role pre-flight"
-  - id: IN-01
-    severity: info
-    disposition: open
-    title: "The squad-membership read warns spuriously on the first run (node squad not yet created)"
-  - id: IN-02
-    severity: info
-    disposition: open
-    title: "The two-LAN-modes refusal is implemented three times"
-  - id: IN-03
-    severity: info
-    disposition: open
-    title: "Smaller code-quality items in the new library"
-open: 3
-total: 6
-recorded: 2026-12-12T08:49:57.842Z
+open: 0
+total: 7
+recorded: 2026-12-12T13:57:50.350Z
 ---
 
 # Phase 07: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| WR-01 | warning | fixed | 07-REVIEW-FIX.md |
-| WR-02 | warning | fixed | 07-REVIEW-FIX.md |
-| WR-03 | warning | fixed | 07-REVIEW-FIX.md |
-| IN-01 | info | open | - |
-| IN-02 | info | open | - |
-| IN-03 | info | open | - |
+| IN-01 | info | fixed | 07-REVIEW-FIX.md |
+| IN-02 | info | fixed | 07-REVIEW-FIX.md |
+| IN-03 | info | fixed | 07-REVIEW-FIX.md |
+| IN-04 | info | fixed | 07-REVIEW-FIX.md |
+| WR-01 | warning | fixed | 07-REVIEW-FIX.md (not in the current review) |
+| WR-02 | warning | fixed | 07-REVIEW-FIX.md (not in the current review) |
+| WR-03 | warning | fixed | 07-REVIEW-FIX.md (not in the current review) |
 
 Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
 Set `deferred` by hand and put the reason in the Source cell; both are preserved. A `|` in the reason is kept as prose and escaped on the next run.
