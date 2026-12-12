@@ -13,7 +13,7 @@ findings:
     title: "The pagination cursor is not URL-encoded"
   - id: WR-03
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "The squads-mode module does not validate that ports and CIDRs satisfy the same rules as the role pre-flight"
   - id: IN-01
     severity: info
@@ -27,9 +27,9 @@ findings:
     severity: info
     disposition: open
     title: "Smaller code-quality items in the new library"
-open: 4
+open: 3
 total: 6
-recorded: 2026-12-12T08:49:48.918Z
+recorded: 2026-12-12T08:49:57.842Z
 ---
 
 # Phase 07: Code Review Disposition
@@ -38,7 +38,7 @@ recorded: 2026-12-12T08:49:48.918Z
 |---------|----------|-------------|--------|
 | WR-01 | warning | fixed | 07-REVIEW-FIX.md |
 | WR-02 | warning | fixed | 07-REVIEW-FIX.md |
-| WR-03 | warning | open | - |
+| WR-03 | warning | fixed | 07-REVIEW-FIX.md |
 | IN-01 | info | open | - |
 | IN-02 | info | open | - |
 | IN-03 | info | open | - |
