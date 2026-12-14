@@ -5,11 +5,11 @@ milestone_name: LAN-доступ по группам и синхронизаци
 current_phase: 8
 current_phase_name: Ядро синхронизации с AD
 status: planning
-stopped_at: Phase 07 complete, ready to plan Phase 8
-last_updated: "2026-12-11T14:03:25.951Z"
+stopped_at: Phase 8 context gathered
+last_updated: "2026-12-14T12:56:13.506Z"
 last_activity: 2026-12-11
 last_activity_desc: Phase 07 complete, transitioned to Phase 8
-state_head: 7a66cdffb76a69531299b07535ba8c6594f8a8de
+state_head: 95ffd0c85192510383a90353a88463da292b9c19
 progress:
   total_phases: 4
   completed_phases: 2
@@ -316,9 +316,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T13:47:34.511Z
-Stopped at: Phase 7 complete, ready to plan Phase 8
-Resume file: None
+Last session: 2026-12-14T12:56:13.067Z
+Stopped at: Phase 8 context gathered
+Resume file: .planning/phases/08-yadro-sinhronizatsii-s-ad/08-CONTEXT.md
 
 ## Operator Next Steps
 
