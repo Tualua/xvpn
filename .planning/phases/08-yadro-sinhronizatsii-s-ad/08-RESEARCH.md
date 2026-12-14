@@ -517,19 +517,25 @@ sAMAccountName/DN/описание могут содержать управля�
 | A9 | `DELETE /api/users/{id}` и actions возвращают разбираемый JSON, форма ответа не критична | Panel API | Нужна минимальная проверка кода 200; подтвердить на VM |
 | A10 | Имена Panel-ошибок для `ALREADY_*` не нужны (проверяем статус до вызова) | F2 | Нет |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **D-08 и истёкший `accountExpires` у существующего активного пользователя.**
    - What we know: Panel отклоняет `PATCH expireAt` в прошлом (F3); `POST` не проверяет; EXPIRED+будущая дата -> ACTIVE (F4).
    - What's unclear: CONTEXT говорит «только `expireAt`», но выставить прошлую дату нельзя.
    - Recommendation: однократный зажим `now + 60 s` (правило E3), в отчёте `expire_clamped`; альтернатива — трактовать истёкшую учётку как «disable без `off=`-удаления» (не рекомендуется, расходится с D-08). Нужно подтверждение.
+   - **RESOLVED:** зажим `now + 60 s` с отметкой `expire_clamped` — 08-CONTEXT D-17; реализуется в 08-03 (Task 3, правило E3).
 2. **Переименование в AD: немедленное удаление старой записи или отсрочка.**
    - What we know: CONTEXT фиксирует «удаление + создание»; две живые записи с одним GUID недопустимы.
    - Recommendation: удалять старую запись в том же прогоне перед созданием новой (действие `rename`); новая ссылка подписки — задокументированное следствие.
+   - **RESOLVED:** удаление в том же прогоне (действие `rename`) — 08-CONTEXT D-18; реализуется в 08-03 (Task 2) и исполнителем 08-06.
 3. **Неразрешимый DN участника группы (нет прав/не существует): abort или warning.** Рекомендация — abort (fail closed, как D-03), с исключением foreignSecurityPrincipal.
+   - **RESOLVED:** abort до записей, foreignSecurityPrincipal пропускается с warning — 08-CONTEXT D-19; реализуется в 08-02.
 4. **Сетевой путь контейнера к Panel (Phase 9):** `RemnawaveClient` запрещает plain http к не-loopback. Клиент sync повторяет правило; если контейнер достаёт Panel через иной адрес, нужен https или `Network=host`. Решение Phase 9, но ключ `panel.url` и правило проверки задаются здесь.
+   - **DEFERRED to Phase 9** (владелец — Phase 9, развёртывание sync-контейнера): выбор сетевого пути контейнера к Panel. В Phase 8 закрыта только своя часть: ключ `panel.url` и отказ от plain http к не-loopback — 08-01 (`config.py`, `panel.PanelClient`).
 5. **Строгий paged-control на Samba (A1):** подтвердить в e2e Phase 9 до закрытия SAFE-01 на VM-тире.
+   - **DEFERRED to Phase 9** (владелец — e2e на VM-тире Phase 9). В Phase 8 строгая проверка финального cookie реализуется и покрывается фейками в 08-02; подтверждение на живой Samba — Phase 9.
 6. **Точные имена ключей конфига и формат отчёта** (discretion): предлагается схема `ldap{uri,ca_file,bind_dn,bind_password_file,base_dn,user_search_base,page_size,timeout}`, `panel{url,token_file,timeout}`, `vpn_groups{DN:[squad]}`, `squad_groups{DN:[squad]}`, `delete_after_days`, `apply`; `--json`: `counters{created,disabled,enabled,deleted,squads_changed,profiles_patched,conflicts,errors}`, `actions[]`, `conflicts[]`, `warnings[]`. Коды выхода: 0 успех/dry-run, 2 конфиг, 3 abort чтения AD/Panel (до записей), 4 ошибки записи (частичный прогон), 1 непредвиденное.
+   - **RESOLVED:** имена ключей конфига зафиксированы в 08-01 (раздел «Decisions taken in this plan», плоские атрибуты `SyncConfig`), формат отчёта `--json` и коды выхода — в 08-07 (`cli.py`, `report.py`).
 
 ## Рекомендуемая нарезка на планы (для планировщика)
 

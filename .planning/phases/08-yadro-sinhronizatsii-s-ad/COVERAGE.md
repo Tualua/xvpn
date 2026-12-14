@@ -50,3 +50,9 @@
 | referral chasing / multi-domain forest | OPT-OUT | not needed yet: v1.1 supports one domain; referrals are off (OPT_REFERRALS=0), referral entries are counted and reported as a warning |
 | primaryGroupID membership | OPT-OUT | not needed: VPN groups must be ordinary groups (documented limitation, PITFALLS 16; docs in Phase 9) |
 | any LDAP write (add/modify/delete) | OPT-OUT | explicitly out of scope: one-way sync (REQUIREMENTS Out of Scope) |
+
+## Requirement split recorded for this phase
+
+| requirement | Phase 8 delivers | split to |
+|---|---|---|
+| SAFE-01 "шлют оповещение" (ROADMAP Phase 8 SC4) | alert channel = exit code 3 + one stderr line naming the stage and reason + `--json` object with `exit_class: "abort"` (08-06 RunResult, 08-07 cli/report) | webhook delivery to the existing `notify` = ADOP-03, Phase 9 (D-10) |
