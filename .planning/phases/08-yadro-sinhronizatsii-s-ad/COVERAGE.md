@@ -55,4 +55,4 @@
 
 | requirement | Phase 8 delivers | split to |
 |---|---|---|
-| SAFE-01 "шлют оповещение" (ROADMAP Phase 8 SC4) | alert channel = exit code 3 + one stderr line naming the stage and reason + `--json` object with `exit_class: "abort"` (08-06 RunResult, 08-07 cli/report) | webhook delivery to the existing `notify` = ADOP-03, Phase 9 (D-10) |
+| SAFE-01 "шлют оповещение" (ROADMAP Phase 8 SC4) | alert channel = exit code 3 + one stderr line naming the stage and reason + `--json` object with `exit_class: "abort"` (08-06 runner raises SyncAbort before any write, 08-07 cli/report `render_abort`) | webhook delivery to the existing `notify` = ADOP-03, Phase 9 (D-10) |
