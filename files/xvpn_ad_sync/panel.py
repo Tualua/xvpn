@@ -90,6 +90,13 @@ def parse_user(raw):
     )
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect: urllib would copy the Bearer token to the Location host (T-08-20)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class PanelClient(object):
     def __init__(self, url, token, timeout=30, ca_file=None, sleep=time.sleep):
         self.url = url.rstrip("/")
@@ -104,6 +111,10 @@ class PanelClient(object):
         self._context = None
         if parsed.scheme == "https":
             self._context = ssl.create_default_context(cafile=ca_file)
+        handlers = [_NoRedirect()]
+        if self._context is not None:
+            handlers.append(urllib.request.HTTPSHandler(context=self._context))
+        self._opener = urllib.request.build_opener(*handlers)
 
     def _headers(self):
         return {
@@ -118,7 +129,7 @@ class PanelClient(object):
         data = None if body is None else json.dumps(body).encode("utf-8")
         request = urllib.request.Request(self.url + path, data=data, method=method, headers=self._headers())
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout, context=self._context) as resp:
+            with self._opener.open(request, timeout=self.timeout) as resp:
                 return resp.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
             code, message, retry_after = None, None, None
