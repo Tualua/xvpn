@@ -49,6 +49,7 @@
 - ✓ Пользователь без LAN-squad'а получает только интернет (deny по умолчанию, sentinel `xvpn:noone` для пустых squad'ов) — v1.1 (Phase 7)
 - ✓ Режим `xvpn_node_lan_cidrs` сохранён и взаимоисключающ с режимом по squad'ам; v1.0-inventory даёт changed=0 на VM-тире — v1.1 (Phase 7)
 - ✓ Ручное членство в Panel работает без AD: изменение состава применяется следующим прогоном одним рестартом Xray; отчёт о членстве на контроллере (0600) — v1.1 (Phase 7)
+- ✓ Ядро синхронизации AD → Panel (создание, точное членство в squad'ах, disable/отложенное удаление/возврат, защиты от потери данных) доказано на фейковых LDAP и Panel; Panel-клиент не следует редиректам — v1.1 (Phase 8; развёртывание таймером — Phase 9)
 
 ### Active
 
@@ -121,6 +122,7 @@
 | Правила squad'ов вычисляет одна функция `lan_rules.build_squad_blocks`: её зовут и шаблон роли (фильтр `node_lan_squads_blocks`), и модуль `remnawave_config_profile` (`enforce_lan_squads`); будущая синхронизация AD использует её же | Шаблон и модуль не расходятся; override не может ослабить own BLOCK, squad-правила, IPIfNonMatch/routeOnly | ✓ Good — Phase 7 |
 | UDP подчиняется той же декларации портов, что и TCP (finalRules без `network`) | Xray пишет BLOCK-строку и для UDP, негативы классифицируются по логу ноды | ✓ Good — Phase 7 (07-14) |
 | 1000 участников в squad: PATCH принят, разрыв потока 1,6–1,8 с при бюджете 10 с, профиль ~16 КБ | Измерение каждого прогона squads-vm (07-09) на трёх ОС | ✓ Good — Phase 7 |
+| Panel-клиент синхронизации не следует HTTP-редиректам (`_NoRedirect`), любой 3xx — `PanelError` без повтора | urllib копировал `Authorization: Bearer` на хост из `Location` (CR-01) | ✓ Good — Phase 8 (08-08) |
 
 ## Evolution
 
@@ -140,4 +142,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-11 after Phase 7*
+*Last updated: 2026-12-15 after Phase 8*

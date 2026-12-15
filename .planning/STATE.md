@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-11)
+See: .planning/PROJECT.md (updated 2026-12-15)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** Phase 08 — Ядро синхронизации с AD
+**Current focus:** Phase 9 — Развёртывание синхронизации, интеграция и документация
 
 ## Current Position
 
@@ -282,6 +282,7 @@ None yet.
 - [Phase 4] 04-SECURITY.md: 22/22 threats closed (ASVS L1); the auditor observation (DNS path in an override on a node without LAN DNS) is closed by quick task 261130-fwi.
 - [Phase 7] Closed 2026-12-11: VERIFICATION passed 5/5 (squads-vm 48781612563 on alma10/rocky10/oracle10, node-vm 48781620283), SECURITY 45/45 closed, threats_open 0 (2 accepted risks); review disposition: WR-01..03 and IN-01..03 open — resolve before v1.1 publication.
 - [Phase 1] IN-03 skipped (01-REVIEW-DISPOSITION.md): getenforce gate runs before libselinux-utils is installed; role fails with a clear message instead of installing it.
+- [Phase 8] Closed 2026-12-15: VERIFICATION passed 6/6 (CR-01 redirect gap closed by 08-08); SECURITY.md missing (/gsd-secure-phase 08 not run). Review disposition open 9: incremental WR-01 (env http_proxy receives the Bearer token for http loopback targets; fix: `ProxyHandler({})`) — fix before Phase 9 puts the token on a timer; WR-02, WR-03, IN-01, IN-02 and R1-WR-01/02, R1-IN-01/02 open.
 
 ### Quick Tasks Completed
 
