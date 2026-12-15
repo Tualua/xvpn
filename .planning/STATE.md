@@ -6,10 +6,10 @@ current_phase: 08
 current_phase_name: Ядро синхронизации с AD
 status: executing
 stopped_at: Phase 8 context gathered
-last_updated: "2026-12-15T03:05:28.956Z"
-last_activity: 2026-12-11
-last_activity_desc: Phase 07 complete, transitioned to Phase 8
-state_head: 6308242e104cb73ffe965f755e74ca794d0ac046
+last_updated: "2026-12-15T07:11:25.293Z"
+last_activity: 2026-12-15
+last_activity_desc: Phase 08 execution started
+state_head: 25221f161dff99759598e7d6ec27fd1c2433e9aa
 progress:
   total_phases: 4
   completed_phases: 2
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-11)
 
 **Core value:** Из inventory одной командой получается рабочая, защищённая и идемпотентная инсталляция Remnawave на RHEL 10 с SELinux enforcing: Panel за прокси с защищённым входом, ноды авто-регистрируются через API, Reality self-steal.
-**Current focus:** Phase 8 — Ядро синхронизации с AD
+**Current focus:** Phase 08 — Ядро синхронизации с AD
 
 ## Current Position
 
-Phase: 08 (Ядро синхронизации с AD) — READY TO EXECUTE
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-11 — Phase 07 complete, transitioned to Phase 8
+Phase: 08 (Ядро синхронизации с AD) — EXECUTING
+Plan: 1 of 7
+Status: Executing Phase 08
+Last activity: 2026-12-15 — Phase 08 execution started
 
 Progress: [█████░░░░░] 50% (v1.1)
 
