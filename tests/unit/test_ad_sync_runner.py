@@ -436,5 +436,121 @@ class RenameExecutorTest(Env):
                 self.assertEqual(res.exit_class, "ok")
 
 
+class AbortTest(Env):
+    """Every incomplete read or invalid Panel precondition stops the run before the first write (SAFE-01)."""
+
+    def arm(self, fake):
+        """A Panel in which a run that went on would disable a leaver and create a user."""
+        self.panel(fake)
+        owned(fake, 1, "leave_one", 1, squads=[self.vpn["uuid"]])
+
+    def tree(self, members=("i.ivanov",), extra=None):
+        tree = {udn("i.ivanov"): user_entry("i.ivanov", guid(2)), udn("leave.one"): user_entry("leave.one", guid(1))}
+        tree[VPN_DN] = group_entry([udn(m) for m in members])
+        tree[HQ_DN] = group_entry([])
+        tree[LAB_DN] = group_entry([])
+        tree.update(extra or {})
+        return tree
+
+    def ldap(self, fake, tree, **switches):
+        module = FakeLdapModule(tree, **switches)
+        src = directory.LdapDirectory(self.cfg(fake), "pw", ldap_module=module, control_class=FakeControl)
+        src.connect()
+        return src, module
+
+    def aborts(self, fake, source, stage, cfg=None):
+        with self.assertRaises(SyncAbort) as ctx:
+            self.go(fake, source, cfg=cfg)
+        self.assertEqual(ctx.exception.stage, stage)
+        self.assertEqual(writes(fake), [])
+        return ctx.exception
+
+    def test_abort_ldap_error(self):
+        with FakePanel() as fake:
+            self.arm(fake)
+            src, module = self.ldap(fake, self.tree())
+
+            def down(*args, **kwargs):
+                raise module.SERVER_DOWN({"desc": "Can't contact LDAP server"})
+
+            module.conn.search_ext = down
+            self.aborts(fake, src, "ad")
+            self.aborts(fake, self.ad([("i.ivanov", 2)], vpn=["i.ivanov"], abort_users=True), "ad")
+
+    def test_abort_missing_paged_control(self):
+        with FakePanel() as fake:
+            self.arm(fake)
+            src, _ = self.ldap(fake, self.tree(), drop_control_from=1)
+            self.aborts(fake, src, "ad")
+
+    def test_abort_sizelimit(self):
+        with FakePanel() as fake:
+            self.arm(fake)
+            src, _ = self.ldap(fake, self.tree(), sizelimit=True)
+            self.aborts(fake, src, "ad")
+
+    def test_abort_empty_vpn_group(self):
+        with FakePanel() as fake:
+            self.arm(fake)
+            src, _ = self.ldap(fake, self.tree(members=()))
+            self.aborts(fake, src, "ad")
+
+    def test_abort_unreadable_member(self):
+        with FakePanel() as fake:
+            self.arm(fake)
+            hidden = "CN=Hidden,OU=Users," + BASE
+            tree = self.tree(extra={hidden: {"objectclass": [b"top", b"person"]}})
+            tree[VPN_DN] = group_entry([udn("i.ivanov"), hidden])
+            src, _ = self.ldap(fake, tree, unreadable=[hidden])
+            self.aborts(fake, src, "ad")
+
+    def test_abort_missing_group_dn(self):
+        with FakePanel() as fake:
+            self.arm(fake)
+            ad = self.ad([("i.ivanov", 2)], vpn=["i.ivanov"], missing_groups=[HQ_DN])
+            self.aborts(fake, ad, "ad")
+
+    def test_abort_unknown_squad(self):
+        with FakePanel() as fake:
+            self.arm(fake)
+            ad = self.ad([("i.ivanov", 2)], vpn=["i.ivanov"])
+            exc = self.aborts(fake, ad, "panel", cfg=self.cfg(fake, vpn_squads=("vpn-nope",)))
+            self.assertIn("vpn-nope", exc.message)
+            self.assertIn("never creates squads", exc.message)
+
+    def test_abort_base_squad_without_inbounds(self):
+        with FakePanel() as fake:
+            self.vpn = fake.seed_squad("vpn-all")
+            fake.seed_squad("lan-hq")
+            fake.seed_squad("lan-lab")
+            owned(fake, 1, "leave_one", 1)
+            ad = self.ad([("i.ivanov", 2)], vpn=["i.ivanov"])
+            exc = self.aborts(fake, ad, "panel")
+            self.assertIn("vpn-all", exc.message)
+
+    def test_abort_contract(self):
+        with FakePanel() as fake:
+            self.arm(fake)
+            fake.seed_user(None, "broken_user")
+            ad = self.ad([("i.ivanov", 2)], vpn=["i.ivanov"])
+            self.aborts(fake, ad, "panel")
+
+    def test_lan_squad_without_inbounds_ok(self):
+        with FakePanel() as fake:
+            self.arm(fake)
+            self.assertEqual(self.hq["inbounds"], [])
+            ad = self.ad([("i.ivanov", 2)], vpn=["i.ivanov"], hq=["i.ivanov"])
+            res = self.go(fake, ad, apply=False)
+            self.assertEqual(res.exit_class, "ok")
+            self.assertIn("create", [a.kind for a in res.plan.actions])
+
+    def test_abort_wrapper_does_not_swallow(self):
+        with FakePanel() as fake:
+            self.arm(fake)
+            src, _ = self.ldap(fake, self.tree(), sizelimit=True)
+            with self.assertRaises(SyncAbort):
+                self.go(fake, src, apply=True)
+
+
 if __name__ == "__main__":
     unittest.main()
