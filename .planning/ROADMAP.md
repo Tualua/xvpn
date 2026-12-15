@@ -184,6 +184,7 @@ Plans:
   5. Документация en и ru описывает режим по squad'ам, синхронизацию с AD, порядок миграции с `xvpn_node_lan_cidrs` и ограничения: пересекающиеся подсети площадок при глобальной карте, перезапуск Xray при изменении состава, DNS не разделяется по squad'ам, отключённый пользователь не может подключиться заново, но открытая сессия живёт до обрыва, потолок 1000 пользователей (ADOP-07)
 **Plans**: TBD
 **Research flag**: YES — rootless `.build` + oneshot + timer под SELinux enforcing, LDAPS к AD и loopback к Panel без AVC, `microdnf` в пиненном Rocky minimal
+**Hard gate (из Phase 8, допущение A1)**: первый e2e на живом Samba AD DC проверяет, что paged-control приходит в каждом ответе, включая последнюю страницу с пустым cookie, до того как включается любой таймер с `apply: true` (строгий paging из 08-02 иначе прерывает каждый прогон); там же проверяются hostname-check при TLS и `OPT_X_TLS_PROTOCOL_MIN`
 
 ## Progress
 
