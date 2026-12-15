@@ -7,6 +7,7 @@ import sys
 import threading
 import traceback
 import unittest
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
@@ -302,6 +303,35 @@ class RedirectTest(unittest.TestCase):
         text = str(ctx.exception) + repr(ctx.exception)
         self.assertNotIn(token, text)
         self.assertNotIn(target, text)
+
+    def test_redirect_codes_and_methods_not_followed(self):
+        token = "redir-" + secrets.token_hex(8)
+        for code in (301, 302, 303, 307, 308):
+            for method in ("GET", "POST", "PATCH"):
+                with self.subTest(code=code, method=method):
+                    body = None if method == "GET" else {"k": "v"}
+                    with _recording_server(200) as sink:
+                        with _recording_server(code, sink.url + "/api/users") as origin:
+                            client = PanelClient(origin.url, token, sleep=lambda s: None)
+                            with self.assertRaises(PanelError) as ctx:
+                                client._request(method, "/api/users", body)
+                    self.assertEqual(ctx.exception.status, code)
+                    self.assertEqual(sink.requests, [])
+                    self.assertEqual(len(origin.requests), 1)
+
+    def test_https_opener_carries_context(self):
+        client = PanelClient("https://panel.example.test", "t")
+        handlers = client._opener.handlers
+        https = [h for h in handlers if isinstance(h, urllib.request.HTTPSHandler)]
+        self.assertEqual(len(https), 1)
+        self.assertIs(https[0]._context, client._context)
+        redirects = [h for h in handlers if isinstance(h, urllib.request.HTTPRedirectHandler)]
+        self.assertEqual(len(redirects), 1)
+        self.assertIsInstance(redirects[0], panel_mod._NoRedirect)
+        plain = PanelClient("http://127.0.0.1:3000", "t")
+        redirects = [h for h in plain._opener.handlers if isinstance(h, urllib.request.HTTPRedirectHandler)]
+        self.assertEqual(len(redirects), 1)
+        self.assertIsInstance(redirects[0], panel_mod._NoRedirect)
 
 
 if __name__ == "__main__":
