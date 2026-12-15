@@ -6,10 +6,10 @@ current_phase: 08
 current_phase_name: Ядро синхронизации с AD
 status: executing
 stopped_at: Phase 8 context gathered
-last_updated: "2026-12-15T08:46:31.885Z"
+last_updated: "2026-12-15T10:18:09.657Z"
 last_activity: 2026-12-15
 last_activity_desc: Phase 08 execution started
-state_head: 5782a7cd234c9ea7f3f131f8b0c654da700229a0
+state_head: 0f677c707ea8ebea00b2780299b5133bd63463a8
 progress:
   total_phases: 4
   completed_phases: 2
@@ -305,6 +305,7 @@ None yet.
 | 19 | gitleaks project rules also match vault_xvpn_* keys (security audit note) | 2026-12-05 | 8f749db | — |
 | 261206-fbp | CI failure diagnostics for VM tiers (journal/ss/firewall/AVC artifact on failure; 8443 negative context) | 2026-12-06 | 75b6a75 | [261206-fbp-ci-failure-diagnostics-for-vm-tiers-node](./quick/261206-fbp-ci-failure-diagnostics-for-vm-tiers-node/) |
 | 261206-klq | LAN-02: exact squad membership (remove node inbound from squads dropped from xvpn_node_squads) | 2026-12-06 | db8e156 | [261206-klq-lan-02-squad-narrowing-remove-node-inbou](./quick/261206-klq-lan-02-squad-narrowing-remove-node-inbou/) |
+| 22 | Renumber 08-08 threat row T-08-20 -> T-08-50 | 2026-12-15 | 0f677c7 | — |
 
 ## Deferred Items
 
