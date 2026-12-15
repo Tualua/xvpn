@@ -1,9 +1,13 @@
 # Copyright (c) xvpn.remnawave contributors
 # GNU General Public License v3.0+ (see LICENSE or https://www.gnu.org/licenses/gpl-3.0.txt)
+import contextlib
 import pathlib
+import secrets
 import sys
+import threading
 import traceback
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -17,6 +21,48 @@ from xvpn_ad_sync.panel import PanelClient, PanelContractError, PanelError  # no
 PAST = "2001-01-01T00:00:00.000Z"
 FUTURE = "2099-06-01T00:00:00.000Z"
 TOKEN = "canary-" + "token-xyz"
+
+
+class _Rec(object):
+    def __init__(self):
+        self.url = None
+        self.requests = []
+
+
+@contextlib.contextmanager
+def _recording_server(status, location=None):
+    rec = _Rec()
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            if length:
+                self.rfile.read(length)
+            rec.requests.append((self.command, self.path, self.headers.get("Authorization")))
+            body = b'{"response": {}}'
+            self.send_response(status)
+            if location is not None:
+                self.send_header("Location", location)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_GET = do_POST = do_PATCH = do_DELETE = _answer
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    rec.url = "http://127.0.0.1:%d" % server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield rec
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5)
 
 
 class LifecycleTest(unittest.TestCase):
@@ -239,6 +285,23 @@ class HardeningTest(unittest.TestCase):
         with self.assertRaises(SyncAbort) as ctx:
             PanelClient("http://10.0.0.5:3000", "t")
         self.assertEqual(ctx.exception.stage, "config")
+
+
+class RedirectTest(unittest.TestCase):
+    def test_redirect_not_followed(self):
+        token = "redir-" + secrets.token_hex(8)
+        with _recording_server(200) as sink:
+            target = sink.url + "/api/internal-squads"
+            with _recording_server(302, target) as origin:
+                with self.assertRaises(PanelError) as ctx:
+                    PanelClient(origin.url, token, sleep=lambda s: None).read_squads()
+        self.assertEqual(ctx.exception.status, 302)
+        self.assertEqual(sink.requests, [])
+        self.assertEqual(len(origin.requests), 1)
+        self.assertEqual(origin.requests[0][2], "Bearer " + token)
+        text = str(ctx.exception) + repr(ctx.exception)
+        self.assertNotIn(token, text)
+        self.assertNotIn(target, text)
 
 
 if __name__ == "__main__":
