@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: LAN-доступ по группам и синхронизация с AD
 current_phase: 08
 current_phase_name: Ядро синхронизации с AD
-status: executing
-stopped_at: Phase 8 context gathered
-last_updated: "2026-12-15T10:18:09.657Z"
+status: verifying
+stopped_at: Completed 08-08-PLAN.md
+last_updated: "2026-12-15T10:30:55.339Z"
 last_activity: 2026-12-15
 last_activity_desc: Phase 08 execution started
-state_head: 0f677c707ea8ebea00b2780299b5133bd63463a8
+state_head: 3209836a8035e3feb49825ee8449834fabe356ac
 progress:
   total_phases: 4
   completed_phases: 2
   total_plans: 33
-  completed_plans: 32
+  completed_plans: 33
   percent: 50
 ---
 
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 
 ## Current Position
 
-Phase: 08 (Ядро синхронизации с AD) — READY TO EXECUTE
-Plan: 1 of 7
-Status: Ready to execute
+Phase: 08 (Ядро синхронизации с AD) — EXECUTING
+Plan: 8 of 8
+Status: Phase complete — ready for verification
 Last activity: 2026-12-15 — Phase 08 execution started
 
 Progress: [█████░░░░░] 50% (v1.1)
@@ -151,6 +151,7 @@ Progress: [█████░░░░░] 50% (v1.1)
 | Phase 07 P12 | long | 2 tasks | 3 files |
 | Phase 07 P13 | 2h | 2 tasks | 6 files |
 | Phase 07 P09 | 90min | 2 tasks | 5 files |
+| Phase 08 P08 | 12 min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -258,6 +259,7 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-12: plain rebinding cells judge attempts served a forbidden answer; product profile resolves a name once per request
 - [Phase 07]: 07-13: side_effect writes side-effect.json merged by verify; disable/enable via actions endpoints per 07-07 contract
 - [Phase 07]: 07-09: large-list stream gap measured through u-b (lan-b, all ports); u-a limited to 18090 where the marker listener sits
+- [Phase 08]: 08-08: Panel client opener refuses all redirects (_NoRedirect); 3xx is a hard PanelError
 
 ### Pending Todos
 
@@ -317,9 +319,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-14T12:56:13.067Z
-Stopped at: Phase 8 context gathered
-Resume file: .planning/phases/08-yadro-sinhronizatsii-s-ad/08-CONTEXT.md
+Last session: 2026-12-15T10:30:54.750Z
+Stopped at: Completed 08-08-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 
