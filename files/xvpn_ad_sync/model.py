@@ -100,6 +100,7 @@ class Decision:
     state: str = ""
     actions: tuple = ()
     reasons: tuple = ()
+    panel_username: Optional[str] = None  # the record's current Panel username (D-20: an admin may have edited it)
 
 
 @dataclass(frozen=True)
