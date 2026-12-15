@@ -2,6 +2,7 @@
 # GNU General Public License v3.0+ (see LICENSE or https://www.gnu.org/licenses/gpl-3.0.txt)
 import pathlib
 import sys
+import traceback
 import unittest
 from unittest import mock
 
@@ -15,6 +16,7 @@ from xvpn_ad_sync.panel import PanelClient, PanelContractError, PanelError  # no
 
 PAST = "2001-01-01T00:00:00.000Z"
 FUTURE = "2099-06-01T00:00:00.000Z"
+TOKEN = "canary-" + "token-xyz"
 
 
 class LifecycleTest(unittest.TestCase):
@@ -84,6 +86,159 @@ class LifecycleTest(unittest.TestCase):
             self.client.delete_user(True)
         with self.assertRaises(ValueError):
             self.client.delete_user("7")
+
+
+class HardeningTest(unittest.TestCase):
+    def setUp(self):
+        self.fake = FakePanel()
+        self.fake.__enter__()
+        self.addCleanup(self.fake.__exit__)
+        self.sleeps = []
+        self.client = PanelClient(self.fake.url, TOKEN, sleep=self.sleeps.append)
+
+    def gets(self):
+        return [r for r in self.fake.requests if r["method"] == "GET"]
+
+    def test_contract_errors(self):
+        def broken(mutate):
+            self.fake.users = []
+            self.fake.seed_user(1, "good_user")
+            mutate(self.fake.users[0])
+            with self.assertRaises(PanelContractError) as ctx:
+                self.client.read_users()
+            self.assertTrue(str(ctx.exception).split(": ", 1)[1].startswith("Panel contract:"))
+
+        broken(lambda u: u.update(id="7"))
+        broken(lambda u: u.update(id=True))
+        broken(lambda u: u.pop("activeInternalSquads"))
+        broken(lambda u: u.update(status="BANNED"))
+        broken(lambda u: u.update(expireAt=12))
+        self.fake.users = []
+        self.fake.resources["internal_squads"] = []
+        original = self.fake._squads_request
+        self.fake._squads_request = lambda c, p, b: (200, {"response": {"total": 0}})
+        with self.assertRaises(PanelContractError):
+            self.client.read_squads()
+        self.fake._squads_request = original
+        for item in ({"name": "n", "config": {}}, {"uuid": "u1", "name": "n", "config": "text"}):
+            self.fake._profiles_request = lambda c, p, b, item=item: (200, {"response": {"configProfiles": [item]}})
+            with self.assertRaises(PanelContractError):
+                self.client.read_profiles()
+
+    def test_get_retry(self):
+        self.fake.retry_status(2, 503)
+        self.assertEqual(self.client.read_squads(), {})
+        self.assertEqual(len(self.gets()), 3)
+        self.assertEqual(self.sleeps, [1, 2])
+
+    def test_get_retry_after_header(self):
+        self.fake.retry_status(1, 429, retry_after=7)
+        self.client.read_squads()
+        self.fake.retry_status(1, 429, retry_after=999)
+        self.client.read_squads()
+        self.assertEqual(self.sleeps, [7, 30])
+
+    def test_get_retry_exhausted(self):
+        self.fake.retry_status(4, 429)
+        with self.assertRaises(PanelError) as ctx:
+            self.client.read_squads()
+        self.assertEqual(ctx.exception.status, 429)
+        self.assertEqual(len(self.gets()), 3)
+
+    def test_write_not_retried(self):
+        self.fake.fail_on("POST", "/api/users", 503)
+        with self.assertRaises(PanelError):
+            self.client.create_user({"username": "abc", "expireAt": FUTURE})
+        self.assertEqual(len([r for r in self.fake.requests if r["method"] == "POST"]), 1)
+        self.assertEqual(self.sleeps, [])
+
+    def test_profiles(self):
+        config = {"inbounds": [], "outbounds": [{"tag": "x"}]}
+        profile = self.fake.seed_profile("p", config)
+        self.assertEqual(self.client.read_profiles()[0]["uuid"], profile["uuid"])
+        new = {"inbounds": [], "outbounds": [{"tag": "y"}], "routing": {}}
+        self.client.patch_profile(profile["uuid"], new)
+        patches = [r for r in self.fake.requests if r["method"] == "PATCH"]
+        self.assertEqual(len(patches), 1)
+        self.assertEqual(patches[0]["json"], {"uuid": profile["uuid"], "config": new})
+        self.assertEqual(self.client.read_profiles()[0]["config"], new)
+
+    def test_read_users_paginates(self):
+        for i in range(1, 6):
+            self.fake.seed_user(i, "user_%d" % i)
+        self.fake.users_page_size = 2
+        self.assertEqual([u.id for u in self.client.read_users()], [1, 2, 3, 4, 5])
+        self.assertEqual(len([r for r in self.gets() if "/api/users/stream" in r["path"]]), 3)
+        for mode in ("repeat_cursor", "no_cursor"):
+            self.fake.users_break = mode
+            with self.assertRaises(PanelContractError):
+                self.client.read_users()
+
+    def test_read_users_page_cap_aborts(self):
+        self.fake.users_page_size = 1
+        for i in range(1, 4):
+            self.fake.seed_user(i, "user_%d" % i)
+        with mock.patch.object(panel_mod, "MAX_PAGES", 3):
+            self.assertEqual(len(self.client.read_users()), 3)
+            for i in range(4, 6):
+                self.fake.seed_user(i, "user_%d" % i)
+            with self.assertRaises(PanelContractError) as ctx:
+                self.client.read_users()
+        self.assertIn("refusing to truncate", str(ctx.exception))
+
+    def test_https_uses_ca_file(self):
+        with mock.patch.object(panel_mod.ssl, "create_default_context") as create:
+            PanelClient("https://panel.example.test", "t", ca_file="/etc/ca.pem")
+            create.assert_called_once_with(cafile="/etc/ca.pem")
+        with mock.patch.object(panel_mod.ssl, "create_default_context") as create:
+            PanelClient("http://127.0.0.1:3000", "t")
+            create.assert_not_called()
+
+    def test_unknown_users_route_404_other_routes_unchanged(self):
+        with self.assertRaises(PanelError) as ctx:
+            self.client._request("POST", "/api/users/1/actions/reset")
+        self.assertEqual(ctx.exception.status, 404)
+        self.assertEqual(self.client._request("GET", "/api/unknown-route"), {})
+
+    def test_fail_on_hook(self):
+        self.fake.seed_user(1, "user_one")
+        self.fake.fail_on("POST", "/api/users/", 500)
+        self.client.read_users()
+        with self.assertRaises(PanelError) as ctx:
+            self.client._request("POST", "/api/users/1/actions/disable")
+        self.assertEqual(ctx.exception.status, 500)
+        self.assertEqual(self.client.disable_user(1, "ACTIVE").status, "DISABLED")
+
+    def test_errors_leak_nothing(self):
+        user = self.fake.seed_user(1, "leaky", short_uuid="canary-short-uuid")
+        canaries = (TOKEN, "canary-short-uuid", user["subscriptionUrl"])
+        errors = []
+
+        def capture(call):
+            try:
+                call()
+            except PanelError as exc:
+                errors.append(exc)
+            else:
+                self.fail("no error raised")
+
+        user["status"] = "BANNED"
+        capture(self.client.read_users)
+        user["status"] = "ACTIVE"
+        capture(lambda: self.client.update_user(1, {"expireAt": PAST}))
+        self.fake.fail_on("GET", "/api/internal-squads", 500, message="boom")
+        capture(self.client.read_squads)
+        capture(lambda: PanelClient("http://127.0.0.1:1", TOKEN).read_squads())
+        self.assertEqual(len(errors), 4)
+        for exc in errors:
+            text = str(exc) + repr(exc) + "".join(traceback.format_exception(exc))
+            for canary in canaries:
+                self.assertNotIn(canary, text)
+
+    def test_plain_http_non_loopback_refused(self):
+        with self.assertRaises(SyncAbort) as ctx:
+            PanelClient("http://10.0.0.5:3000", "t")
+        self.assertEqual(ctx.exception.stage, "config")
 
 
 if __name__ == "__main__":
