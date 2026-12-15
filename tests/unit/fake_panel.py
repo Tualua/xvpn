@@ -7,6 +7,7 @@ import re
 import secrets
 import threading
 import uuid
+from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -71,6 +72,8 @@ class FakePanel(object):
         self.users_cursor_prefix = ""  # opaque cursor text before the id, e.g. "a+b/=&#" (must be URL-encoded)
         self.panel_version = "3.4.11"
         self._errors = []
+        self._fail_on = []
+        self._retry = []
         self.hang = False
         self.server = None
         self.thread = None
@@ -181,10 +184,66 @@ class FakePanel(object):
         )
         return 200, {"response": copy.deepcopy(user)}
 
+    def _patch_user(self, body):
+        """PATCH /api/users, faithful to 3.4.11 (users.service.ts updateUser, update-user.command.ts)."""
+        user = next((u for u in self.users if u["id"] == body.get("id")), None)
+        if user is None:
+            return 404, {"errorCode": "A063", "message": "User not found"}
+        if "expireAt" in body:
+            expire = body["expireAt"]
+            if not isinstance(expire, str) or not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$", expire):
+                return 400, {"errorCode": "A001", "message": "Validation failed: expireAt"}
+            parsed = datetime.strptime(expire[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+            if parsed <= datetime.now(timezone.utc):
+                return 400, {"errorCode": "A033", "message": "Expiration date cannot be in the past"}
+        squads = None
+        if "activeInternalSquads" in body:
+            known = dict((s["uuid"], s["name"]) for s in self.resources["internal_squads"])
+            if any(u not in known for u in body["activeInternalSquads"]):
+                return 400, {"errorCode": "A101", "message": "Internal squad not found"}
+            squads = [{"uuid": u, "name": known[u]} for u in body["activeInternalSquads"]]
+        # status: only ACTIVE <- non-ACTIVE and DISABLED <- ACTIVE move (F1); EXPIRED + future expireAt -> ACTIVE (F4)
+        wanted = body.get("status")
+        if wanted == "ACTIVE" and user["status"] != "ACTIVE":
+            user["status"] = "ACTIVE"
+        elif wanted == "DISABLED" and user["status"] == "ACTIVE":
+            user["status"] = "DISABLED"
+        elif wanted is None and "expireAt" in body and user["status"] == "EXPIRED":
+            user["status"] = "ACTIVE"
+        if "expireAt" in body:
+            user["expireAt"] = body["expireAt"]
+        if squads is not None:
+            user["activeInternalSquads"] = squads
+        if "description" in body:
+            user["description"] = body["description"]
+        return 200, {"response": copy.deepcopy(user)}
+
     def _users_request(self, command, path, body):
         if command == "POST" and path == "/api/users":
             return self._create_user(body)
-        if command != "GET" or not path.startswith("/api/users/stream"):
+        if command == "PATCH" and path == "/api/users":
+            return self._patch_user(body or {})
+        match = re.match(r"^/api/users/(\d+)(/actions/(enable|disable))?$", path)
+        if match:
+            user = next((u for u in self.users if u["id"] == int(match.group(1))), None)
+            if user is None:
+                return 404, {"errorCode": "A063", "message": "User not found"}
+            if command == "POST" and match.group(3) == "disable":
+                if user["status"] == "DISABLED":
+                    return 400, {"errorCode": "A036", "message": "USER_ALREADY_DISABLED"}
+                user["status"] = "DISABLED"
+                return 200, {"response": copy.deepcopy(user)}
+            if command == "POST" and match.group(3) == "enable":
+                if user["status"] == "ACTIVE":
+                    return 400, {"errorCode": "A037", "message": "USER_ALREADY_ENABLED"}
+                user["status"] = "ACTIVE"
+                return 200, {"response": copy.deepcopy(user)}
+            if command == "DELETE" and not match.group(2):
+                self.users = [u for u in self.users if u is not user]
+                return 200, {"response": {"isDeleted": True}}
+        if not (command == "GET" and path.startswith("/api/users/stream")):
+            if path.startswith("/api/users"):  # 3.4.11 has no such user route: never a silent 200
+                return 404, {"errorCode": "A404", "message": "Cannot %s %s" % (command, path)}
             return None
         query = parse_qs(urlparse(path).query)
         size = int(query.get("size", ["250"])[0])
@@ -196,7 +255,10 @@ class FakePanel(object):
             if not raw_cursor.startswith(self.users_cursor_prefix):
                 return 400, {"message": "bad cursor %r" % raw_cursor}
             after = int(raw_cursor[len(self.users_cursor_prefix):])
-        ordered = sorted(self.users, key=lambda u: u["id"] if isinstance(u["id"], int) else 0)
+        # `tag` filter: test convenience only (full user objects); the sync's read_users never sends it
+        tag = query.get("tag", [None])[0]
+        pool = [u for u in self.users if tag is None or u.get("tag") == tag]
+        ordered = sorted(pool, key=lambda u: u["id"] if isinstance(u["id"], int) else 0)
         rest = [u for u in ordered if (u["id"] if isinstance(u["id"], int) else 0) > after]
         page = rest[:size]
         more = len(rest) > size
@@ -411,6 +473,18 @@ class FakePanel(object):
     def fail_next(self, status, code, message):
         self._errors.append((status, code, message))
 
+    def fail_on(self, method, path_prefix, status, code="A000", message="injected", times=1):
+        """Fail the next `times` requests matching method and path prefix; unrelated requests pass untouched.
+
+        Unlike fail_next it consumes only MATCHING requests. When it and retry_status both apply to one GET, fail_on wins.
+        """
+        self._fail_on.append({"method": method, "prefix": path_prefix, "status": status, "code": code,
+                              "message": message, "times": times})
+
+    def retry_status(self, n, status, retry_after=None):
+        """Answer the next n GET requests of any path with `status` (optional Retry-After); meant for retry tests."""
+        self._retry.append({"n": n, "status": status, "retry_after": retry_after})
+
     @property
     def url(self):
         return "http://127.0.0.1:%d" % self.server.server_address[1]
@@ -422,9 +496,11 @@ class FakePanel(object):
             def log_message(self, *args):
                 pass
 
-            def _send(self, status, payload):
+            def _send(self, status, payload, headers=None):
                 raw = json.dumps(payload).encode()
                 self.send_response(status)
+                for key, value in (headers or {}).items():
+                    self.send_header(key, value)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
@@ -441,6 +517,19 @@ class FakePanel(object):
                     panel.meta_requests.append(entry)
                     return self._send(200, {"response": {"version": panel.panel_version}})
                 panel.requests.append(entry)
+                for rule in list(panel._fail_on):
+                    if rule["method"] == self.command and self.path.startswith(rule["prefix"]):
+                        rule["times"] -= 1
+                        if rule["times"] <= 0:
+                            panel._fail_on.remove(rule)
+                        return self._send(rule["status"], {"errorCode": rule["code"], "message": rule["message"]})
+                if self.command == "GET" and panel._retry:
+                    rule = panel._retry[0]
+                    rule["n"] -= 1
+                    if rule["n"] <= 0:
+                        panel._retry.pop(0)
+                    extra = {"Retry-After": str(rule["retry_after"])} if rule["retry_after"] is not None else None
+                    return self._send(rule["status"], {"errorCode": "A000", "message": "injected"}, extra)
                 if panel._errors:
                     status, code, message = panel._errors.pop(0)
                     return self._send(status, {"errorCode": code, "message": message})

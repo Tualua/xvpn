@@ -6,6 +6,7 @@ import json
 import math
 import socket
 import ssl
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import quote, urlparse
@@ -19,6 +20,11 @@ TOTAL_GUARD = 200000
 MAX_PAGES = int(math.ceil(TOTAL_GUARD / float(PAGE_SIZE))) + 2
 STATUSES = ("ACTIVE", "DISABLED", "LIMITED", "EXPIRED")
 _LOOPBACK_HOSTS = ("localhost", "::1")
+RETRY_STATUSES = (429, 502, 503, 504)
+RETRY_DELAYS = (1, 2, 4)
+RETRY_AFTER_CAP = 30
+MAX_MESSAGE = 300
+UPDATE_FIELDS = ("activeInternalSquads", "expireAt", "description")
 
 
 class PanelError(Exception):
@@ -27,6 +33,7 @@ class PanelError(Exception):
         self.status = status
         self.code = code
         self.message = message
+        self.retry_after = None
 
 
 class PanelContractError(PanelError):
@@ -84,9 +91,10 @@ def parse_user(raw):
 
 
 class PanelClient(object):
-    def __init__(self, url, token, timeout=30, ca_file=None):
+    def __init__(self, url, token, timeout=30, ca_file=None, sleep=time.sleep):
         self.url = url.rstrip("/")
         self.timeout = timeout
+        self._sleep = sleep
         parsed = urlparse(self.url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise SyncAbort("config", "panel url %s is not a valid http(s) URL" % self.url)
@@ -106,45 +114,100 @@ class PanelClient(object):
             "Content-Type": "application/json",
         }
 
-    def _request(self, method, path, body=None):
+    def _once(self, method, path, body):
         data = None if body is None else json.dumps(body).encode("utf-8")
         request = urllib.request.Request(self.url + path, data=data, method=method, headers=self._headers())
         try:
             with urllib.request.urlopen(request, timeout=self.timeout, context=self._context) as resp:
-                text = resp.read().decode("utf-8", "replace")
+                return resp.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
-            code, message = None, None
+            code, message, retry_after = None, None, None
             try:
                 payload = json.loads(exc.read().decode("utf-8", "replace"))
                 code = payload.get("errorCode")
                 message = payload.get("message")
             except (ValueError, AttributeError):
                 pass
-            raise PanelError(exc.code, code, message)
+            if not isinstance(code, str):
+                code = None
+            if isinstance(message, str):
+                message = message[:MAX_MESSAGE]
+            else:
+                message = None
+            header = exc.headers.get("Retry-After") if exc.headers is not None else None
+            if header is not None and header.strip().isdigit():
+                retry_after = int(header.strip())
+            exc.close()
+            error = PanelError(exc.code, code, message)
+            error.retry_after = retry_after
+            raise error from None
         except (socket.timeout, TimeoutError):
-            raise PanelError(0, "TIMEOUT", "no answer from %s within %s s" % (self.url, self.timeout))
-        except Exception as exc:  # URLError, ConnectionError, SSL errors: text without request headers
+            raise PanelError(0, "TIMEOUT", "no answer for %s %s within %s s" % (method, path, self.timeout)) from None
+        except Exception as exc:  # URLError, ConnectionError, SSL errors: path only, no headers
             reason = getattr(exc, "reason", None) or exc.__class__.__name__
-            raise PanelError(0, "CONNECTION", "cannot reach %s: %s" % (self.url, reason))
+            raise PanelError(0, "CONNECTION", "cannot reach the Panel for %s %s: %s" % (method, path, reason)) from None
+
+    def _request(self, method, path, body=None):
+        attempts = len(RETRY_DELAYS) if method == "GET" else 1
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                text = self._once(method, path, body)
+                break
+            except PanelError as exc:
+                if method != "GET" or exc.status not in RETRY_STATUSES or attempt >= attempts:
+                    raise
+                delay = RETRY_DELAYS[attempt - 1]
+                if exc.retry_after is not None:
+                    delay = min(exc.retry_after, RETRY_AFTER_CAP)
+                self._sleep(delay)
         if not text:
             return None
         try:
             payload = json.loads(text)
         except ValueError:
-            raise PanelContractError("Panel contract: Panel answered with non-JSON content")
+            raise _contract("Panel answered with non-JSON content") from None
         if isinstance(payload, dict) and "response" in payload:
             return payload["response"]
         return payload
 
     def read_squads(self):
-        data = self._request("GET", "/api/internal-squads") or {}
+        data = self._request("GET", "/api/internal-squads")
+        if not isinstance(data, dict) or not isinstance(data.get("internalSquads"), list):
+            raise _contract("internal-squads has no internalSquads list")
         squads = {}
-        for item in data.get("internalSquads") or []:
-            if not isinstance(item, dict) or not isinstance(item.get("uuid"), str) or not isinstance(item.get("name"), str):
+        for item in data["internalSquads"]:
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("uuid"), str)
+                or not isinstance(item.get("name"), str)
+                or not isinstance(item.get("inbounds"), list)
+            ):
                 raise _contract("internal-squads returned a malformed squad")
-            inbounds = item.get("inbounds")
-            squads[item["name"]] = Squad(item["uuid"], item["name"], len(inbounds) if isinstance(inbounds, list) else 0)
+            squads[item["name"]] = Squad(item["uuid"], item["name"], len(item["inbounds"]))
         return squads
+
+    def read_profiles(self):
+        data = self._request("GET", "/api/config-profiles")
+        if not isinstance(data, dict) or not isinstance(data.get("configProfiles"), list):
+            raise _contract("config-profiles has no configProfiles list")
+        out = []
+        for item in data["configProfiles"]:
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("uuid"), str)
+                or not isinstance(item.get("name"), str)
+                or not isinstance(item.get("config"), dict)
+            ):
+                raise _contract("config-profiles returned a malformed profile")
+            out.append({"uuid": item["uuid"], "name": item["name"], "config": item["config"]})
+        return out
+
+    def patch_profile(self, uuid, config):
+        if not isinstance(uuid, str) or not isinstance(config, dict):
+            raise ValueError("patch_profile needs a uuid string and a config object")
+        self._request("PATCH", "/api/config-profiles", {"uuid": uuid, "config": config})
 
     def read_users(self):
         users, seen_cursors, cursor, pages = {}, set(), None, 0
@@ -158,8 +221,10 @@ class PanelClient(object):
             path = "/api/users/stream?size=%d" % PAGE_SIZE
             if cursor is not None:
                 path += "&%s=%s" % (USERS_STREAM_CURSOR_PARAM, quote(cursor, safe=""))
-            data = self._request("GET", path) or {}
-            for raw in data.get("users") or []:
+            data = self._request("GET", path)
+            if not isinstance(data, dict) or not isinstance(data.get("users"), list):
+                raise _contract("users/stream has no users list")
+            for raw in data["users"]:
                 user = parse_user(raw)
                 users[user.id] = user
             if not data.get("hasMore"):
@@ -177,3 +242,30 @@ class PanelClient(object):
     def create_user(self, payload):
         data = self._request("POST", "/api/users", payload)
         return parse_user(data)
+
+    @staticmethod
+    def _id(user_id):
+        if isinstance(user_id, bool) or not isinstance(user_id, int):
+            raise ValueError("a Panel user id must be an integer")
+        return "%d" % user_id
+
+    def update_user(self, user_id, fields):
+        bad = [k for k in fields if k not in UPDATE_FIELDS]
+        if bad:
+            raise ValueError("update_user may only change %s, not %s" % (", ".join(UPDATE_FIELDS), ", ".join(sorted(bad))))
+        body = {"id": int(self._id(user_id))}
+        body.update(fields)
+        return parse_user(self._request("PATCH", "/api/users", body))
+
+    def disable_user(self, user_id, current_status):
+        if current_status == "DISABLED":
+            raise ValueError("user is already DISABLED: the Panel answers USER_ALREADY_DISABLED")
+        return parse_user(self._request("POST", "/api/users/%s/actions/disable" % self._id(user_id)))
+
+    def enable_user(self, user_id, current_status):
+        if current_status != "DISABLED":
+            raise ValueError("only a DISABLED user can be enabled (status is %s)" % current_status)
+        return parse_user(self._request("POST", "/api/users/%s/actions/enable" % self._id(user_id)))
+
+    def delete_user(self, user_id):
+        self._request("DELETE", "/api/users/%s" % self._id(user_id))
