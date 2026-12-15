@@ -117,9 +117,9 @@ class Env(unittest.TestCase):
         return config.parse_config(data)
 
     def panel(self, fake, profiles=True):
-        self.vpn = fake.seed_squad("vpn-all", [uuid.uuid4().hex])
-        self.hq = fake.seed_squad("lan-hq")
-        self.lab = fake.seed_squad("lan-lab")
+        self.vpn = fake.seed_squad("vpn-all", [uuid.uuid4().hex], squad_uuid=str(uuid.UUID(int=0xA1)))
+        self.hq = fake.seed_squad("lan-hq", squad_uuid=str(uuid.UUID(int=0xA2)))
+        self.lab = fake.seed_squad("lan-lab", squad_uuid=str(uuid.UUID(int=0xA3)))
         self.p1 = self.p2 = None
         if profiles:
             self.p1 = fake.seed_profile("P1", make_config({"lan-hq": ["10.1.0.0/16"]}))
@@ -550,6 +550,278 @@ class AbortTest(Env):
             src, _ = self.ldap(fake, self.tree(), sizelimit=True)
             with self.assertRaises(SyncAbort):
                 self.go(fake, src, apply=True)
+
+
+class HookedPanel(FakePanel):
+    """FakePanel that runs a hook right before it answers the Nth GET of the profile list."""
+
+    def __init__(self):
+        FakePanel.__init__(self)
+        self.profile_gets = 0
+        self.hook_at = None
+        self.hook = None
+
+    def _profiles_request(self, command, path, body):
+        if command == "GET" and path == "/api/config-profiles":
+            self.profile_gets += 1
+            if self.profile_gets == self.hook_at and self.hook is not None:
+                self.hook()
+        return FakePanel._profiles_request(self, command, path, body)
+
+
+class FailureTest(Env):
+    def leaver(self, fake):
+        self.panel(fake)
+        owned(fake, 1, "leave_one", 1, squads=[self.vpn["uuid"]])
+        return self.ad([("leave.one", 1), ("stay.one", 2)], vpn=["stay.one"])
+
+    def test_disable_pair_fails_second(self):
+        with FakePanel() as fake:
+            ad = self.leaver(fake)
+            owned(fake, 2, "stay_one", 2, squads=[self.vpn["uuid"]])
+            fake.fail_on("POST", "/api/users/1/actions/disable", 500)
+            res = self.go(fake, ad)
+            self.assertEqual(sigs(fake), [("PATCH", "/api/users#1"), ("POST", "/api/users/1/actions/disable")])
+            self.assertEqual([(o["kind"], o["status"]) for o in res.outcomes], [("disable", "failed")])
+            self.assertEqual(res.exit_class, "write_errors")
+            self.assertEqual(record(fake, 1)["status"], "ACTIVE")
+            self.assertIn(";off=", record(fake, 1)["description"])
+            start = len(fake.requests)
+            res = self.go(fake, ad)
+            self.assertEqual(sigs(fake, start), [("PATCH", "/api/users#1"), ("POST", "/api/users/1/actions/disable")])
+            self.assertEqual(record(fake, 1)["status"], "DISABLED")
+            self.assertIn(";off=", record(fake, 1)["description"])
+            self.assertEqual(res.exit_class, "ok")
+
+    def test_enable_pair_fails_second(self):
+        with FakePanel() as fake:
+            self.panel(fake)
+            owned(fake, 1, "back_one", 1, status="DISABLED", squads=[self.vpn["uuid"]], off=NOW - 2 * DAY)
+            ad = self.ad([("back.one", 1)], vpn=["back.one"])
+            fake.fail_on("PATCH", "/api/users", 500)
+            res = self.go(fake, ad)
+            self.assertEqual(sigs(fake), [("POST", "/api/users/1/actions/enable"), ("PATCH", "/api/users#1")])
+            self.assertEqual(res.exit_class, "write_errors")
+            self.assertEqual(record(fake, 1)["status"], "ACTIVE")
+            self.assertIn(";off=", record(fake, 1)["description"])
+            start = len(fake.requests)
+            res = self.go(fake, ad)
+            self.assertEqual(sigs(fake, start), [("PATCH", "/api/users#1")])
+            self.assertNotIn("off=", record(fake, 1)["description"])
+            self.assertEqual(res.exit_class, "ok")
+
+    def test_rename_delete_fails(self):
+        with FakePanel() as fake:
+            self.panel(fake)
+            owned(fake, 1, "old_name", 1, squads=[self.vpn["uuid"]])
+            ad = self.ad([("new.name", 1)], vpn=["new.name"])
+            fake.fail_on("DELETE", "/api/users/1", 500)
+            res = self.go(fake, ad)
+            self.assertEqual(sigs(fake), [("DELETE", "/api/users/1")])
+            self.assertEqual(res.exit_class, "write_errors")
+            start = len(fake.requests)
+            self.go(fake, ad)
+            self.assertEqual(sigs(fake, start), [("DELETE", "/api/users/1"), ("POST", "/api/users:new_name")])
+
+    def test_rename_delete_fails_returning_user(self):
+        for status, fallback in ((500, True), (401, False)):
+            with FakePanel() as fake:
+                self.panel(fake)
+                owned(fake, 1, "old_name", 1, status="DISABLED", squads=[self.vpn["uuid"]], off=NOW - 2 * DAY)
+                ad = self.ad([("new.name", 1)], vpn=["new.name"])
+                fake.fail_on("DELETE", "/api/users/1", status)
+                res = self.go(fake, ad)
+                if fallback:
+                    self.assertEqual(sigs(fake), [("DELETE", "/api/users/1"), ("POST", "/api/users/1/actions/enable"),
+                                                  ("PATCH", "/api/users#1")])
+                    self.assertEqual(writes(fake)[2]["json"]["description"], format_marker(guid(1), "old_name"))
+                    self.assertEqual(record(fake, 1)["status"], "ACTIVE")
+                else:
+                    self.assertEqual(sigs(fake), [("DELETE", "/api/users/1")])
+                    self.assertEqual(record(fake, 1)["status"], "DISABLED")
+                self.assertEqual(res.exit_class, "write_errors")
+
+    def test_rename_create_fails(self):
+        with FakePanel() as fake:
+            self.panel(fake)
+            owned(fake, 1, "old_name", 1, squads=[self.vpn["uuid"]])
+            ad = self.ad([("new.name", 1)], vpn=["new.name"])
+            fake.fail_on("POST", "/api/users", 400)
+            res = self.go(fake, ad)
+            self.assertEqual(sigs(fake), [("DELETE", "/api/users/1"), ("POST", "/api/users:new_name")])
+            self.assertEqual((res.outcomes[0]["kind"], res.outcomes[0]["status"]), ("rename", "failed"))
+            self.assertEqual(res.exit_class, "write_errors")
+            start = len(fake.requests)
+            res = self.go(fake, ad)
+            self.assertEqual(sigs(fake, start), [("POST", "/api/users:new_name")])
+            body = writes(fake, start)[0]["json"]
+            self.assertEqual(body["description"], format_marker(guid(1), "new_name"))
+            self.assertEqual(res.exit_class, "ok")
+
+    def new_users(self, fake):
+        self.panel(fake)
+        return self.ad([("a.first", 1), ("b.second", 2)], vpn=["a.first", "b.second"], hq=["a.first"])
+
+    def test_auth_error_stops(self):
+        with FakePanel() as fake:
+            ad = self.new_users(fake)
+            fake.fail_on("POST", "/api/users", 401)
+            res = self.go(fake, ad)
+            self.assertEqual(sigs(fake), [("POST", "/api/users:a_first")])
+            self.assertEqual([o["status"] for o in res.outcomes], ["failed", "skipped"])
+            self.assertEqual(res.exit_class, "write_errors")
+            self.assertIn("profiles were not updated", " ".join(res.warnings))
+            self.assertEqual(res.profiles, [])
+        with FakePanel() as fake:
+            ad = self.new_users(fake)
+            client = self.client(fake)
+            calls = []
+
+            def dead(payload):
+                calls.append(payload["username"])
+                raise runner.PanelError(0, "CONNECTION", "cannot reach the Panel")
+
+            client.create_user = dead
+            res = runner.run(self.cfg(fake), ad, client, NOW)
+            self.assertEqual(calls, ["a_first"])
+            self.assertEqual(writes(fake), [])
+            self.assertEqual(res.exit_class, "write_errors")
+            self.assertIn("profiles were not updated", " ".join(res.warnings))
+
+    def test_independent_failure_continues(self):
+        with FakePanel() as fake:
+            ad = self.new_users(fake)
+            fake.fail_on("POST", "/api/users", 400)
+            res = self.go(fake, ad)
+            self.assertEqual([o["status"] for o in res.outcomes], ["failed", "done"])
+            self.assertEqual(sigs(fake)[:2], [("POST", "/api/users:a_first"), ("POST", "/api/users:b_second")])
+            self.assertEqual(res.exit_class, "write_errors")
+
+
+class DryRunAndProfileTest(Env):
+    def scenario(self, fake, create=True):
+        self.panel(fake)
+        owned(fake, 1, "leave_one", 1, squads=[self.vpn["uuid"]])
+        owned(fake, 2, "stay_one", 2, squads=[self.vpn["uuid"]])
+        users = [("leave.one", 1), ("stay.one", 2)]
+        vpn = ["stay.one"]
+        hq = []
+        if create:
+            users.append(("new.one", 3))
+            vpn.append("new.one")
+            hq.append("new.one")
+        return self.ad(users, vpn=vpn, hq=hq)
+
+    @staticmethod
+    def planned(res):
+        return [(e["name"], e["added"], e["removed"]) for e in res.profiles if e["status"] in ("planned", "patched")]
+
+    def test_dry_run_parity(self):
+        with FakePanel() as real:
+            applied = self.go(real, self.scenario(real))
+        with FakePanel() as fake:
+            dry = self.go(fake, self.scenario(fake), apply=False)
+            self.assertTrue(all(r["method"] == "GET" for r in fake.requests))
+        self.assertEqual(dry.plan.actions, applied.plan.actions)
+        self.assertEqual(dry.mode, "dry-run")
+        self.assertEqual(applied.mode, "apply")
+        self.assertEqual(self.planned(dry), self.planned(applied))
+        self.assertEqual(len(self.planned(dry)), 2)
+        self.assertIn(runner.PROJECTED_WARNING, dry.warnings)
+        self.assertNotIn(runner.PROJECTED_WARNING, applied.warnings)
+        self.assertEqual(dry.counters, applied.counters)
+        with FakePanel() as fake:
+            dry = self.go(fake, self.scenario(fake, create=False), apply=False)
+            self.assertNotIn(runner.PROJECTED_WARNING, dry.warnings)
+            self.assertEqual([a.kind for a in dry.plan.actions], ["disable"])
+
+    def test_dry_run_flag(self):
+        with FakePanel() as fake:
+            ad = self.scenario(fake)
+            res = self.go(fake, ad, apply=True, dry_run=True)
+            self.assertTrue(all(r["method"] == "GET" for r in fake.requests))
+            self.assertEqual(res.mode, "dry-run")
+            self.assertTrue(res.plan.actions)
+
+    def test_profile_invariant_problem_not_patched(self):
+        with FakePanel() as fake:
+            self.panel(fake, profiles=False)
+            broken = make_config({"lan-hq": ["10.1.0.0/16"]})
+            broken["outbounds"] = [o for o in broken["outbounds"] if o["tag"] != "DIRECT-lan-hq"]
+            bad = fake.seed_profile("P1", broken)
+            good = fake.seed_profile("P2", make_config({"lan-hq": ["10.1.0.0/16"]}))
+            ad = self.ad([("new.one", 3), ("stay.one", 2)], vpn=["new.one", "stay.one"], hq=["new.one"])
+            res = self.go(fake, ad)
+            patched = [r["json"]["uuid"] for r in writes(fake) if r["path"] == "/api/config-profiles"]
+            self.assertEqual(patched, [good["uuid"]])
+            entry = [e for e in res.profiles if e["uuid"] == bad["uuid"]][0]
+            self.assertEqual(entry["status"], "blocked")
+            self.assertTrue(entry["problems"])
+            self.assertEqual(res.counters["profiles_patched"], 1)
+            self.assertTrue(any("P1" in w for w in res.warnings))
+
+    def test_profile_reread_before_patch(self):
+        with HookedPanel() as fake:
+            self.panel(fake)
+            fake.hook_at = 2
+
+            def edit():
+                fake.resources["config_profiles"][0]["config"]["dns"]["servers"] = ["9.9.9.9"]
+
+            fake.hook = edit
+            ad = self.ad([("new.one", 3)], vpn=["new.one"], hq=["new.one"])
+            self.go(fake, ad)
+            first = [r for r in writes(fake) if r["path"] == "/api/config-profiles"][0]["json"]
+            self.assertEqual(first["uuid"], self.p1["uuid"])
+            self.assertEqual(first["config"]["dns"]["servers"], ["9.9.9.9"])
+            self.assertEqual(rule_users(self.p1, "lan-hq"), ["1"])
+
+    def test_disable_does_not_patch_profiles(self):
+        with FakePanel() as fake:
+            self.panel(fake, profiles=False)
+            lr = rules.load()
+            fake.seed_profile("P1", lr.apply_user_lists(make_config({"lan-hq": ["10.1.0.0/16"]}), {"lan-hq": ["1"]}))
+            owned(fake, 1, "leave_one", 1, squads=[self.vpn["uuid"], self.hq["uuid"]])
+            owned(fake, 2, "stay_one", 2, squads=[self.vpn["uuid"]])
+            ad = self.ad([("leave.one", 1), ("stay.one", 2)], vpn=["stay.one"])
+            res = self.go(fake, ad)
+            self.assertEqual(sigs(fake), [("PATCH", "/api/users#1"), ("POST", "/api/users/1/actions/disable")])
+            self.assertEqual(res.counters["profiles_patched"], 0)
+
+    def test_counter_composition(self):
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        with FakePanel() as fake:
+            self.panel(fake, profiles=False)
+            v = self.vpn["uuid"]
+            owned(fake, 1, "manual_one", 1, status="DISABLED", squads=[v])
+            owned(fake, 2, "skew_one", 2, status="DISABLED", squads=[v], off=now + DAY)
+            owned(fake, 4, "clamp_one", 4, squads=[v])
+            fake.seed_user(6, "taken_one")
+            ad = self.ad(
+                [("manual.one", 1), ("skew.one", 2), ("gone.one", 3, {"expires": filetime(now - DAY)}),
+                 ("clamp.one", 4, {"expires": filetime(now - DAY)}), ("taken.one", 5)],
+                vpn=["gone.one", "clamp.one", "taken.one"],
+            )
+            res = self.go(fake, ad, now=now)
+            kinds = sorted(f.kind for f in res.plan.findings)
+            self.assertEqual(kinds, ["clock_skew", "conflict", "expire_clamped", "held_manual", "skipped_expired"])
+            self.assertEqual(res.counters["conflicts"], 2)
+            self.assertEqual(res.counters["errors"], 1)
+            self.assertEqual(res.exit_class, "ok")
+
+    def test_no_threshold(self):
+        with FakePanel() as fake:
+            self.panel(fake, profiles=False)
+            v = self.vpn["uuid"]
+            owned(fake, 1001, "stay_two", 1001, squads=[v])
+            for n in range(1, 51):
+                owned(fake, n, "leaver_%02d" % n, n, squads=[v])
+            ad = self.ad([("stay.two", 1001)], vpn=["stay.two"])
+            res = self.go(fake, ad)
+            disables = [r for r in writes(fake) if r["path"].endswith("/actions/disable")]
+            self.assertEqual(len(disables), 50)
+            self.assertEqual(res.counters["disabled"], 50)
+            self.assertEqual(res.exit_class, "ok")
 
 
 if __name__ == "__main__":

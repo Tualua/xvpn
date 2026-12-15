@@ -262,11 +262,11 @@ def _profile_step(client, profile_list, users, squads, apply, warnings, state):
         elif state["fatal"]:
             entries.append(_profile_entry(change, "skipped", "fatal stop"))
         else:
-            entries.append(_patch_profile(client, change, users, squads, state))
+            entries.append(_apply_profile(client, change, users, squads, state))
     return entries
 
 
-def _patch_profile(client, change, users, squads, state):
+def _apply_profile(client, change, users, squads, state):
     try:
         fresh = [p for p in client.read_profiles() if p["uuid"] == change.uuid]
         if not fresh:
@@ -346,7 +346,7 @@ def run(cfg, source, client, now, dry_run=False):
                 users = client.read_users()
             except PanelError as exc:
                 state["failed"] = True
-                warnings.append("profiles were not updated: cannot re-read users (%s)" % _error_text(exc))
+                warnings.append("profile step skipped: cannot re-read users (%s)" % _error_text(exc))
                 entries = []
             else:
                 entries = _profile_step(client, profile_list, users, panel_state.squads, True, warnings, state)
