@@ -3,6 +3,7 @@
 """Stdlib fake Remnawave Panel for the module unit tests."""
 import copy
 import json
+import re
 import secrets
 import threading
 import uuid
@@ -143,17 +144,46 @@ class FakePanel(object):
         self.resources["internal_squads"].append(squad)
         return squad
 
-    def seed_user(self, id, username, status="ACTIVE", squad_uuids=()):
+    def seed_user(self, id, username, status="ACTIVE", squad_uuids=(), tag=None, description=None, expire_at=None,
+                  short_uuid=None):
         squads = self.resources["internal_squads"]
         active = [{"uuid": u, "name": next((s["name"] for s in squads if s["uuid"] == u), "")} for u in squad_uuids]
-        user = {"id": id, "uuid": str(uuid.uuid4()), "username": username, "status": status, "activeInternalSquads": active}
+        short = short_uuid or secrets.token_hex(8)
+        user = {
+            "id": id, "uuid": str(uuid.uuid4()), "username": username, "status": status,
+            "activeInternalSquads": active, "tag": tag, "description": description,
+            "expireAt": expire_at or "2099-12-31T00:00:00.000Z", "shortUuid": short,
+            "subscriptionUrl": "https://sub.example.test/" + short,
+        }
         self.users.append(user)
         return user
 
     def set_members_count(self, name, n):
         next(s for s in self.resources["internal_squads"] if s["name"] == name)["info"] = {"membersCount": n}
 
+    def _create_user(self, body):
+        body = body or {}
+        username = body.get("username")
+        if not isinstance(username, str) or not re.match(r"^[a-zA-Z0-9_-]+$", username) or not 3 <= len(username) <= 36:
+            return 400, {"errorCode": "A001", "message": "Validation failed: username"}
+        tag = body.get("tag")
+        if tag is not None and (not isinstance(tag, str) or not re.match(r"^[A-Z0-9_]+$", tag) or len(tag) > 16):
+            return 400, {"errorCode": "A001", "message": "Validation failed: tag"}
+        expire_at = body.get("expireAt")
+        if not isinstance(expire_at, str) or not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$", expire_at):
+            return 400, {"errorCode": "A001", "message": "Validation failed: expireAt"}
+        if any(isinstance(u["username"], str) and u["username"].lower() == username.lower() for u in self.users):
+            return 409, {"errorCode": "A032", "message": "User username already exists"}
+        squad_uuids = body.get("activeInternalSquads") or []
+        new_id = max([u["id"] for u in self.users if isinstance(u["id"], int)] or [0]) + 1
+        user = self.seed_user(
+            new_id, username, squad_uuids=squad_uuids, tag=tag, description=body.get("description"), expire_at=expire_at,
+        )
+        return 200, {"response": copy.deepcopy(user)}
+
     def _users_request(self, command, path, body):
+        if command == "POST" and path == "/api/users":
+            return self._create_user(body)
         if command != "GET" or not path.startswith("/api/users/stream"):
             return None
         query = parse_qs(urlparse(path).query)
