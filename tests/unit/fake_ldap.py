@@ -33,11 +33,16 @@ def fsp_entry():
 
 
 class FakeDirectory(object):
-    def __init__(self, entries, user_dns=None):
+    def __init__(self, entries, user_dns=None, abort_users=False, missing_groups=()):
         self.entries = dict(entries)
         self.user_dns = user_dns
+        self.abort_users = abort_users
+        self.missing_groups = set(d.lower() for d in missing_groups)
 
     def read_users(self):
+        if self.abort_users:
+            from xvpn_ad_sync.model import SyncAbort
+            raise SyncAbort("ad", "LDAP error: injected read failure")
         if self.user_dns is not None:
             return dict((dn, self.entries[dn]) for dn in self.user_dns)
         return dict(
@@ -46,6 +51,8 @@ class FakeDirectory(object):
         )
 
     def read_group(self, dn):
+        if dn.lower() in self.missing_groups:
+            return None
         for key, attrs in self.entries.items():
             if key.lower() == dn.lower() and b"group" in attrs.get("objectclass", []):
                 return attrs
