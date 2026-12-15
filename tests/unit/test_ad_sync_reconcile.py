@@ -492,5 +492,305 @@ class OwnershipNamingTest(unittest.TestCase):
         self.assertEqual(kinds(control), [("delete", "old_name")])
 
 
+
+def iso(dt):
+    return panel_iso(dt)
+
+
+class SquadsExpireDecisionTest(unittest.TestCase):
+    def test_exact_squads(self):
+        rec = owned(1, "u_one", G1, squads=("vpn-all", "lan-old", "manual-x"))
+        plan = run(ad_state(present(G1, "u_one", lan=(LAN_H,))), [rec])
+        self.assertEqual([(a.kind, a.reason) for a in plan.actions], [("update", "squads_changed")])
+        self.assertEqual(plan.actions[0].payload,
+                         {"activeInternalSquads": sorted([uid("vpn-all"), uid("lan-hq"), uid("manual-x")])})
+
+    def test_no_update_when_equal(self):
+        rec = owned(1, "u_one", G1, squads=("vpn-all", "lan-hq", "manual-x"))
+        self.assertEqual(run(ad_state(present(G1, "u_one", lan=(LAN_H,))), [rec]).actions, ())
+
+    def test_union_of_vpn_groups(self):
+        rec = owned(1, "u_one", G1, squads=())
+        plan = run(ad_state(present(G1, "u_one", vpn=(VPN_A, VPN_B))), [rec])
+        self.assertEqual(plan.actions[0].payload, {"activeInternalSquads": sorted([uid("vpn-all"), uid("vpn-b")])})
+
+    def test_disable_keeps_squads(self):
+        rec = owned(1, "u_one", G1, squads=("vpn-all", "lan-hq"))
+        plan = run(ad_state((ad_user(G1, "u_one"), (), ())), [rec])
+        self.assertEqual(list(plan.actions[0].payload), ["description"])
+
+    def test_expire_update(self):
+        want = datetime(2031, 5, 1, 12, 0, 0, tzinfo=timezone.utc)
+        here = ad_state(present(G1, "u_one", expires=want))
+        rec = owned(1, "u_one", G1)
+        plan = run(here, [rec])
+        self.assertEqual([(a.kind, a.reason) for a in plan.actions], [("update", "expire_changed")])
+        self.assertEqual(plan.actions[0].payload, {"expireAt": "2031-05-01T12:00:00.000Z"})
+        same = owned(1, "u_one", G1, expire=want + timedelta(milliseconds=500))
+        self.assertEqual(run(here, [same]).actions, ())
+
+    def test_expire_cleared(self):
+        rec = owned(1, "u_one", G1, expire=datetime(2031, 5, 1, tzinfo=timezone.utc))
+        plan = run(ad_state(present(G1, "u_one")), [rec])
+        self.assertEqual(plan.actions[0].payload, {"expireAt": iso(FAR_FUTURE)})
+
+    def test_expired_clamp_once(self):
+        here = ad_state(present(G1, "u_one", expires=NOW - DAY))
+        rec = owned(1, "u_one", G1)
+        plan = run(here, [rec])
+        self.assertEqual([(a.kind, a.reason) for a in plan.actions], [("update", "expire_clamped")])
+        self.assertEqual(plan.actions[0].payload, {"expireAt": "2026-12-14T00:01:00.000Z"})
+        self.assertEqual(finding_kinds(plan), ["expire_clamped"])
+        panel = reconcile.project(PanelState((rec,), dict(SQUADS)), plan, NOW)
+        later = reconcile.reconcile(here, panel, NOW + timedelta(seconds=30), cfg())
+        self.assertEqual((later.actions, later.findings), ((), ()))
+        self.assertEqual([a.kind for a in plan.actions if a.kind in ("disable", "delete")], [])
+
+    def test_new_expired_not_created(self):
+        plan = run(ad_state(present(G1, "u_one", expires=NOW - DAY)), [])
+        self.assertEqual((plan.actions, finding_kinds(plan)), ((), ["skipped_expired"]))
+
+    def test_decisions(self):
+        nested = (LAN_H, LAN_N, "CN=u_one,OU=Users,DC=corp,DC=example")
+        here = ad_state(present(G1, "u_one", lan=(LAN_H,)), (ad_user(G2, "gone_user"), (), ()),
+                        (ad_user(G3, "nobody"), (), ()))
+        here = dataclasses.replace(here, chains={**here.chains, (G1, key(LAN_H)): nested})
+        users = [owned(1, "u_one", G1, squads=("vpn-all",)), owned(2, "gone_user", G2), foreign(3, "other")]
+        plan = run(here, users)
+        dec = dict((d.key, d) for d in plan.decisions)
+        d1 = dec[G1]
+        self.assertEqual(d1.squads_why["lan-hq"], ((LAN_H, nested),))
+        self.assertEqual(d1.squads_why["vpn-all"][0][0], VPN_A)
+        self.assertEqual((d1.panel_id, d1.panel_username, d1.sam), (1, "u_one", "u_one"))
+        self.assertIn("status=ACTIVE", d1.state)
+        self.assertEqual([a.kind for a in d1.actions], ["update"])
+        self.assertEqual(d1.reasons, ("squads_changed",))
+        d2 = dec[G2]
+        self.assertEqual([a.kind for a in d2.actions], ["disable"])
+        self.assertEqual(d2.squads_why, {})
+        d3 = dec[G3]
+        self.assertEqual((d3.state, d3.actions), ("outside configured groups, no action", ()))
+
+    def test_decisions_conflict_holder(self):
+        plan = run(ad_state(present(G1, "i.ivanov")), [foreign(7, "i_ivanov")])
+        dec = dict((d.key, d) for d in plan.decisions)
+        self.assertEqual(dec[G1].actions, ())
+        self.assertTrue(dec[G1].reasons[0].startswith("conflict"))
+        self.assertEqual(dec["panel:7"].panel_id, 7)
+
+    def test_idempotent_projection(self):
+        here, users = mixed()
+        plan = run(here, users)
+        self.assertTrue(plan.actions)
+        known = set(s.uuid for s in SQUADS.values())
+        for action in plan.actions:
+            if action.kind in ("create", "rename"):
+                self.assertEqual(reconcile.post_payload_problems(action.payload, NOW, known), (), action)
+        panel, again = project_again(here, users, plan)
+        self.assertEqual(again.actions, ())
+        self.assertEqual(run(here, list(panel.users)).actions, ())
+
+    def test_order(self):
+        here, users = mixed()
+        plan = run(here, users)
+        order = [(reconcile.KIND_ORDER.index(a.kind), a.username) for a in plan.actions]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual([a.kind for a in plan.actions][:1], ["delete"])
+
+    def test_create_payload_union(self):
+        here = ad_state(present(G1, "i.ivanov", lan=(LAN_H,)))
+        plan = run(here, [])
+        self.assertEqual(plan.actions[0].payload["activeInternalSquads"], sorted([uid("vpn-all"), uid("lan-hq")]))
+        _, again = project_again(here, [], plan)
+        self.assertEqual(again.actions, ())
+
+    def test_rename_with_squad_change(self):
+        rec = owned(1, "old_name", G1, squads=("vpn-all", "manual-x", "lan-old"))
+        plan = run(ad_state(present(G1, "new.name", lan=(LAN_H,))), [rec])
+        self.assertEqual(kinds(plan), [("rename", "new_name")])
+        self.assertEqual(plan.actions[0].payload["activeInternalSquads"],
+                         sorted([uid("vpn-all"), uid("lan-hq"), uid("manual-x")]))
+
+    def test_rename_expired_account(self):
+        here = ad_state(present(G1, "new.name", expires=NOW - DAY))
+        cases = [(NOW - 2 * DAY, "2026-12-14T00:01:00.000Z", True), (NOW + timedelta(seconds=30), iso(NOW + timedelta(seconds=30)), False),
+                 (NOW + 2 * DAY, "2026-12-14T00:01:00.000Z", True), (NOW + timedelta(milliseconds=500), "2026-12-14T00:01:00.000Z", True)]
+        for old, expect, clamped in cases:
+            rec = owned(1, "old_name", G1, status="EXPIRED", expire=old)
+            plan = run(here, [rec])
+            self.assertEqual(kinds(plan), [("rename", "new_name")], old)
+            self.assertEqual(plan.actions[0].payload["expireAt"], expect, old)
+            self.assertEqual(finding_kinds(plan), ["expire_clamped"] if clamped else [], old)
+
+    def test_post_gate(self):
+        known = set(s.uuid for s in SQUADS.values())
+        base = {"username": "good_name", "expireAt": iso(NOW + DAY), "tag": AD_SYNC_TAG,
+                "description": desc(G1, "good_name"), "activeInternalSquads": [uid("vpn-all")]}
+        check = lambda **kw: reconcile.post_payload_problems(dict(base, **kw), NOW, known)  # noqa: E731
+        self.assertEqual(check(), ())
+        self.assertEqual(check(expireAt=iso(NOW)), ("expireAt",))
+        self.assertEqual(check(expireAt=iso(NOW + timedelta(milliseconds=500))), ("expireAt",))
+        self.assertEqual(check(expireAt="garbage"), ("expireAt",))
+        self.assertEqual(check(username="ab"), ("username", "description"))
+        self.assertEqual(check(description=desc(G1, "good_name", NOW)), ("description",))
+        self.assertEqual(check(description=desc(G1)), ("description",))
+        self.assertEqual(check(description=desc(G1, "other_name")), ("description",))
+        self.assertEqual(check(tag="OTHER"), ("tag",))
+        self.assertEqual(check(activeInternalSquads=["u-ghost"]), ("activeInternalSquads",))
+        rec = owned(1, "old_name", G1, squads=("vpn-all",))
+        rec = dataclasses.replace(rec, squads=rec.squads | {"u-ghost"})
+        plan = run(ad_state(present(G1, "new.name")), [rec])
+        self.assertEqual([a for a in plan.actions if a.kind in ("rename", "delete")], [])
+        self.assertEqual(finding_kinds(plan), ["payload_invalid"])
+        self.assertIn("activeInternalSquads", plan.findings[0].detail)
+
+    def test_gate_failed_rename_still_enables(self):
+        ghost = lambda r: dataclasses.replace(r, squads=r.squads | {"u-ghost"})  # noqa: E731
+        here = ad_state(present(G1, "new.name"))
+        plan = run(here, [ghost(owned(1, "old_name", G1, status="DISABLED", off=NOW - DAY))])
+        self.assertEqual([a.kind for a in plan.actions], ["enable"])
+        self.assertEqual(plan.actions[0].user_id, 1)
+        self.assertEqual(plan.actions[0].payload, {"description": "ad:guid=%s;name=old_name" % G1})
+        self.assertEqual(finding_kinds(plan), ["payload_invalid"])
+        plan = run(here, [ghost(owned(1, "old_name", G1, off=NOW - DAY))])
+        self.assertEqual([(a.kind, a.payload) for a in plan.actions],
+                         [("update", {"description": "ad:guid=%s;name=old_name" % G1})])
+
+    def test_fallback_end_state(self):
+        here = ad_state(present(G1, "new.name"))
+        rec = owned(1, "old_name", G1)
+        plan = run(here, [rec])
+        self.assertEqual(kinds(plan), [("rename", "new_name")])
+        self.assertEqual(plan.findings, ())
+        held = run(here, [rec, foreign(2, "new_name")])
+        self.assertEqual(held.actions, ())
+        self.assertEqual(finding_kinds(held), ["rename_blocked"])
+
+    def test_no_action_on_deleted_id(self):
+        here, users = mixed()
+        plan = run(here, users)
+        removed = set(a.user_id for a in plan.actions if a.kind in ("rename", "delete"))
+        self.assertTrue(removed)
+        others = set(a.user_id for a in plan.actions if a.kind in ("enable", "disable", "update"))
+        self.assertTrue(removed.isdisjoint(others))
+        for action in plan.actions:
+            for fb in action.fallback:
+                self.assertEqual(fb.user_id, action.user_id)
+                self.assertEqual(action.kind, "rename")
+
+
+POOL = ["aa_one", "bb_two", "cc_three", "dd_four", "ee_five", "ff_six"]
+PANEL_POOL = POOL + ["gg_seven", "hh_eight", "ii_nine"]
+
+
+def _random_case(rng):
+    """A small random AD + Panel state; the pools are tiny so collisions, swaps and chains are frequent."""
+    guids = [guid(100 + i) for i in range(6)]
+    specs = []
+    for g in guids:
+        if rng.random() < 0.12:
+            continue
+        sam = rng.choice(POOL + ["ab", "Aa.One", "bb.two", "CC_three"])
+        expires = rng.choice([None, None, None, NOW - DAY, NOW + 5 * DAY, NOW + timedelta(seconds=20)])
+        vpn = tuple(rng.choice([(VPN_A,), (VPN_B,), (VPN_A, VPN_B), (), ()]))
+        lan = tuple(rng.choice([(), (), (LAN_H,), (LAN_OLD,)]))
+        specs.append((ad_user(g, sam, rng.random() < 0.85, expires), vpn, lan))
+    ad = ad_state(*specs)
+    free_names = list(PANEL_POOL)
+    rng.shuffle(free_names)
+    users, pid = [], 0
+    all_squads = [uid(n) for n in ("vpn-all", "vpn-b", "lan-hq", "lan-old", "manual-x")] + ["u-ghost"]
+    for g in guids:
+        if rng.random() < 0.3 or not free_names:
+            continue
+        for copy in range(2 if rng.random() < 0.04 else 1):
+            if not free_names:
+                break
+            pid += 1
+            username = free_names.pop()
+            if rng.random() < 0.2:
+                username = username.upper()
+            kind = rng.random()
+            name = rng.choice([username.lower(), username.lower(), None, rng.choice(PANEL_POOL)])
+            status = rng.choice(["ACTIVE", "ACTIVE", "ACTIVE", "DISABLED", "DISABLED", "EXPIRED", "LIMITED"])
+            off = None
+            if status == "DISABLED" or rng.random() < 0.1:
+                off = rng.choice([None, NOW - DAY, NOW - 29 * DAY, NOW - 30 * DAY, NOW - 45 * DAY, NOW + timedelta(hours=2)])
+            squads = [s for s in all_squads if rng.random() < 0.35]
+            expire = rng.choice([FAR_FUTURE, NOW - DAY, NOW + 3 * DAY, NOW + timedelta(seconds=30)])
+            if kind < 0.05:
+                users.append(PanelUser(pid, username, status, expire, "ad:guid=%s junk" % g, AD_SYNC_TAG, frozenset(squads)))
+                continue
+            users.append(PanelUser(pid, username, status, expire, format_marker(g, name, off), AD_SYNC_TAG,
+                                   frozenset(squads)))
+    for _ in range(rng.randint(0, 2)):
+        if free_names:
+            pid += 1
+            users.append(foreign(pid, free_names.pop(), tag=rng.choice([None, "OTHER"])))
+    rng.shuffle(users)
+    return ad, users
+
+
+class PropertyTest(unittest.TestCase):
+    def check_case(self, seed):
+        rng = random.Random(seed)
+        ad, users = _random_case(rng)
+        where = "seed=%d" % seed
+        known = set(s.uuid for s in SQUADS.values())
+        plan = run(ad, users)
+        by_id = dict((u.id, u) for u in users)
+
+        def owned_marker(user_id):
+            user = by_id.get(user_id)
+            if user is None or user.tag != AD_SYNC_TAG:
+                return None
+            return parse_marker(user.description)
+
+        removed = set(a.user_id for a in plan.actions if a.kind in ("rename", "delete"))
+        for action in plan.actions:  # (a)
+            if action.kind not in ("rename", "delete"):
+                self.assertNotIn(action.user_id, removed, where)
+            if action.kind != "create":
+                self.assertIsNotNone(owned_marker(action.user_id), where)  # (f) only owned ids
+                self.assertEqual(owned_marker(action.user_id).guid, action.guid, where)
+            for fb in action.fallback:
+                self.assertEqual(fb.user_id, action.user_id, where)
+        targets = [a.username.casefold() for a in plan.actions if a.kind in ("create", "rename")]  # (c)
+        self.assertEqual(len(targets), len(set(targets)), where)
+        for action in plan.actions:  # (e), (f)
+            if action.kind in ("create", "rename"):
+                self.assertEqual(reconcile.post_payload_problems(action.payload, NOW, known), (), where)
+                self.assertEqual(parse_marker(action.payload["description"]).guid, action.guid, where)
+            if action.kind == "delete":
+                rec = by_id[action.user_id]
+                marker = owned_marker(action.user_id)
+                self.assertEqual(rec.status, "DISABLED", where)
+                self.assertIsNotNone(marker.off, where)
+                self.assertTrue(NOW >= marker.off + 30 * DAY, where)
+            if action.kind == "rename":
+                marker = owned_marker(action.user_id)
+                self.assertNotEqual(marker.name, action.payload["username"], where)
+                self.assertIsNotNone(marker.name, where)
+        again = run(ad, users)  # (d)
+        self.assertEqual(plan, again, where)
+        shuffled = list(users)
+        random.Random(seed + 1000).shuffle(shuffled)
+        self.assertEqual(plan, run(ad, shuffled), where)
+        panel = PanelState(tuple(users), dict(SQUADS))  # (b)
+        for round_no in range(len(users) + 2):
+            current = reconcile.reconcile(ad, panel, NOW, cfg())
+            if not current.actions:
+                break
+            if round_no > 0:
+                self.assertTrue(all(a.kind in ("rename", "create") for a in current.actions), where)
+            panel = reconcile.project(panel, current, NOW)
+        else:
+            self.fail("no fixpoint within %d rounds, %s" % (len(users) + 2, where))
+
+    def test_property_invariants(self):
+        for seed in range(200):
+            self.check_case(seed)
+
+
 if __name__ == "__main__":
     unittest.main()
